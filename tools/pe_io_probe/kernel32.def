@@ -1,0 +1,18 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+GetStdHandle
+WriteFile
+ReadFile
+CreateFileW
+CloseHandle
+GetLastError
+DeviceIoControl
+GetFileSizeEx
+FlushFileBuffers
+FindFirstVolumeW
+FindNextVolumeW
+FindVolumeClose
+GetVolumeInformationW
+Sleep
+ExitProcess
+GetCommandLineW

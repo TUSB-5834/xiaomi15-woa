@@ -1,0 +1,17 @@
+/artifacts/
+/logs/
+/media/
+/backups/
+/environment/
+/scratch/
+/build/
+__pycache__/
+*.pyc
+.venv/
+
+# Legacy checkouts were deleted on 2026-11-21. Keep restored copies excluded;
+# their Git histories remain preserved under .git/modules.
+/sources/uefi-dada/
+/sources/UniXNU/
+/sources/UniXNU-dada/
+/sources/uefi-oneplus-ace5-pro/

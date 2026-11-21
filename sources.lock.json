@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 2,
+  "checkedAt": "2026-11-21",
+  "device": "xiaomi-dada",
+  "soc": "SM8750-AB",
+  "sources": [
+    {
+      "name": "uefi-sm8750-woa",
+      "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
+      "ref": "codex/dada-woa-publish",
+      "commit": "51f48d1f56daf123b5770ad00f451a39e08db22e",
+      "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
+      "path": "sources/uefi-sm8750-woa",
+      "role": "firmware-base",
+      "checkout": "submodule",
+      "localAdaptationCommit": "b188836ffdf2d8558c631e27c58f1c7cbbb22f1c",
+      "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git"
+    },
+    {
+      "name": "woa-oneplus-ace5-pro",
+      "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
+      "ref": "codex/dada-usb-power-publish",
+      "commit": "cd901abe7c0f5d2d56075d9a3b3729d5effe6a11",
+      "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
+      "path": "sources/woa-oneplus-ace5-pro",
+      "role": "windows-driver-adaptation",
+      "checkout": "submodule",
+      "activeBuildInput": true,
+      "buildScope": "src/dada-usb-power read-only diagnostics; other Ace drivers excluded",
+      "sparsePaths": [
+        "src/qcom-audio",
+        "src/qcom-sensors",
+        "src/ti-batt",
+        "src/qcom-keys",
+        "src/dada-usb-power"
+      ],
+      "localAdaptationCommit": "088533ca9019dd2c0693cc7247aa93670a4020c7",
+      "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git"
+    }
+  ],
+  "references": [
+    {
+      "url": "https://github.com/7Night-kqx/linux.git",
+      "ref": "dada-mainline",
+      "commit": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
+      "role": "hardware-protocol-reference",
+      "activeBuildInput": false,
+      "manifest": "environment/references/linux-77be43d98547ab4c4eebc98a5ad1a72da9cab3b3/manifest.json"
+    }
+  ],
+  "hardware": {
+    "dtb": "backups/device-20261114/live.dtb",
+    "sha256": "4e403756427f22c5bdb4defece86bb517e3733fc256de941e9b7a8afd83a7f15",
+    "rawInGit": false
+  },
+  "legacy": {
+    "tag": "legacy-before-restart-20261120",
+    "activeBuildInput": false,
+    "physicalDeletion": "completed-20261121",
+    "deletionReceipt": "logs/legacy-delete-20261121-final.json"
+  },
+  "publication": {
+    "localProgressCommit": "a9fac5878325e1543bc2dd3471ef420471cfa465",
+    "markdownFiles": [
+      "README.md"
+    ],
+    "localHistoryPreserved": true,
+    "sourceCodeHardwareTestedAfterPublication": false
+  }
+}

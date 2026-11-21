@@ -1,0 +1,25 @@
+{
+  "muBasecoreTemplateCommit": "e1e8fb6989ef48b0854f32eb4131a84b2a3e9b6c",
+  "templates": {
+    "build_rule.template": "da7847023c368a3789190a7597941f4e48f6ccea6af15e35f0f92fff5d63958c",
+    "target.template": "d602450f5d3f252d577ba08a9c8da9e23d04c97bf68523102045c51af3e25365",
+    "tools_def.template": "ee0a064fe6f4bb3001b418edc4bb1a4cb87015cc16eecbae30b2b29a13c7d4e3"
+  },
+  "upstreamMuBasetoolsVersion": "v2026080000.0.0-rc0",
+  "upstreamMuBasetoolsSha256": "aaf0654218f1705c25d2109de8e6040f8615b71bfdc0fcfb3ae27616f949a8a0",
+  "pillow": "13.0.0",
+  "usbPortHeaders": {
+    "package": "mingw-w64-common",
+    "version": "11.0.1-3build1",
+    "sha256": "4a42fd30fbc3838c58c929d8a4882682fc12408bb7a0e6cafa913c0f0a57c187",
+    "environment": "environment/mingw-headers",
+    "usbioctlHeaderSha256": "1f197789b6774cf3a096026c7b0f810b6e07707643f594a979ec2982e49289f1"
+  },
+  "packetAnalysis": {
+    "package": "dpkt",
+    "version": "1.9.8",
+    "wheel": "dpkt-1.9.8-py3-none-any.whl",
+    "sha256": "4da4d111d7bf67575b571f5c678c71bddd2d8a01a3d57d489faf0a92c748fbfd",
+    "environment": "environment/host-venv"
+  }
+}
