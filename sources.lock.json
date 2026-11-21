@@ -7,8 +7,8 @@
     {
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
-      "ref": "codex/dada-woa-publish",
-      "commit": "51f48d1f56daf123b5770ad00f451a39e08db22e",
+      "ref": "codex/dada-woa-publish-source",
+      "commit": "84b8bc00d34f04bea131305208fc635539b621bc",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
@@ -19,8 +19,8 @@
     {
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
-      "ref": "codex/dada-usb-power-publish",
-      "commit": "cd901abe7c0f5d2d56075d9a3b3729d5effe6a11",
+      "ref": "codex/dada-usb-power-publish-source",
+      "commit": "eb25e0227203b6f5fb7a452bffee6b0e1e4b4d2e",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -65,6 +65,20 @@
       "README.md"
     ],
     "localHistoryPreserved": true,
-    "sourceCodeHardwareTestedAfterPublication": false
+    "sourceCodeHardwareTestedAfterPublication": false,
+    "excludedSourcePrefixes": {
+      "uefi-sm8750-woa": [
+        "Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/js/",
+        "Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/java/",
+        "Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/research/",
+        "Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/tests/",
+        "Common/Mu/MsCorePkg/CapsuleServiceProtocolDxe/Images/"
+      ],
+      "woa-oneplus-ace5-pro": [
+        "fw/",
+        "src/qcom-wlan/tools/runtime/"
+      ]
+    },
+    "retainedSourceBlobsMatchLocalAdaptation": true
   }
 }

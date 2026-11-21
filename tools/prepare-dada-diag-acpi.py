@@ -8,8 +8,8 @@ import subprocess
 import struct
 
 ROOT = Path(__file__).resolve().parent.parent
-UEFI_COMMIT = '51f48d1f56daf123b5770ad00f451a39e08db22e'
-DRIVER_COMMIT = 'cd901abe7c0f5d2d56075d9a3b3729d5effe6a11'
+UEFI_COMMIT = '84b8bc00d34f04bea131305208fc635539b621bc'
+DRIVER_COMMIT = 'eb25e0227203b6f5fb7a452bffee6b0e1e4b4d2e'
 
 
 def sha(path):

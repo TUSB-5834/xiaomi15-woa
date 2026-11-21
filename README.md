@@ -46,6 +46,11 @@ GitHub 使用独立发布快照，三个发布分支合计只有本文件一个 
 `localAdaptationCommit` 保留本地验证提交的对应关系。发布快照尚未重新
 构建或做实机验收。本地详细记录和 Git 历史继续保留。
 
+发布快照省略不参与当前 dada 构建的上游 Brotli 测试样本、研究/演示资源、
+Capsule 文档图片、一加固件和 WLAN 代理运行时；这些可从上游获取。
+适配源码及当前构建所需固件模块保留，所有保留源码文件的 Git blob
+与本地适配提交一致。具体排除范围见 sources.lock.json。
+
 ```powershell
 git clone --recurse-submodules https://github.com/TUSB-5834/xiaomi15-woa.git
 ```
