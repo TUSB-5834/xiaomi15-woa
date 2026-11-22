@@ -53,7 +53,7 @@ def firmware_files(volume):
     return result
 
 
-def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, check_gic_probe=False, check_kernel_eem=False, check_amu_compat=False, amu_label='R13', check_ufs=False, ufs_mmio_size=0x3000, amu_version='26100.1', check_usb_host=False, check_usb_power_probe=False, check_ucsi_probe=False, check_ucsi_open=False, check_ucsi_stage=False, check_adsp_init=False, check_adsp_nc=False, check_otg_pmic=False, check_gpio10=False):
+def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, check_gic_probe=False, check_kernel_eem=False, check_amu_compat=False, amu_label='R13', check_ufs=False, ufs_mmio_size=0x3000, amu_version='26100.1', check_usb_host=False, check_usb_power_probe=False, check_ucsi_probe=False, check_ucsi_open=False, check_ucsi_stage=False, check_adsp_init=False, check_adsp_nc=False, check_otg_pmic=False, check_gpio10=False, check_touch=False):
     image, fd, shim, dtb = [path.read_bytes() for path in (image_path, fd_path, shim_path, dtb_path)]
     assert image[:8] == b'ANDROID!'
     kernel_size, ramdisk_size = struct.unpack_from('<II', image, 8)
@@ -284,6 +284,20 @@ def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, chec
             assert b'\x89\x06\x00\x01\x01' + struct.pack('<I', 165) in table, 'Wrong xHCI IRQ'
             for field in (b'UCLK', b'UCOR', b'PWUP', b'CHLT', b'AHLT', b'ROLE', b'DRUN', b'DHLT', b'_STA', b'_INI'):
                 assert field in table, 'Missing conditional xHCI power/role field'
+        if table[:4] == b'DSDT' and check_touch:
+            assert table.count(b'DAD3910\0') == 1 and table.count(b'TCH0') == 1
+            touch_revision = struct.unpack_from('<I', table, 24)[0]
+            assert touch_revision in (3, 4), 'Wrong touch OEM revision'
+            resources = [(0xA88000, 0x4000), (0xA14000, 0x10000),
+                         (0xF128000, 0x4000), (0x100000, 0x60000),
+                         (0x16520000, 0x10000), (0x81C60000, 0x20000),
+                         (0x15000000, 0x1000), (0xF1A1000, 0x2000)]
+            if touch_revision == 4:
+                resources.append((0x15001000, 0xff000))
+            contract = b''.join(b'\x86\x09\x00' + bytes([0 if i in (5, 8) else 1]) +
+                                struct.pack('<II', base, length)
+                                for i, (base, length) in enumerate(resources))
+            assert contract in table, 'Touch resources/order/permissions differ'
         tables.append({'signature': table[:4].decode(), 'length': size,
                        'packaged_sum': packaged_sum, 'checksum_at_install': 'AcpiPlatformDxe'})
     expected_tables = {'DSDT','FACP','GTDT','APIC','PPTT'} | ({'DBG2'} if check_kernel_eem or check_usb_power_probe or check_ucsi_probe else set())
@@ -301,6 +315,7 @@ def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, chec
             'dada_ufs_resource_candidate_verified': check_ufs,
             'dada_ufs_mmio_size': ufs_mmio_size if check_ufs else None,
             'dada_usb_host_candidate_verified': check_usb_host,
+            'dada_touch_resources_verified': check_touch,
             'dada_usb_power_observation_verified': check_usb_power_probe,
             'dada_otg_pmic_observation_verified': check_otg_pmic,
             'dada_gpio10_comparison_verified': check_gpio10,
@@ -336,8 +351,9 @@ if __name__ == '__main__':
     parser.add_argument('--ucsi-stage', action='store_true', help='Require R29 registration handle and open timing')
     parser.add_argument('--adsp-init', action='store_true', help='Require R30 fixed stock ADSP initialization')
     parser.add_argument('--adsp-normal-nc', action='store_true', help='Require R31 Normal NC metadata and fixed SCM owner observation')
+    parser.add_argument('--touch', action='store_true', help='Verify the ordered dada S3910 ACPI memory contract')
     args = parser.parse_args()
-    result = validate(args.image, args.fd, args.shim, args.dtb, args.dada_buttons, args.gic_probe, args.kernel_eem, args.amu_compat, args.amu_label, args.ufs, args.ufs_mmio_size, args.amu_version, args.usb_host, args.usb_power_probe, args.ucsi_probe, args.ucsi_open, args.ucsi_stage, args.adsp_init, args.adsp_normal_nc, args.otg_pmic_probe, args.gpio10_test)
+    result = validate(args.image, args.fd, args.shim, args.dtb, args.dada_buttons, args.gic_probe, args.kernel_eem, args.amu_compat, args.amu_label, args.ufs, args.ufs_mmio_size, args.amu_version, args.usb_host, args.usb_power_probe, args.ucsi_probe, args.ucsi_open, args.ucsi_stage, args.adsp_init, args.adsp_normal_nc, args.otg_pmic_probe, args.gpio10_test, args.touch)
     text = json.dumps(result, indent=2)
     if args.output:
         args.output.write_text(text+'\n', encoding='utf-8')

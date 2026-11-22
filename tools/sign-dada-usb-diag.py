@@ -58,7 +58,9 @@ def local_certificate():
     if key.public_key().public_numbers() != certificate.public_key().public_numbers():
         raise RuntimeError('Certificate private key differs')
     now = datetime.datetime.now(datetime.timezone.utc)
-    if not certificate.not_valid_before_utc <= now <= certificate.not_valid_after_utc:
+    valid_before = certificate.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+    valid_after = certificate.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+    if not valid_before <= now <= valid_after:
         raise RuntimeError('Existing test certificate has expired; preserve it for review')
     if ExtendedKeyUsageOID.CODE_SIGNING not in certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value:
         raise RuntimeError('Certificate is not for code signing')
@@ -118,7 +120,7 @@ def main():
     receipt = {'schemaVersion': 1, 'signedAt': datetime.datetime.now().astimezone().isoformat(),
                'sourceCommit': manifest['sourceCommit'], 'buildManifestSha256': sha(build / 'build.json'),
                'certificateSha256': sha(cer), 'certificateThumbprint': certificate.fingerprint(hashes.SHA1()).hex(),
-               'certificateExpires': certificate.not_valid_after_utc.isoformat(),
+               'certificateExpires': certificate.not_valid_after.replace(tzinfo=datetime.timezone.utc).isoformat(),
                'files': [{'path': str(path.relative_to(output)), 'bytes': path.stat().st_size, 'sha256': sha(path)}
                          for path in (package / 'dada_usb_diag.sys', package / 'dada_usb_diag.inf',
                                       package / 'dada_usb_diag.cat', output / 'dada_usb_diag.exe', output / 'dada-test.cer')],

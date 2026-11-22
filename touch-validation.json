@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "device": "xiaomi-dada",
+  "validatedAt": "2026-11-22",
+  "candidate": "R37 + dma11",
+  "driverSourceCommit": "54ce70061c0998599ef3a58b8dbcd5f3a6b2761f",
+  "firmwareSourceCommit": "010f284ce5d6c9edce5b07c155a639687d5e1dba",
+  "driverVersion": "26.11.22.11",
+  "firmwareBuild": 4428424,
+  "windowsKernelVersion": "10.0.26100.9457 ARM64 WinPE",
+  "uefiSha256": "2595e95035f95a52edcdc73d246d7aa01c7240d8082a5a28f857a250d2856b59",
+  "testWimSha256": "fa805dc905f5c9707abe874fa7961b493f972bd2ff6d770209bca974b3d85d06",
+  "driverUnsignedSha256": "1485a1cb5394c4127fc14945a4e257e1c437d6dbe9de5febff5c182e54a10627",
+  "driverSignedSha256": "b9dcc5539d0741b29b44a762a11566b74bf0f3140b308366763dbcd1031f355f",
+  "kernelExportSourceSha256": "db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13",
+  "basicTouchInputVerified": true,
+  "twoFingerInputVerified": true,
+  "fullHardwareAcceptance": false,
+  "boots": [
+    {
+      "index": 1,
+      "logDirectory": "BOOT-dma11-31888-23743-0",
+      "snapshotCount": 34,
+      "touchReports": 982,
+      "decodedFrames": 982,
+      "reportsDelivered": 982,
+      "invalidFrames": 0,
+      "lastStatus": 0,
+      "startupRawReports": 5,
+      "userFeedback": "Touch seems fixed; user requested log verification",
+      "standardPayloadLengths": [
+        8,
+        17
+      ],
+      "analysisSha256": "3b8fe7c271225fa023041d99ece4010a99fc0eec14ac52b85d785ddb31d56bf9"
+    },
+    {
+      "index": 2,
+      "logDirectory": "BOOT-dma11-31888-23743-1",
+      "snapshotCount": 24,
+      "touchReports": 575,
+      "decodedFrames": 575,
+      "reportsDelivered": 575,
+      "invalidFrames": 0,
+      "lastStatus": 0,
+      "startupRawReports": 5,
+      "userFeedback": "User rebooted and confirms two-finger touch works",
+      "standardPayloadLengths": [
+        8,
+        26
+      ],
+      "analysisSha256": "b94abb53fff390aa5be70718634d0e720186a82216bbcce489eeda64d0477eee"
+    }
+  ],
+  "hostTests": [
+    "TouchComm initialization/report mode switching",
+    "Native report format parser, bounds, touch/lift events",
+    "SMMU bypass path guards and protected restore",
+    "Diagnostic path validation",
+    "Inactive FIFO model regression"
+  ],
+  "remainingValidation": [
+    "More than two simultaneous contacts",
+    "Coordinate accuracy across edges/corners",
+    "Suspend/resume",
+    "Repeated cold starts and longer runtime"
+  ],
+  "rawLogsDistributed": false,
+  "artifactsDistributed": false,
+  "evidenceAvailability": "Raw device logs and Microsoft media remain in the local ignored artifacts directory; this file records derived validation facts and hashes only"
+}

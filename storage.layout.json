@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "device": "dada",
+  "mode": "reuse-existing-partition",
+  "disk": {
+    "device": "/dev/block/sda",
+    "sectorBytes": 4096,
+    "bytes": 526825553920,
+    "uniqueGuid": "039db97e-6ce1-1309-1102-3f978d7458a5"
+  },
+  "esp": {
+    "number": 35,
+    "name": "esp",
+    "typeGuid": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+    "uniqueGuid": "728b434a-bb79-4162-87d3-99c74f19dc7b",
+    "startLba": 100781312,
+    "endLba": 101074175,
+    "bytes": 1199570944,
+    "attributes": 0,
+    "device": "/dev/block/sda35",
+    "filesystem": "vfat",
+    "bootManagerPath": "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
+    "bcdPath": "\\EFI\\Microsoft\\Boot\\BCD",
+    "bcdSha256": "b2e578f58358f3f36c49e80d94637eba8a814ee52e9404d2c9b877b8026a5b8a",
+    "bootConfigurationReceipt": "artifacts/esp-bcd-20261122/installation.json",
+    "lastReadBackVerifiedAt": "2026-11-22T10:11:57.506840+08:00"
+  },
+  "windows": {
+    "number": 36,
+    "name": "windows",
+    "typeGuid": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+    "uniqueGuid": "8d01153f-3bf0-44f0-8692-bdb53126782c",
+    "startLba": 101074176,
+    "endLba": 113281279,
+    "bytes": 50000297984,
+    "attributes": 0,
+    "device": "/dev/block/sda36",
+    "filesystem": "ntfs",
+    "intendedFilesystem": "ntfs",
+    "intendedTypeGuid": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+    "deploymentReady": false,
+    "volumeUuid": "2FBF4C7C1FFEED55",
+    "formattedAt": "2026-11-22T08:17:29.540801+08:00",
+    "readyForWindowsImage": true,
+    "windowsImageInstalled": true,
+    "imageKind": "WindowsPE",
+    "kernelVersion": "10.0.26100.9457",
+    "fullWindowsInstalled": false,
+    "imageSha256": "66c9d8cfd2a19fc4487f2236ff5b1c49d50bf483bf58c50197db461baa96b845",
+    "installedAt": "2026-11-22T10:11:57.506840+08:00",
+    "installationReceipt": "artifacts/winpe-26100.9457-sda36-20261122-merged/device-installation.json",
+    "bootEntryConfigured": true,
+    "compatibleWithR34AmuWhitelist": true,
+    "hardwareBootVerified": false
+  },
+  "preserve": [
+    {
+      "number": 37,
+      "name": "ios",
+      "typeGuid": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+      "uniqueGuid": "a9fdd7c3-0686-488d-a8c3-ef3f3981338f",
+      "startLba": 113281280,
+      "endLba": 125488383,
+      "bytes": 50000297984,
+      "attributes": 0,
+      "device": "/dev/block/sda37"
+    }
+  ],
+  "checkedAt": "2026-11-22T10:11:57.506840+08:00",
+  "gptNameChangeVerified": true
+}

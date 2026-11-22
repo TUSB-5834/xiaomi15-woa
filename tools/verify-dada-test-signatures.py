@@ -24,7 +24,7 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def pe_signature(data):
+def pe_signature(data, algorithm='sha256'):
     pe = struct.unpack_from('<I', data, 0x3c)[0]
     if data[:2] != b'MZ' or data[pe:pe + 4] != b'PE\0\0':
         raise ValueError('Not a PE image')
@@ -37,7 +37,7 @@ def pe_signature(data):
     headers = struct.unpack_from('<I', data, optional + 60)[0]
     if not 0 < certificate_size <= len(data) or certificate + certificate_size != len(data):
         raise ValueError('Expected one terminal PE certificate table')
-    hashed = hashlib.sha256()
+    hashed = hashlib.new(algorithm)
     for first, last in ((0, checksum), (checksum + 4, security), (security + 8, headers)):
         hashed.update(data[first:last])
     section_start = optional + struct.unpack_from('<H', data, pe + 20)[0]
@@ -85,7 +85,9 @@ def verify_signed_data(encoded, expected_certificate):
     if ExtendedKeyUsageOID.CODE_SIGNING not in certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value:
         raise ValueError('Missing code-signing EKU')
     now = datetime.datetime.now(datetime.timezone.utc)
-    if not certificate.not_valid_before_utc <= now <= certificate.not_valid_after_utc:
+    valid_before = certificate.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+    valid_after = certificate.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+    if not valid_before <= now <= valid_after:
         raise ValueError('Certificate is outside its validity period')
     certificate.public_key().verify(certificate.signature, certificate.tbs_certificate_bytes,
                                     padding.PKCS1v15(), certificate.signature_hash_algorithm)

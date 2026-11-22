@@ -2,21 +2,24 @@
 
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
-可操作桌面。2026-11-21 适配工作暂停，本次保存当前源码进度。
+可操作桌面。`fix/dada-touch` 整理了 2026-11-22 实机通过的触摸修复：
+R37 + dma11 已验证基本触摸、双指，以及两轮启动后的正常输入。
+完整 Windows 桌面仍待部署和验证。
 
 ## 当前进度
 
 | 项目 | 状态 |
 | --- | --- |
 | 独立 WoA UEFI | 基于一加 Ace 5 Pro SM8750 方案重建 dada 平台；GOP、三键、ESP 日志及复位实机通过 |
-| Windows 启动 | R14/R21/R23 已进入 WinPE cmd；指定内核使用固件中的单条 AMU 兼容修改，完整 Windows 桌面未验证 |
+| Windows 启动 | R37 + 官方 26100.9457 ARM64 WinPE 已进入 cmd；完整 Windows 桌面未验证 |
 | UFS 存储 | R18 枚举六个 LUN；R20 在受保护 ESP 文件中写入、Flush，重启后 SHA256 一致；完整 NTFS 系统盘尚未部署 |
-| USB 输入 | Windows xHCI/Root Hub 已启动，C-to-C 键盘未枚举；同一键盘在 Android 正常，输入验收未通过 |
+| USB 输入 | 用户确认当前 WinPE 中外接 USB 键盘、鼠标可以操作 |
+| 内置触摸 | R37 + dma11 两轮分别交付 982/575 帧，错误均为 0；基本触摸与双指已验证，更多触点、边缘坐标及长期稳定性待验收 |
 | 小米 MCA 适配 | 276/280/272 字节消息编解码、严格响应匹配及模拟 SMEM/FIFO 测试通过；尚未接 GLINK 握手或供电写入 |
 | Windows 诊断驱动 | KMDF 1.33 ARM64 只读 SMEM 驱动与采集器已构建；PE 架构、依赖及校验和检查通过，尚未在手机上加载 |
 | 测试签名与 PE 助手 | SYS/CAT 签名及目录成员校验通过；PE 公用证书助手已构建并验证拒绝桌面主机，实际 PE 路径未测试 |
 | ACPI 诊断入口 | 100 字节候选 SSDT 已编译；DSDT 生成脚本要求高于固件的 OEM revision 2，该修订版尚未重新编译或加载 |
-| 完整系统部署 | 专业版离线 NTFS 镜像及完整压缩/解压校验已完成；GPT 未改写，内部 Windows 未部署 |
+| 完整系统部署 | sda36 已安装官方 26100.9457 ARM64 WinPE，ESP 上有独立触摸测试项；完整 Windows 桌面尚未部署 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -33,6 +36,8 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
   只读通信诊断；来源框架为
   [AnyLaySys/woa_oneplus_ace5_pro](https://github.com/AnyLaySys/woa_oneplus_ace5_pro)。
   其余一加板级驱动不进入当前 dada 诊断构建。
+- `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
+  HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -41,10 +46,11 @@ Windows 源码 `088533ca9019dd2c0693cc7247aa93670a4020c7`。
 干净的 ARM64 诊断驱动构建来自 Windows 前一提交 `115c0dc`。
 PE 助手测试执行时工作区有修改，源码 SHA 与回执一致，不能记为干净提交构建。
 
-GitHub 使用独立发布快照，三个发布分支合计只有本文件一个 Markdown。
-发布提交及子模块指针见 [sources.lock.json](sources.lock.json)，其中
-`localAdaptationCommit` 保留本地验证提交的对应关系。发布快照尚未重新
-构建或做实机验收。本地详细记录和 Git 历史继续保留。
+GitHub 的发布基线使用独立快照，Markdown 文档集中于本文件。
+触摸修复保留已测试的子仓库提交，指针见 [sources.lock.json](sources.lock.json)，
+实机结果和镜像哈希见 [touch-validation.json](touch-validation.json)。
+`localAdaptationCommit` 保留更早本地适配提交的对应关系。
+原始设备日志、Windows 介质、DTB、私钥和构建产物仅保存在本地。
 
 发布快照省略不参与当前 dada 构建的上游 Brotli 测试样本、研究/演示资源、
 Capsule 文档图片、一加固件和 WLAN 代理运行时；这些可从上游获取。
@@ -78,12 +84,87 @@ python tools/verify-dada-usb-diag.py
 dada DTB。Windows 介质、设备 DTB、备份、原始日志、构建产物和私钥
 留在本地，不放入 GitHub。
 
+## 触摸修复与验证
+
+固件为 `ACPI\\DAD3910` 提供九段有序内存资源。SMMU 上下文只读窗口
+限定于本机 DT 的 1 MiB aperture，不能替换成 Ace 的宽窗口。
+Windows 使用 Ace 的 GPI DMA SPI 路径，attention GPIO162 由定时器轮询。
+只使用身份查询及易失报告配置命令；初始化失败保留诊断接口。
+
+芯片返回原生报告字段程序，驱动先校验位宽、长度、触点 ID 和坐标范围，
+再解析触摸数据并生成 HID 按下/抬起报告。配置完成后必须连续关闭
+`0xC0` 原始报告并开启 `0x11` 标准报告，与 Android 原厂驱动顺序一致。
+仅在早期关闭原始报告的旧流程初始化成功后仍无触摸帧。
+
+验证设备为 S3910VA0A0-15.20，固件 4428424，1200×2670，最多 10 点。
+两轮日志的标准报告、解析帧和 Windows 交付计数分别均为 982、575，
+invalidFrames=0、lastStatus=0。第二轮记录了两个触点的 26 字节报告，
+用户确认重启后双指正常。更多同时触点、边缘坐标、休眠唤醒及长期
+重复启动尚未完成；不能把这两轮结果视为完整硬件验收。
+
+在仓库根目录运行全部现有主机回归测试，无需连接手机：
+
+```bash
+python3 tools/test-dada-touch.py --output artifacts/touch-host-tests-new
+```
+
+需要 Clang 18；测试启用 AddressSanitizer、UndefinedBehaviorSanitizer。
+涵盖 TouchComm、原生格式解析、SMMU 保护恢复、诊断路径及非活动 FIFO
+模型回归。使用尚不存在的输出目录，保留已有测试回执。
+
+原生 ARM64 构建需要 Linux LLVM 18、Windows SDK 26100、WDK ARM64 和
+KMDF 1.33。先通过 `tools/fetch-windows-driver-kit.py sdk` 准备 SDK
+共享头文件，`--kit` 指向包含 KMDF 与 ARM64 内核库的 `Windows Kits/10`。
+原生链接还需从匹配 WinPE 提取审计过的内核到
+`artifacts/dada-touch-pe-r35/before/ntoskrnl.exe`，固定 SHA256 见验证摘要。
+保留 `/tsaware:no`：当前 ARM64 内核拒绝带 TSAWARE 标志的 Native SYS。
+
+```bash
+python3 tools/build-dada-touch.py --kit '/mnt/d/Windows Kits/10' --output artifacts/touch-build-new
+python3 tools/sign-dada-touch.py --build artifacts/touch-build-new --output artifacts/touch-signed-new
+python3 tools/build-dada-touch-helpers.py --signed artifacts/touch-signed-new --overlay artifacts/touch-build-new/sdk-overlay.json --output artifacts/touch-helpers-new
+```
+
+签名需 Python `cryptography`、`asn1crypto` 和原生 `osslsigncode`，后者位于
+`environment/native-signing/usr/bin/osslsigncode`。私钥留在被忽略的
+`environment/diag-signing`。SYS/CAT 使用 SHA256 签名，目录按摘要排序并
+提供 SHA1/SHA256 查找项；签名核验不等同于桌面正式驱动签名。
+
+`prepare-dada-touch-pe.py` 使用 `hivex`、`wimlib-imagex` 生成独立测试 WIM，
+沿用 `EFI/DADA/TOUCH-R35` 和其测试签名启动项。已有项更新使用
+`prepare-dada-touch-wim-delta.py`：先验证分区身份和旧 WIM 哈希，再追加
+资源、最后切换头部，并核对完整回读哈希与 BCD 未变。不得将过期 BCD
+哈希用于下一轮更新，也不得用完整安装脚本覆盖已有测试项。
+`storage.layout.json` 记录本机分区约束，其他设备必须独立核对布局。
+
+本地已验证启动镜像是 `artifacts/dada-woa-r37/boot.img`，测试菜单为
+`Dada Touch R35 test PE`；原 sda36 PE、Android 和 sda37 保留。
+测试日志保存为 `BOOT-dma11-*`，重启分配未使用的序号目录。
+
+## 触摸分支与合并
+
+主仓库、Windows 驱动和 UEFI 仓库各有 `fix/dada-touch` 分支。
+本次只整理本地；后续推送顺序为驱动、UEFI、主仓库，确保主仓库子模块
+指针已存在于远程。维护者分别审查三个仓库的最终 diff 并合入目标主分支。
+本地发布基线为主仓库 `codex/woa-publish`、驱动
+`codex/dada-usb-power-publish-source`、UEFI `codex/dada-woa-publish-source`；
+实际 PR 目标由仓库主人指定。
+
+```bash
+git -C sources/woa-oneplus-ace5-pro push -u origin fix/dada-touch
+git -C sources/uefi-sm8750-woa push -u origin fix/dada-touch
+git push -u origin fix/dada-touch
+```
+
+保留当前子仓库提交可直接使用已测试的指针。若维护者 squash/rebase，
+合并主仓库前需更新子模块指针及来源记录，并核对源码内容与验证记录一致。
+
 ## 下一步与最终验收
 
-1. 完成 PE 私有 SYSTEM/BCD 配置、驱动安装、受保护 ESP 自动采集及复位。
+1. 保留 R37 + dma11，继续验证更多触点、边缘坐标、休眠唤醒及长期重复启动。
 2. 验证 SMEM/SMP2P 前置状态，再接一加 PMIC 通道握手和小米只读 MCA 响应。
-3. 取得证据后接真实电池/CP、整组 OTG 配置与恢复，独立验收键盘输入。
-4. 输入通过后执行经确认的 Android/Windows 双启动分区与部署方案。
+3. 取得证据后接真实电池/CP、整组 OTG 配置与恢复。
+4. 基于已有 PE 和输入验证继续部署完整 Windows 桌面，保留双启动回退入口。
 
 最终验收包括内部完整 Windows 桌面、持续更新的画面、至少一种可操作
 输入、系统盘读写，以及三次冷启动和三次系统重启，每次稳定十分钟。

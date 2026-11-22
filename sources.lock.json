@@ -1,41 +1,44 @@
 {
   "schemaVersion": 2,
-  "checkedAt": "2026-11-21",
+  "checkedAt": "2026-11-22",
   "device": "xiaomi-dada",
   "soc": "SM8750-AB",
   "sources": [
     {
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
-      "ref": "codex/dada-woa-publish-source",
-      "commit": "84b8bc00d34f04bea131305208fc635539b621bc",
+      "ref": "fix/dada-touch",
+      "commit": "010f284ce5d6c9edce5b07c155a639687d5e1dba",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
       "checkout": "submodule",
       "localAdaptationCommit": "b188836ffdf2d8558c631e27c58f1c7cbbb22f1c",
-      "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git"
+      "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git",
+      "baseRef": "codex/dada-woa-publish-source"
     },
     {
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
-      "ref": "codex/dada-usb-power-publish-source",
-      "commit": "eb25e0227203b6f5fb7a452bffee6b0e1e4b4d2e",
+      "ref": "fix/dada-touch",
+      "commit": "54ce70061c0998599ef3a58b8dbcd5f3a6b2761f",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "src/dada-usb-power read-only diagnostics; other Ace drivers excluded",
+      "buildScope": "src/dada-usb-power diagnostics and src/dada-touch dada-only S3910 HID; other Ace board drivers excluded",
       "sparsePaths": [
         "src/qcom-audio",
         "src/qcom-sensors",
         "src/ti-batt",
         "src/qcom-keys",
+        "src/dada-touch",
         "src/dada-usb-power"
       ],
       "localAdaptationCommit": "088533ca9019dd2c0693cc7247aa93670a4020c7",
-      "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git"
+      "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
+      "baseRef": "codex/dada-usb-power-publish-source"
     }
   ],
   "references": [
@@ -79,6 +82,24 @@
         "src/qcom-wlan/tools/runtime/"
       ]
     },
-    "retainedSourceBlobsMatchLocalAdaptation": true
+    "retainedSourceBlobsMatchLocalAdaptation": true,
+    "touchFeatureHardwareTested": true
+  },
+  "touchHardware": {
+    "device": "dada",
+    "controller": "S3910VA0A0-15.20",
+    "firmwareBuild": 4428424,
+    "resolution": [
+      1200,
+      2670
+    ],
+    "maxContacts": 10,
+    "candidate": "R37 + dma11",
+    "hardwareTested": true,
+    "basicTouchInputVerified": true,
+    "twoFingerInputVerified": true,
+    "observedSuccessfulBoots": 2,
+    "fullHardwareAcceptance": false,
+    "validationSummary": "touch-validation.json"
   }
 }
