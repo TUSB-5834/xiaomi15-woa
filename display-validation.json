@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T17:37:53.861439+08:00",
+  "recordedAt": "2026-11-24T18:12:04.072725+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "Visible brightness and physical 60/90/120 panel switching verified; Windows miniport staged and requires user reboot",
+  "status": "First Windows display miniport failed startup; offline BasicDisplay rollback applied and verified, reboot acceptance pending",
   "branch": "fix/dada-display",
   "driverSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
   "firmwareBootLabel": "r48",
@@ -77,7 +77,40 @@
     "rollbackWindowAfterNextBootSeconds": 300,
     "buildSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
     "verificationSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
-    "signedDriverSha256": "70643cf3a3053fec82ed8e8edc0e534025b6f802c7281df4ecb351b3a33b58a6"
+    "signedDriverSha256": "70643cf3a3053fec82ed8e8edc0e534025b6f802c7281df4ecb351b3a33b58a6",
+    "bootTestFailed": true,
+    "reportedFailure": "Windows boot spinner did not complete; user returned to Android",
+    "packageWithdrawn": true,
+    "earlyCallbacksExactFailurePointKnown": false,
+    "rollbackRegistryReadbackVerified": true,
+    "rollbackRuntimeBootVerified": false
   },
-  "remotePushed": false
+  "remotePushed": false,
+  "failureAudit": {
+    "evidence": "artifacts/dada-display-boot-failure1",
+    "uefiAmuHeadersMatched": 1,
+    "uefiAmuSignaturesMatched": 1,
+    "uefiAmuStatus": "Success",
+    "uefiAmuRestoreStatus": "Success",
+    "kernelVersion": "26100.9974",
+    "lastSystemEventUtc": "2026-11-24T09:42:03.723455Z",
+    "newBootEventLogSessionPresent": false,
+    "minidumpPresent": false,
+    "rootAdapterBefore": "System/BasicDisplay",
+    "rootAdapterAfterInstall": "Display/dada_display",
+    "oldBasicDisplaySoftwareKeyRemovedBySetup": true,
+    "automaticRollbackCouldRunBeforeFailure": false,
+    "offlineRecovery": {
+      "transactionLogsRecoveredBeforeEditing": true,
+      "onlyDisplayRegistryKeysModified": true,
+      "originalBasicDisplaySoftwareKeyRestored": true,
+      "experimentalDisplayServiceStart": 4,
+      "systemHiveReadbackSha256": "6da8e5d9984ad49b33df202ac237ca07b737ae11c6900083252ed03599532e15",
+      "originalFileAllocationRetained": true,
+      "ntfsInitializedSizeUpdatedWithinExistingAllocation": true,
+      "gptPrimaryAndBackupUnchanged": true,
+      "systemImageReinstalled": false,
+      "phoneRebootedByAgent": false
+    }
+  }
 }

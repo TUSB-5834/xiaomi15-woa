@@ -7,6 +7,9 @@ if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $env:PR
 $Incoming=(Get-Item $Incoming).FullName
 $receipt=Get-Content "$Incoming\verification.json" -Raw|ConvertFrom-Json
 if(!$receipt.driverSignatureVerified -or !$receipt.catalogMembershipVerified -or $receipt.privateKeyPackaged){throw 'Unverified display package.'}
+if($receipt.driverAuthenticodeSha256 -eq '4f57d578bfcf8f1cd3511f8b0d2fea2fe87d5734e26b1a7b21fbe2cd47e86ce8') {
+    throw 'This first display miniport stalled Windows boot and has been withdrawn. Keep BasicDisplay while its startup callbacks are diagnosed.'
+}
 foreach($name in @('dada_display.sys','dada_display.inf','dada_display.cat')) {
     $entry=$receipt.files.PSObject.Properties["package/$name"].Value
     $path=Join-Path "$Incoming\package" $name

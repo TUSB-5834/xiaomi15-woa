@@ -259,8 +259,9 @@ Meizu 面板的亮度曲线。固定模式使用原机 DT 的 60/90/120 命令�
 
 显示专用 WDDM 驱动源码位于 `src/dada-display/dod/`，继承 POST 帧缓冲并
 提供亮度接口和三档目标模式，保留软件渲染。驱动已通过编译、签名验证并
-安装到现有 Windows；需用户重启验证系统滑块和刷新率选项。无需重写
-Windows 分区或重新编译 R48。验证状态见 `display-validation.json`。
+安装到现有 Windows，但首版在启动阶段转圈，已撤回并离线恢复原来的
+BasicDisplay 绑定。R48 的内核匹配依然成功；具体显示回调卡点尚待诊断。
+系统滑块和刷新率选项仍未验收。验证状态见 `display-validation.json`。
 
 ```bash
 python3 tools/build-dada-display-probe.py --display-only --kit '/mnt/d/Windows Kits/10' --kernel /absolute/path/ntoskrnl.exe --output artifacts/display-build-new
