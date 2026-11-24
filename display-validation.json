@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T18:56:14.921164+08:00",
+  "recordedAt": "2026-11-24T19:54:04.209931+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "Second offline audit found residual Video startup mapping, driver property cache and bad matching index; completed rollback verified, Windows boot acceptance pending",
+  "status": "R49 boots with the dedicated inbox adapter; display miniport registration and AddDevice verified, StartDevice not called during live replacement; candidate7 requires user-managed restart",
   "branch": "fix/dada-display",
-  "driverSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
-  "firmwareBootLabel": "r48",
+  "driverSourceCommit": "f92bab5a1dbd1b4da51a26068fd4c58cd181bde2",
+  "firmwareBootLabel": "r49",
   "kernelVersion": "10.0.26100.9974",
   "kernelVersionOrRvaGatesDriverAdmission": false,
   "panel": {
@@ -37,7 +37,8 @@
     "nativeGsAndUnwindHelpersRetained": true,
     "peArchitectureSectionsAndTsAwareChecksPassed": true,
     "signatureAndCatalogMembershipVerified": true,
-    "windowsDeploymentScriptsParserPassed": true
+    "windowsDeploymentScriptsParserPassed": true,
+    "framebufferContractAndRotationAsanUbsanPassed": true
   },
   "hardwareValidation": {
     "brightnessReadbackValuesVerified": [
@@ -137,7 +138,53 @@
       "physicalWriteBytes": 110592,
       "ntfsFileSizesAllocationsAndMetadataChanged": false,
       "gptUnchanged": true,
-      "runtimeBootAcceptanceVerified": false
+      "runtimeBootAcceptanceVerified": false,
+      "windowsBootUserConfirmed": true
     }
+  },
+  "dedicatedAdapterCandidate": {
+    "hardwareId": "ACPI\\DADG8750",
+    "instanceId": "ACPI\\DADG8750\\0",
+    "uefiSourceCommit": "091b6f94c0ad6e8407a262395329263dedceaa9d",
+    "boot": "artifacts/dada-woa-r49/boot.img",
+    "bootSha256": "f3068c847cb5322da33d9193fab1189e88ac7e7062e83568b65d864a76e454a0",
+    "r49UserBootAndNetworkConfirmed": true,
+    "inboxDisplayDeviceProblemCode": 0,
+    "rootFallbackBindingPreserved": true,
+    "onlyAcpiFirmwareModuleChanged": true,
+    "build": "artifacts/dada-display-build10",
+    "deploy": "artifacts/dada-display-deploy5",
+    "sourceCommit": "f92bab5a1dbd1b4da51a26068fd4c58cd181bde2",
+    "version": "26.11.24.7",
+    "publishedInf": "oem16.inf",
+    "signedDriverSha256": "ee04e2cdedb9ae607b3669d66ad19b6d081891e53255860e64cdafba399a307e",
+    "signatureAndCatalogMembershipVerified": true,
+    "panelControlsEnabled": false,
+    "driverEntryAndRegistrationPassed": true,
+    "addDevicePassed": true,
+    "startDeviceCalled": false,
+    "lifecycleStages": [
+      10,
+      11,
+      19,
+      20,
+      91,
+      90,
+      99
+    ],
+    "liveDeviceProblemCode": 14,
+    "nativeInstallerRequiresReboot": true,
+    "previousCandidateProblemCode": 31,
+    "previousCandidateProblemStatus": "0xC0000182",
+    "runtimeDriverLoadVerified": false,
+    "windowsBrightnessInterfaceVerified": false,
+    "windowsRefreshModesEnumeratedVerified": false,
+    "uiAcceptanceComplete": false,
+    "evidence": "artifacts/dada-display-runtime-evidence1",
+    "rollbackScript": "tools/windows11/restore-display-adapter.ps1",
+    "rollbackTask": "DadaDisplayAdapterRollback",
+    "rollbackDelayAfterNextBootSeconds": 300,
+    "agentRebootedDevice": false,
+    "remotePushed": false
   }
 }

@@ -34,7 +34,8 @@ public static class DadaWindowsModes {
 }
 if($SetHz) {
     $model=Get-CimInstance Win32_ComputerSystem
-    $service=(Get-PnpDeviceProperty -InstanceId 'ROOT\BASICDISPLAY\0000' -KeyName DEVPKEY_Device_Service).Data
+    $device=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'});if($device.Count -ne 1){throw 'Dedicated adapter missing'}
+    $service=(Get-PnpDeviceProperty -InstanceId $device[0].InstanceId -KeyName DEVPKEY_Device_Service).Data
     $driver=Get-CimInstance Win32_SystemDriver -Filter "Name='dada_display'"
     if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $service -ne 'dada_display' -or $driver.State -ne 'Running'){throw 'Active dada miniport required before mode changes.'}
     [DadaWindowsModes]::Set($SetHz)

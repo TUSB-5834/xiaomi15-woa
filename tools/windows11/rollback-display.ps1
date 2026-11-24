@@ -8,7 +8,7 @@ if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $env:PR
 . "$PSScriptRoot\display-install-api.ps1"
 Start-Transcript "$PSScriptRoot\rollback.log" -Append|Out-Null
 try {
-    $reboot=[DadaDisplayDriverUpdate]::Update('C:\Windows\INF\basicdisplay.inf')
+    $reboot=[DadaDisplayDriverUpdate]::Update('ROOT\BasicDisplay','C:\Windows\INF\basicdisplay.inf')
     [ordered]@{Time=(Get-Date).ToString('o');Restored='basicdisplay.inf';RebootRequired=$reboot}|ConvertTo-Json
     if(!$reboot) {
         $probe=Get-Service dada_display_probe -ErrorAction SilentlyContinue

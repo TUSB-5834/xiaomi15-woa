@@ -7,13 +7,13 @@
     {
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
-      "ref": "fix/dada-cpupwr",
-      "commit": "82b3e63ba9f5491312abf54df8074ccba4264001",
+      "ref": "fix/dada-display",
+      "commit": "091b6f94c0ad6e8407a262395329263dedceaa9d",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
       "checkout": "submodule",
-      "localAdaptationCommit": "82b3e63ba9f5491312abf54df8074ccba4264001",
+      "localAdaptationCommit": "091b6f94c0ad6e8407a262395329263dedceaa9d",
       "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-woa-publish-source"
     },
@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "fix/dada-display",
-      "commit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
+      "commit": "f92bab5a1dbd1b4da51a26068fd4c58cd181bde2",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -46,7 +46,7 @@
         "src/dada-display",
         "src/qcom-gpu/wddm"
       ],
-      "localAdaptationCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
+      "localAdaptationCommit": "f92bab5a1dbd1b4da51a26068fd4c58cd181bde2",
       "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-usb-power-publish-source"
     }

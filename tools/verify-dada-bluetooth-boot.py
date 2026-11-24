@@ -40,6 +40,7 @@ def main():
     parser.add_argument('--candidate', type=Path, required=True)
     parser.add_argument('--dtb', type=Path, required=True)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--display-adapter', action='store_true', help='Validate the additive R49 display device and DSDT revision 8')
     parser.add_argument('--amu-version', default='26100.9457',
                         choices=('26100.9457', '26100.9457/26100.9974',
                                  '26100.9444/26100.9457/26100.9974', 'signature-auto'))
@@ -50,7 +51,14 @@ def main():
                       amu_label='R23', amu_version=args.amu_version, check_ufs=True,
                       ufs_mmio_size=0x1c000, check_usb_host=True)
     table = dsdt_from_fd((candidate / 'DADA_UEFI.fd').read_bytes())
-    assert sum(table) % 256 == 0 and struct.unpack_from('<I', table, 24)[0] == 7
+    assert sum(table) % 256 == 0 and struct.unpack_from('<I', table, 24)[0] == (8 if args.display_adapter else 7)
+    if args.display_adapter:
+        assert table.count(b'GFX0') == 1 and table.count(b'DADG8750\0') == 1
+        display = [(0xfc800000, 0x2000000, False), (0xaf08000, 0x2000, False),
+                   (0xae00000, 0x1000, True), (0xae01000, 0x90000, True),
+                   (0xae94000, 0x1000, False), (0xf156000, 0x1000, True)]
+        assert b''.join(memory(*entry) for entry in display) in table, 'Display resource contract differs'
+        result['dada_display_resources_verified'] = True
     for node, hardware_id in ((b'TCH0', b'DAD3910'), (b'WLN0', b'DADW7861'), (b'BT00', b'DADB7861')):
         assert table.count(node) == 1 and table.count(hardware_id + b'\0') == 1
     touch = [(0xa88000, 0x4000, False), (0xa14000, 0x10000, False),

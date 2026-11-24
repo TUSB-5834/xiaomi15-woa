@@ -74,7 +74,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    units = ('dod/miniport', 'dod/modes', 'dod/present', 'command', 'te') if args.display_only else ('probe', 'command', 'te')
+    units = ('dod/miniport', 'dod/modes', 'dod/present', 'dod/trace', 'command', 'te') if args.display_only else ('probe', 'command', 'te')
     for unit in units:
         obj = output / (unit.replace('/', '-') + '.obj')
         run(common + ['-c', source / (unit + '.c'), '-o', obj])
@@ -158,8 +158,8 @@ def main():
     receipt = {'builtAt': datetime.datetime.now().astimezone().isoformat(), 'target': 'ARM64', 'driverModel': 'WDDM display-only' if args.display_only else 'WDM panel diagnostics',
                'sourceCommit': subprocess.check_output(['git', '-C', repository, 'rev-parse', 'HEAD'], text=True).strip(),
                'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain'], text=True).strip()),
-               'entrySymbol': entry + ' -> DriverEntry', 'hardwareId': 'ROOT\\BasicDisplay' if args.display_only else None, 'component': 'dada-display' if args.display_only else 'dada-display-probe',
-               'hardwareIds': ['ROOT\\BasicDisplay'] if args.display_only else [],
+               'entrySymbol': entry + ' -> DriverEntry', 'hardwareId': 'ACPI\\DADG8750' if args.display_only else None, 'component': 'dada-display' if args.display_only else 'dada-display-probe',
+               'hardwareIds': ['ACPI\\DADG8750'] if args.display_only else [],
                'sourceFiles': {str(p.relative_to(source)): sha(p) for p in source.rglob('*') if p.is_file()},
                'resourceContract': {'displayClock': '0xaf08000/0x2000', 'dsi0': '0xae94000/0x1000', 'mdss': '0xae00000/0x1000', 'mdp': '0xae01000/0x90000', 'panelSettingWritesEnabled': True, 'brightnessDbvRange': [25, 2731], 'panelReadRequestsSupported': True, 'ahbDebugClockLeaseSupported': True},
                'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, output / (binary_name + '.inf'))},

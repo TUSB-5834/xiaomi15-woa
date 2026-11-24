@@ -253,23 +253,34 @@ python3 tools/test-amu-auto.py --kernel /absolute/path/ntoskrnl.exe --output art
 ## 屏幕亮度和刷新率（本地 fix/dada-display）
 
 已验证标准 HS DCS `0x51` 亮度写入及 `0x52` 读回，用户确认亮度变化。
-初始值 307 已恢复；首版限制在原机工厂范围 25..2731，不套用 Ace 或实验
-Meizu 面板的亮度曲线。固定模式使用原机 DT 的 60/90/120 命令，GPIO86 TE
-实测约 60.9/90.6/121.7 Hz，主机帧计数也随之变化，当前已恢复 120 Hz。
+初始值 307 已恢复；测试范围为原机工厂范围 25..2731，不套用 Ace 或实验
+Meizu 面板的亮度曲线。固定模式采用原机 DT 的 60/90/120 命令，GPIO86 TE
+实测约 60.9/90.6/121.7 Hz，主机帧计数也随之变化；当前恢复为 120 Hz。
 
-显示专用 WDDM 驱动源码位于 `src/dada-display/dod/`，继承 POST 帧缓冲并
-提供亮度接口和三档目标模式，保留软件渲染。驱动已通过编译、签名验证并
-安装到现有 Windows，但首版在启动阶段转圈，已撤回并离线恢复原来的
-BasicDisplay 绑定。R48 的内核匹配依然成功；具体显示回调卡点尚待诊断。
-系统滑块和刷新率选项仍未验收。验证状态见 `display-validation.json`。
+R49 新增独立 `ACPI\DADG8750` 显示适配器，用户已确认 Windows 启动和联网，
+系统 BasicDisplay 驱动识别正常。原 `ROOT\BasicDisplay` 回退入口保持原样。
+与 R48 相比仅 ACPI 固件模块变化，其他模块及内核签名匹配器保持一致。
+验证命令为 `python3 tools/verify-dada-display-boot.py --help`。
+
+显示专用 WDDM 驱动位于 `src/dada-display/dod/`，通过导出 API 名称解析
+内核依赖，继承 POST 帧缓冲并支持软件旋转。启动阶段暂不执行面板命令，
+`EnablePanelControl=0` 默认仅提供 120 Hz 模式；亮度及 60/90 Hz 待启动验收
+后启用。首版绑定 ROOT 导致启动转圈，已完成离线恢复并确认正常启动。
+
+当前 `26.11.24.7` 包已编译、签名并安装；完整记录确认 DriverEntry、注册和
+AddDevice 成功，但运行中替换未调用 StartDevice，Windows 要求重启。
+系统亮度滑块、刷新率选项和新驱动启动仍未验收。状态和实机证据索引见
+`display-validation.json`；使用现有 R49 镜像进行下一次手动启动测试。
 
 ```bash
 python3 tools/build-dada-display-probe.py --display-only --kit '/mnt/d/Windows Kits/10' --kernel /absolute/path/ntoskrnl.exe --output artifacts/display-build-new
 environment/venv/bin/python3 tools/sign-dada-display-probe.py --display-only --build artifacts/display-build-new --output artifacts/display-signed-new
 ```
 
-使用 `tools/windows11/install-display.ps1` 安装，经实机检查后使用
-`read-display.ps1 -Accept` 取消启动后五分钟的自动回退。手动恢复命令为
-`rollback-display.ps1 -Force`；这些脚本均不自动重启手机。依赖通过导出 API
-名称解析，内核版本、时间戳和函数 RVA 不作为驱动加载条件。每次推送仍需
-用户明确同意。
+部署目录需包含签名包及 `tools/windows11/` 中的显示安装、读取和恢复脚本。
+使用 `install-display.ps1` 安装，`read-display.ps1` 读取状态和完整生命周期。
+确认驱动运行、设备无错误且 StartDevice 完成后，`read-display.ps1 -Accept`
+取消启动后五分钟的自动回退。`enable-display-controls.ps1` 通过相同验收后
+启用面板控制，需重启适配器生效；手动恢复独立适配器使用
+`restore-display-adapter.ps1 -Force`。这些脚本不自动重启手机。
+每次推送仍需用户明确同意。
