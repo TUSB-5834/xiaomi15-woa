@@ -263,24 +263,34 @@ R49 新增独立 `ACPI\DADG8750` 显示适配器，用户已确认 Windows 启�
 验证命令为 `python3 tools/verify-dada-display-boot.py --help`。
 
 显示专用 WDDM 驱动位于 `src/dada-display/dod/`，通过导出 API 名称解析
-内核依赖，继承 POST 帧缓冲并支持软件旋转。启动阶段暂不执行面板命令，
-`EnablePanelControl=0` 默认仅提供 120 Hz 模式；亮度及 60/90 Hz 待启动验收
-后启用。首版绑定 ROOT 导致启动转圈，已完成离线恢复并确认正常启动。
+内核依赖，继承 POST 帧缓冲并支持软件旋转。`26.11.24.19` 已通过画面、
+触摸和系统亮度滑块的用户验证。`26.11.24.20` 新增实际帧计数驱动的 VSync，
+配对注册 GetScanLine/ControlInterrupt，保留软件渲染。启动不发面板命令；
+`EnablePanelControl=0` 默认仅提供 120 Hz，启动验收后启用亮度和三档刷新率。
 
-当前 `26.11.24.7` 包已编译、签名并安装；完整记录确认 DriverEntry、注册和
-AddDevice 成功，但运行中替换未调用 StartDevice，Windows 要求重启。
-系统亮度滑块、刷新率选项和新驱动启动仍未验收。状态和实机证据索引见
-`display-validation.json`；使用现有 R49 镜像进行下一次手动启动测试。
+`0x113/7` 转储确认故障发生于 V1 `AddModeImpl`：驱动写入了新版 SDK 的
+`MinimumVSyncFreq` 尾部字段。已参考 Ace 的目标模式创建流程，只填写 V1
+字段并保留系统分配的尾部哨兵；不能将其改成 NOTSPECIFIED 或频率值。
+同时补齐匹配 INF 的 SYS VERSIONINFO，并用独立里程碑记录启动、模式提交、
+首帧和停止，避免完整模式枚举填满日志后无法验收。
+
+当前版本已安装并完成 StartDevice、CommitVidPn 和首帧显示，设备错误码为 0。
+实际桌面已列出 60/90/120 Hz，逐档切换成功，面板 TE 实测约
+60.9/90.7/121.9 Hz；当前恢复为 120 Hz。用户已确认三档刷新率选项、
+亮度、画面和触摸正常；再次手动启动验收待记录。证据索引见
+`display-validation.json`。继续使用现有 R49。
 
 ```bash
 python3 tools/build-dada-display-probe.py --display-only --kit '/mnt/d/Windows Kits/10' --kernel /absolute/path/ntoskrnl.exe --output artifacts/display-build-new
 environment/venv/bin/python3 tools/sign-dada-display-probe.py --display-only --build artifacts/display-build-new --output artifacts/display-signed-new
+python3 tools/test-dada-display-target-mode.py --build artifacts/display-build-new --output artifacts/display-target-test-new
 ```
 
 部署目录需包含签名包及 `tools/windows11/` 中的显示安装、读取和恢复脚本。
 使用 `install-display.ps1` 安装，`read-display.ps1` 读取状态和完整生命周期。
-确认驱动运行、设备无错误且 StartDevice 完成后，`read-display.ps1 -Accept`
+确认设备无错误且启动、模式提交、首帧里程碑通过后，`read-display.ps1 -Accept`
 取消启动后五分钟的自动回退。`enable-display-controls.ps1` 通过相同验收后
-启用面板控制，需重启适配器生效；手动恢复独立适配器使用
+启用面板控制，需重启适配器生效。SSH 应通过 `read-display-console.ps1`
+在当前用户桌面读取或切换刷新率，避免读取会话 0 的虚拟显示。恢复独立适配器使用
 `restore-display-adapter.ps1 -Force`。这些脚本不自动重启手机。
 每次推送仍需用户明确同意。

@@ -74,12 +74,30 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    units = ('dod/miniport', 'dod/modes', 'dod/present', 'dod/trace', 'command', 'te') if args.display_only else ('probe', 'command', 'te')
+    units = ('dod/miniport', 'dod/modes', 'dod/vsync', 'dod/present', 'dod/trace', 'command', 'te') if args.display_only else ('probe', 'command', 'te')
     for unit in units:
         obj = output / (unit.replace('/', '-') + '.obj')
         run(common + ['-c', source / (unit + '.c'), '-o', obj])
         objects.append(obj)
         print(unit + ' ARM64 compile passed', flush=True)
+    file_version = None
+    if args.display_only:
+        # dxgkrnl compares the SYS version resource to INF DriverVer before
+        # StartDevice. A missing resource reads as 0.0.0.0 and fails Code 31.
+        inf_text = (source / 'dada_display.inf').read_text()
+        match = re.search(r'^DriverVer\s*=\s*[^,\r\n]+,\s*(\d+)\.(\d+)\.(\d+)\.(\d+)\s*$', inf_text, re.MULTILINE)
+        if not match or any(int(v) > 65535 for v in match.groups()):
+            raise ValueError('Require a four-part INF version within WORD bounds')
+        file_version = tuple(map(int, match.groups()))
+        version = '.'.join(map(str, file_version))
+        (output / 'dada-display-version.h').write_text(
+            '#define DADA_FILE_VERSION ' + ','.join(map(str, file_version)) + '\n' +
+            '#define DADA_FILE_VERSION_STRING "' + version + '\\0"\n')
+        resource = output / 'dada_display.res'
+        obj = output / 'dada_display.resource.obj'
+        run(['/usr/bin/llvm-rc-18', '/I', output, '/fo', resource, source / 'dada_display.rc'])
+        run(['/usr/bin/llvm-cvtres-18', '/machine:ARM64', '/timestamp:0', '/out:' + str(obj), resource])
+        objects.append(obj)
     if args.display_only:
         # displib's ARM64 unwind paths need the real WDK GS helpers. Keep
         # their implementation; the generated named-import library excludes
@@ -153,6 +171,18 @@ def main():
             raise ValueError('Unprocessed MSVC import-call metadata remains')
         if not struct.unpack_from('<I', data, offset + 36)[0] & 0xe0000000:
             raise ValueError('A mapped section has no memory permissions')
+    if file_version is not None:
+        resource_sections = []
+        for i in range(struct.unpack_from('<H', data, pe + 6)[0]):
+            offset = sections + 40 * i
+            if data[offset:offset + 8].rstrip(b'\0') == b'.rsrc':
+                size, raw = struct.unpack_from('<II', data, offset + 16)
+                resource_sections.append(data[raw:raw + size])
+        expected = struct.pack('<IIII', 0xfeef04bd, 0x10000,
+                               file_version[0] << 16 | file_version[1],
+                               file_version[2] << 16 | file_version[3])
+        if len(resource_sections) != 1 or resource_sections[0].count(expected) != 1:
+            raise ValueError('SYS fixed version resource differs from INF DriverVer')
     shutil.copyfile(source / (binary_name + '.inf'), output / (binary_name + '.inf'))
     repository = source.parent.parent
     receipt = {'builtAt': datetime.datetime.now().astimezone().isoformat(), 'target': 'ARM64', 'driverModel': 'WDDM display-only' if args.display_only else 'WDM panel diagnostics',
@@ -170,6 +200,9 @@ def main():
                'kernelExportSourceSha256': sha(export_source),
                'nativeTsAwareFlagAbsentVerified': True,
                'driverSigned': False, 'hardwareTested': False, 'displayStateVerified': False}
+    if file_version is not None:
+        receipt['driverFileVersion'] = '.'.join(map(str, file_version))
+        receipt['fileVersionMatchesInfVerified'] = True
     (output / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps({'driver': str(driver), 'sha256': sha(driver), 'signed': False}, indent=2))
 

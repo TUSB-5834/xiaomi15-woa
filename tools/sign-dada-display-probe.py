@@ -43,6 +43,8 @@ def main():
     manifest = json.loads((build / 'build.json').read_text())
     if manifest['sourceDirty'] or manifest['target'] != 'ARM64' or manifest['component'] != component:
         raise ValueError('Require a clean dada ARM64 build')
+    if args.display_only and not manifest.get('fileVersionMatchesInfVerified'):
+        raise ValueError('Require the display SYS version resource to match INF DriverVer')
     for name, item in manifest['binaries'].items():
         if hashlib.sha256((build / name).read_bytes()).hexdigest() != item['sha256']:
             raise ValueError('Build output changed: ' + name)
@@ -161,6 +163,9 @@ def main():
                          if p.exists()},
                'privateKeyPackaged': False, 'hostCertificateStoreModified': False,
                'windowsPackageLoadVerified': False, 'hardwareTested': False}
+    if args.display_only:
+        receipt['driverFileVersion'] = manifest['driverFileVersion']
+        receipt['fileVersionMatchesInfVerified'] = True
     (output / 'verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps({key: receipt[key] for key in ('driverSignatureVerified', 'catalogSignatureVerified', 'catalogMembershipVerified')}, indent=2))
 

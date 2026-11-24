@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T19:54:04.209931+08:00",
+  "recordedAt": "2026-11-24T21:32:29.876397+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "R49 boots with the dedicated inbox adapter; display miniport registration and AddDevice verified, StartDevice not called during live replacement; candidate7 requires user-managed restart",
+  "status": "Windows brightness slider and 60/90/120 Hz selection accepted by user, with physical TE rates verified; subsequent manual boot check pending",
   "branch": "fix/dada-display",
-  "driverSourceCommit": "f92bab5a1dbd1b4da51a26068fd4c58cd181bde2",
+  "driverSourceCommit": "943ccdb5d56466fe16032b4b42459e6e4a43b101",
   "firmwareBootLabel": "r49",
   "kernelVersion": "10.0.26100.9974",
   "kernelVersionOrRvaGatesDriverAdmission": false,
@@ -38,7 +38,9 @@
     "peArchitectureSectionsAndTsAwareChecksPassed": true,
     "signatureAndCatalogMembershipVerified": true,
     "windowsDeploymentScriptsParserPassed": true,
-    "framebufferContractAndRotationAsanUbsanPassed": true
+    "framebufferContractAndRotationAsanUbsanPassed": true,
+    "v1TargetModeTailAndExplicitRasterWithRealSdkPassed": true,
+    "vsyncCounterBoundsAsanUbsanPassed": true
   },
   "hardwareValidation": {
     "brightnessReadbackValuesVerified": [
@@ -60,7 +62,12 @@
     "activeModeRestoredTo120": true,
     "dpuPhyOrDscResetPerformed": false,
     "dpuClockFrequencyChanged": false,
-    "windowsPartitionsRewritten": false
+    "windowsPartitionsRewritten": false,
+    "windowsDesktopRateSwitchingMeasuredTeHz": {
+      "90": 90.73586788857635,
+      "120": 121.86205215695833,
+      "60": 60.92694250324436
+    }
   },
   "windowsMiniport": {
     "build": "artifacts/dada-display-build3",
@@ -186,5 +193,226 @@
     "rollbackDelayAfterNextBootSeconds": 300,
     "agentRebootedDevice": false,
     "remotePushed": false
+  },
+  "displayStartupAudit": {
+    "evidence": "artifacts/dada-display-runtime-evidence2",
+    "sysVersionResourceMissingCausedPreStartCode31": true,
+    "sysVersionResourceNowMatchesInfVerified": true,
+    "getScanLineAndControlInterruptMustBePaired": true,
+    "pairViolationKernelStatus": "0xC0000059",
+    "validAdapterStartAfterOmittingPairVerified": true,
+    "nativeTargetModeWithExplicitFrequencyRequiresVsync": true,
+    "modeCommitAndDesktopAcceptancePassed": true
+  },
+  "fatalVsyncAudit": {
+    "evidence": "artifacts/dada-display-boot-failure3",
+    "code": "0x113",
+    "subcode": "0x7",
+    "failedVersion": "26.11.24.16",
+    "failedDeploy": "artifacts/dada-display-deploy14",
+    "sourceCommit": "62924a7",
+    "packageWithdrawn": true,
+    "offlineServiceStart": 4,
+    "offlineRegistryReadbackVerified": true,
+    "ntfsAllocationsUnchanged": true,
+    "rootBasicDisplayBindingPreserved": true,
+    "gptPrimaryAndBackupUnchanged": true,
+    "windowsPartitionsReinstalled": false,
+    "userRecoveryBootAccepted": true,
+    "exactCallbackAnalysisPending": false,
+    "bugcheckParameter3": "0xFFFFFFFFC0000005",
+    "fatalDescription": "DDI_NOT_SUPPORTED",
+    "failingFunction": "dxgkrnl!DXGK_VIDPNTARGETMODESET_INTERFACE_V1_IMPL::AddModeImpl",
+    "caller": "dada_display+0x2540",
+    "crashProcess": "dwm.exe",
+    "interfaceVersion": 1,
+    "modePointer": "0xffffe08a4b9f22b0",
+    "minimumVsyncAtCrash": {
+      "numerator": 120,
+      "denominator": 1
+    },
+    "requiredV1TailSentinel": "0xFFFFFFFF/0xFFFFFFFF",
+    "vsyncTimerFaultProven": false,
+    "storedDumpBytesCollected": 887801788,
+    "dumpReportedProgressPercent": 97,
+    "someMemoryPagesUnavailable": true,
+    "recoveryNetworkAndInboxAdapterVerifiedOverSsh": true,
+    "inboxAdapterProblemCode": 0,
+    "inboxRestoredWithoutReboot": true,
+    "analysisEvidence": "artifacts/dada-display-boot-failure3/target-mode-fields.log"
+  },
+  "withdrawnNativeRecoveryCandidate": {
+    "version": "26.11.24.17",
+    "sourceCommit": "1cc1cb2f27e2c68378b3a80ef11ad604d84a3311",
+    "build": "artifacts/dada-display-build21",
+    "deploy": "artifacts/dada-display-deploy15",
+    "signatureAndCatalogMembershipVerified": true,
+    "hardwareLoaded": false,
+    "hardwareAccepted": false,
+    "vsyncTimerAndStartupMdpMappingRemoved": true,
+    "targetFrequenciesUnspecifiedWithoutVsync": true,
+    "onlyInheritedPanel120HzModeExposed": true,
+    "brightnessControlDefaultEnabled": false,
+    "windowsRefreshSelectionEnabled": false,
+    "windowsBrightnessInterfaceVerified": false,
+    "packageWithdrawn": true,
+    "withdrawalReason": "V1 MinimumVSyncFreq tail overwritten with NOTSPECIFIED; untested"
+  },
+  "nativeRecoveryCandidate": {
+    "version": "26.11.24.18",
+    "sourceCommit": "eabd2407437d318d6af30df6979f08bffdcab5fd",
+    "build": "artifacts/dada-display-build23",
+    "deploy": "artifacts/dada-display-deploy16",
+    "signatureAndCatalogMembershipVerified": true,
+    "hardwareLoaded": true,
+    "hardwareAccepted": true,
+    "v1FactoryTailPreserved": true,
+    "actualSdkHostTailCanaryAndCrashReplayTestPassed": true,
+    "hostAbiEvidence": "artifacts/dada-display-target-mode-host18-final",
+    "vsyncTimerAndStartupMdpMappingRemoved": true,
+    "targetFrequenciesUnspecifiedWithoutVsync": true,
+    "onlyInheritedPhysical120HzCadence": true,
+    "brightnessControlDefaultEnabled": false,
+    "windowsRefreshSelectionEnabled": false,
+    "windowsBrightnessInterfaceVerified": false,
+    "userDisplayAndTouchConfirmed": true,
+    "modeCommitPassed": true,
+    "firstPresentPassed": true
+  },
+  "aceDisplayComparison": {
+    "reference": "sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm",
+    "v1TargetFactoryTailRetainedByAce": true,
+    "aceUsesFullWddmGpuMiniport": true,
+    "aceScanLineReturnsNotSupported": true,
+    "aceDpuVsyncPollsActualTeStatus": true,
+    "aceReportedRefreshReadFromRegistry": true,
+    "xiaomiPanelRangeAndStockCommandsRetained": true,
+    "aceDsiResetSequenceCopied": false
+  },
+  "driverRepositoryCommit": "ce8a398d421d7011e419255d8dcdd4acafd651ec",
+  "workingBrightnessCandidate": {
+    "version": "26.11.24.19",
+    "sourceCommit": "59cba515df2bc008fe2a78d84ed7bf045eb36f90",
+    "build": "artifacts/dada-display-build24",
+    "deploy": "artifacts/dada-display-deploy17",
+    "publishedInf": "oem27.inf",
+    "sourceCleanWhenBuilt": true,
+    "deviceProblemCode": 0,
+    "startupStartSequence": 13,
+    "startupCommitSequence": 126,
+    "startupPresentSequence": 246,
+    "independentStartupMilestonesVerified": true,
+    "windowsBrightnessInterfaceVerified": true,
+    "windowsBrightnessSliderUserAccepted": true,
+    "userDisplayAndTouchConfirmed": true,
+    "subsequentBootVerified": false
+  },
+  "refreshCandidate": {
+    "version": "26.11.24.20",
+    "sourceCommit": "943ccdb5d56466fe16032b4b42459e6e4a43b101",
+    "build": "artifacts/dada-display-build25",
+    "deploy": "artifacts/dada-display-deploy18",
+    "publishedInf": "oem28.inf",
+    "signedDriverSha256": "3b989650143364ac8921e29a8dc9472e71071e0866de1046fbf4b124652456e7",
+    "signatureAndCatalogMembershipVerified": true,
+    "v1FactoryTailPreserved": true,
+    "hostSdkTailAndFullRasterTestPassed": true,
+    "hostVsyncCounterBoundsAsanUbsanPassed": true,
+    "hardwareLoaded": true,
+    "deviceProblemCode": 0,
+    "startupStartSequence": 14,
+    "startupCommitSequence": 144,
+    "startupPresentSequence": 560,
+    "hardwareVsyncNotificationsObserved": true,
+    "synchronizeExecutionStatus": "0x00000000",
+    "physicalInterruptBank": "0x35000",
+    "vsyncInterruptsConfiguredOrAcknowledged": false,
+    "windowsBrightnessInterfaceVerified": true,
+    "windowsRefreshRatesEnumerated": [
+      60,
+      90,
+      120
+    ],
+    "physicalRateTransitions": [
+      {
+        "Time": "2026-11-24T21:28:06.7420281+08:00",
+        "RequestedHz": 90,
+        "Desktop": {
+          "Width": 1200,
+          "Height": 2670,
+          "Hz": 90,
+          "BitsPerPixel": 32
+        },
+        "PreviousPhysicalHz": 60,
+        "MeasuredPhysicalHz": 90.73586788857635,
+        "AfterTeEdges": 45,
+        "StartupPresentSequence": 560,
+        "LastStage": 70,
+        "LastStatus": 0
+      },
+      {
+        "Time": "2026-11-24T21:28:10.9727720+08:00",
+        "RequestedHz": 120,
+        "Desktop": {
+          "Width": 1200,
+          "Height": 2670,
+          "Hz": 120,
+          "BitsPerPixel": 32
+        },
+        "PreviousPhysicalHz": 90,
+        "MeasuredPhysicalHz": 121.85908215739319,
+        "AfterTeEdges": 61,
+        "StartupPresentSequence": 560,
+        "LastStage": 70,
+        "LastStatus": 0
+      },
+      {
+        "Time": "2026-11-24T21:28:15.2376067+08:00",
+        "RequestedHz": 60,
+        "Desktop": {
+          "Width": 1200,
+          "Height": 2670,
+          "Hz": 60,
+          "BitsPerPixel": 32
+        },
+        "PreviousPhysicalHz": 120,
+        "MeasuredPhysicalHz": 60.92694250324436,
+        "AfterTeEdges": 30,
+        "StartupPresentSequence": 560,
+        "LastStage": 70,
+        "LastStatus": 0
+      },
+      {
+        "Time": "2026-11-24T21:28:19.5566869+08:00",
+        "RequestedHz": 120,
+        "Desktop": {
+          "Width": 1200,
+          "Height": 2670,
+          "Hz": 120,
+          "BitsPerPixel": 32
+        },
+        "PreviousPhysicalHz": 60,
+        "MeasuredPhysicalHz": 121.86205215695833,
+        "AfterTeEdges": 61,
+        "StartupPresentSequence": 560,
+        "LastStage": 70,
+        "LastStatus": 0
+      }
+    ],
+    "currentRate": 120,
+    "currentDesktopDimensions": [
+      1200,
+      2670
+    ],
+    "refreshUiUserAccepted": true,
+    "subsequentManualBootAccepted": false,
+    "rebootPerformedByAgent": false,
+    "evidence": "artifacts/dada-display-runtime-evidence3",
+    "softwareRenderingRetained": true,
+    "userDisplayTouchAndBrightnessConfirmed": true,
+    "hardwareAcceptedForCurrentSession": true,
+    "acceptedStartupRollbackTaskCancelled": true,
+    "installedDriverSha256Verified": true,
+    "noRecentBugcheckEventsSinceFirstWorkingCandidate": true
   }
 }

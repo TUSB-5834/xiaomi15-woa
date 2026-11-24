@@ -20,9 +20,11 @@ public static class DadaWindowsModes {
  }
  public static void Set(uint hz) {
   if(hz!=60 && hz!=90 && hz!=120)throw new Exception("Unsupported dada rate");
+  var current=Current();
+  if(!((current[0]==1200 && current[1]==2670) || (current[0]==2670 && current[1]==1200)))throw new Exception("Expected native dada desktop dimensions");
   for(uint i=0;i<4096;i++) {
    byte[] b=Buffer();if(!EnumDisplaySettingsExW(null,i,b,0))break;
-   var v=Values(b);if(v[0]!=1200 || v[1]!=2670 || v[2]!=hz || v[3]!=32)continue;
+   var v=Values(b);if(v[0]!=current[0] || v[1]!=current[1] || v[2]!=hz || v[3]!=32)continue;
    int test=ChangeDisplaySettingsExW(null,b,IntPtr.Zero,2,IntPtr.Zero);if(test!=0)throw new Exception("Mode test result="+test);
    int apply=ChangeDisplaySettingsExW(null,b,IntPtr.Zero,0,IntPtr.Zero);if(apply!=0)throw new Exception("Mode apply result="+apply);
    return;

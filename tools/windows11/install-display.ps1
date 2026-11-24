@@ -6,6 +6,7 @@ $model=Get-CimInstance Win32_ComputerSystem
 if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $env:PROCESSOR_ARCHITECTURE -ne 'ARM64'){throw 'This miniport is for dada ARM64 only.'}
 $Incoming=(Get-Item $Incoming).FullName
 $receipt=Get-Content "$Incoming\verification.json" -Raw|ConvertFrom-Json
+if($receipt.packageWithdrawn){throw 'This display package was withdrawn after a device failure.'}
 if(!$receipt.driverSignatureVerified -or !$receipt.catalogMembershipVerified -or $receipt.privateKeyPackaged){throw 'Unverified display package.'}
 foreach($name in @('dada_display.sys','dada_display.inf','dada_display.cat')) {
     $entry=$receipt.files.PSObject.Properties["package/$name"].Value
@@ -14,6 +15,10 @@ foreach($name in @('dada_display.sys','dada_display.inf','dada_display.cat')) {
 }
 $inf=Get-Content "$Incoming\package\dada_display.inf" -Raw
 if($inf -match 'ROOT\\BasicDisplay' -or $inf -notmatch 'ACPI\\DADG8750'){throw 'Dedicated ACPI display package required.'}
+$versionMatch=[regex]::Match($inf,'(?m)^DriverVer\s*=\s*[^,\r\n]+,\s*(\d+\.\d+\.\d+\.\d+)\s*$')
+$version=[Diagnostics.FileVersionInfo]::GetVersionInfo("$Incoming\package\dada_display.sys")
+$fixedVersion=@($version.FileMajorPart,$version.FileMinorPart,$version.FileBuildPart,$version.FilePrivatePart) -join '.'
+if(!$versionMatch.Success -or $fixedVersion -ne $versionMatch.Groups[1].Value){throw 'SYS version resource differs from INF DriverVer; dxgkrnl will reject the adapter.'}
 $devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'})
 if($devices.Count -ne 1){throw 'Boot the verified R49 image and validate the inbox display adapter first.'}
 $instance=$devices[0].InstanceId
