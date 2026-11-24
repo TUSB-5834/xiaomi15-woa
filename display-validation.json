@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-24T17:37:53.861439+08:00",
+  "device": "Xiaomi 15 dada",
+  "status": "Visible brightness and physical 60/90/120 panel switching verified; Windows miniport staged and requires user reboot",
+  "branch": "fix/dada-display",
+  "driverSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
+  "firmwareBootLabel": "r48",
+  "kernelVersion": "10.0.26100.9974",
+  "kernelVersionOrRvaGatesDriverAdmission": false,
+  "panel": {
+    "configuredModelId": "0x00004f3300420d0a",
+    "dcsDaRole": "build-id",
+    "dcsDaDbDc": [
+      "c0",
+      "46",
+      "00"
+    ],
+    "resolution": [
+      1200,
+      2670
+    ],
+    "framebufferPitch": 4800,
+    "initialDbv": 307,
+    "validatedNormalDbvRange": [
+      25,
+      2731
+    ],
+    "brightnessByteOrder": "big-endian",
+    "stockModesReference": "artifacts/dada-display-reference/stock-mode-reference.json",
+    "experimentalMeizuCalibrationUsed": false
+  },
+  "hostValidation": {
+    "packetVectorsAndMalformedLengthsAsanUbsanPassed": true,
+    "overlappingMovesDirtyStrideAndBoundaryAsanUbsanPassed": true,
+    "nativeArm64CompilePassed": true,
+    "nativeGsAndUnwindHelpersRetained": true,
+    "peArchitectureSectionsAndTsAwareChecksPassed": true,
+    "signatureAndCatalogMembershipVerified": true,
+    "windowsDeploymentScriptsParserPassed": true
+  },
+  "hardwareValidation": {
+    "brightnessReadbackValuesVerified": [
+      150,
+      307,
+      600,
+      1000
+    ],
+    "visibleBrightnessChangeUserConfirmed": true,
+    "brightnessRestoredToInitial307": true,
+    "tePin": 86,
+    "teSamplingReadOnly": true,
+    "teMedianHz": {
+      "60": 60.88576612559516,
+      "90": 90.64293030465089,
+      "120": 121.73447276799844
+    },
+    "hostIntfFrameCountAt60Hz": 60.3309775437296,
+    "activeModeRestoredTo120": true,
+    "dpuPhyOrDscResetPerformed": false,
+    "dpuClockFrequencyChanged": false,
+    "windowsPartitionsRewritten": false
+  },
+  "windowsMiniport": {
+    "build": "artifacts/dada-display-build3",
+    "deploy": "artifacts/dada-display-deploy1",
+    "publishedInf": "oem13.inf",
+    "hardwareId": "ROOT\\BasicDisplay",
+    "service": "dada_display",
+    "installationSucceeded": true,
+    "rebootRequired": true,
+    "runtimeDriverLoadVerified": false,
+    "windowsBrightnessInterfaceVerified": false,
+    "windowsRefreshModesEnumeratedVerified": false,
+    "uiAcceptanceComplete": false,
+    "rollbackTask": "DadaDisplayRollback",
+    "rollbackWindowAfterNextBootSeconds": 300,
+    "buildSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
+    "verificationSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
+    "signedDriverSha256": "70643cf3a3053fec82ed8e8edc0e534025b6f802c7281df4ecb351b3a33b58a6"
+  },
+  "remotePushed": false
+}

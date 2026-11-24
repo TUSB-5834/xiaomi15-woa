@@ -20,14 +20,14 @@
     {
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
-      "ref": "fix/dada-cpupwr",
-      "commit": "723cd027b18cac405ada692ebc4cb716f61ce372",
+      "ref": "fix/dada-display",
+      "commit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, and physical power/volume keys; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, and physical power/volume keys; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
         "src/qcom-sensors",
@@ -42,9 +42,11 @@
         "src/qcom-bt",
         "src/dada-keys",
         "src/qcom-cpupwr",
-        "src/dada-cpupwr"
+        "src/dada-cpupwr",
+        "src/dada-display",
+        "src/qcom-gpu/wddm"
       ],
-      "localAdaptationCommit": "723cd027b18cac405ada692ebc4cb716f61ce372",
+      "localAdaptationCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
       "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-usb-power-publish-source"
     }
@@ -57,6 +59,12 @@
       "role": "hardware-protocol-reference",
       "activeBuildInput": false,
       "manifest": "environment/references/linux-77be43d98547ab4c4eebc98a5ad1a72da9cab3b3/manifest.json"
+    },
+    {
+      "url": "https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750",
+      "commit": "d50b305f7da9e14715a25120a4ac7b1a4b8b97c3",
+      "role": "DSI2.9 FIFO transport reference; fixed panel commands come from dada stock DT",
+      "activeBuildInput": false
     }
   ],
   "hardware": {
@@ -153,7 +161,19 @@
     "deviceBootWithUpdatedKernelVerified": true,
     "matchingStrategy": "mapped-kernel-identity-and-full-instruction-signature",
     "versionOrFixedRvaWhitelistRequired": false,
-    "updatedKernelValidatedBootLabel": "r47",
-    "signatureAutoDeviceBootVerified": false
+    "updatedKernelValidatedBootLabel": "r48",
+    "signatureAutoDeviceBootVerified": true
+  },
+  "displayHardware": {
+    "validationSummary": "display-validation.json",
+    "brightnessDcsReadbackVerified": true,
+    "brightnessVisibleChangeUserVerified": true,
+    "fixedPanelRefreshModesHardwareVerified": [
+      60,
+      90,
+      120
+    ],
+    "windowsDisplayMiniportAcceptanceComplete": false,
+    "kernelVersionOrRvaGateRequired": false
   }
 }

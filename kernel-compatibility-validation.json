@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T13:52:33.656835+08:00",
+  "recordedAt": "2026-11-24T17:35:26.261575+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "R47 updated Windows boot verified; R48 signature-auto candidate awaits device test",
+  "status": "R48 signature-auto matching, updated Windows desktop and network verified",
   "symptom": "User reports endless Preparing Automatic Repair",
   "observedFailure": {
     "bootLabel": "r45",
@@ -12,9 +12,9 @@
     "updatedKernel": "10.0.26100.9974",
     "recoveryKernel": "10.0.26100.9444"
   },
-  "firmwareBuildCommit": "6844ca72926ad5cb4481062103590726d9f63e85",
-  "bootLabel": "r47",
-  "bootSha256": "40589c497e632d84a7fcdffe1ada7ac39896bf29a5be6d5c0364faec36652d64",
+  "firmwareBuildCommit": "82b3e63ba9f5491312abf54df8074ccba4264001",
+  "bootLabel": "r48",
+  "bootSha256": "c4fd6e91e613414a24354fcdbf5f583608807ce854d15eb3dfe68a8071d1135f",
   "supportedAuditedKernels": [
     {
       "version": "10.0.26100.9457",
@@ -64,7 +64,9 @@
   "deviceAcceptance": {
     "r47WindowsDesktopBoot": true,
     "r47RecoveryEnvironmentBoot": false,
-    "recoveryCpuGovernorRuntime": false
+    "recoveryCpuGovernorRuntime": false,
+    "r48WindowsDesktopBoot": true,
+    "r48NetworkConnected": true
   },
   "remotePushed": false,
   "r47DeviceValidation": {
@@ -92,7 +94,20 @@
     "allChangedSignatureBytesRejected": true,
     "missingUnreadableDuplicateOrChangedFunctionRejected": true,
     "actualFutureWindowsUpdatesTested": false,
-    "deviceBootVerified": false,
+    "deviceBootVerified": true,
     "remainingLimit": "A changed function signature or incompatible loader/kernel interface still requires adaptation"
+  },
+  "r48DeviceValidation": {
+    "userReportedNormalWindowsBootAndNetwork": true,
+    "sshConnected": true,
+    "kernelVersion": "10.0.26100.9974",
+    "kernelSha256": "c3a90d17f09907543b5f1ece9daef17a14d1a2b70af56375ad6f7dab493e4286",
+    "mappedImageHeadersMatched": 1,
+    "completeInstructionSignaturesMatched": 1,
+    "signatureMatchedPatchTarget": "0x88048ce18",
+    "patchStatus": "Success",
+    "restoreStatus": "Success",
+    "evidence": "artifacts/dada-display-reference/r48-uefi-log.txt",
+    "evidenceSha256": "49836ad0ee95eb689f6f35f3b71db60d2ccdd2200b79b52d9e1a58a7a64f665b"
   }
 }

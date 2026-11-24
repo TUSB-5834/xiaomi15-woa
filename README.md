@@ -228,7 +228,7 @@ R47 校验还须通过 `verify-dada-bluetooth-boot.py --amu-version 26100.9444/2
 短测达到性能域 3.5328 GHz，温度保护停止了后续加压，双大核和全核负载尚待验证。
 每次远程推送仍需先取得用户同意。
 
-## 内核自动定位兼容（R48，待实机验证）
+## 内核自动定位兼容（R48，已验证启动和联网）
 
 R48 取消版本号和固定函数地址作为启动匹配条件：先验证有界的 ARM64 原生
 PE、映射后的 `ntoskrnl.exe` 导出身份与三个核心导出，再在可读 `.text` 中
@@ -246,4 +246,29 @@ python3 tools/test-amu-auto.py --kernel /absolute/path/ntoskrnl.exe --output art
 
 构建后以 `verify-dada-bluetooth-boot.py --amu-version signature-auto` 和
 `verify-dada-cpupwr-boot.py` 验证最终负载。临时启动镜像为
-`artifacts/dada-woa-r48/boot.img`；R48 在真实加载器内存上的匹配仍待验证。
+`artifacts/dada-woa-r48/boot.img`；用户已确认正常启动和联网。实际 UEFI 日志
+显示唯一完整签名匹配，`status=Success restore=Success`，更新内核为
+`26100.9974`；记录见 `kernel-compatibility-validation.json`。
+
+## 屏幕亮度和刷新率（本地 fix/dada-display）
+
+已验证标准 HS DCS `0x51` 亮度写入及 `0x52` 读回，用户确认亮度变化。
+初始值 307 已恢复；首版限制在原机工厂范围 25..2731，不套用 Ace 或实验
+Meizu 面板的亮度曲线。固定模式使用原机 DT 的 60/90/120 命令，GPIO86 TE
+实测约 60.9/90.6/121.7 Hz，主机帧计数也随之变化，当前已恢复 120 Hz。
+
+显示专用 WDDM 驱动源码位于 `src/dada-display/dod/`，继承 POST 帧缓冲并
+提供亮度接口和三档目标模式，保留软件渲染。驱动已通过编译、签名验证并
+安装到现有 Windows；需用户重启验证系统滑块和刷新率选项。无需重写
+Windows 分区或重新编译 R48。验证状态见 `display-validation.json`。
+
+```bash
+python3 tools/build-dada-display-probe.py --display-only --kit '/mnt/d/Windows Kits/10' --kernel /absolute/path/ntoskrnl.exe --output artifacts/display-build-new
+environment/venv/bin/python3 tools/sign-dada-display-probe.py --display-only --build artifacts/display-build-new --output artifacts/display-signed-new
+```
+
+使用 `tools/windows11/install-display.ps1` 安装，经实机检查后使用
+`read-display.ps1 -Accept` 取消启动后五分钟的自动回退。手动恢复命令为
+`rollback-display.ps1 -Force`；这些脚本均不自动重启手机。依赖通过导出 API
+名称解析，内核版本、时间戳和函数 RVA 不作为驱动加载条件。每次推送仍需
+用户明确同意。
