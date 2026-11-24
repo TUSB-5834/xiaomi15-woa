@@ -171,7 +171,7 @@ git push -u origin fix/dada-touch
 每轮实验记录源码提交、镜像 SHA256、Windows build、启动方式、完整日志
 和首个异常；未取得实机结果的项目保持待验证。
 
-## CPU 调频（R45，待重启验证）
+## CPU 调频（R45 已验证频率信息，恢复驱动待重启验证）
 
 CPU 适配位于 `sources/woa-oneplus-ace5-pro/src/dada-cpupwr`，参考 Ace 的
 `src/qcom-cpupwr`。实机 SCMI 4.0 返回两个域、各 16 档：6 核最高
@@ -181,7 +181,10 @@ UEFI 通过原厂表更新 SMBIOS 最大频率，当前频率保留启动时的�
 默认 `EnableRuntime=0` 只读探测；`EnableRuntime=1` 的 boot-start PEP 等待
 全部 8 核注册后按负载调频。保留固件限频和只读 TSENS 温度限制，只暴露 WFI
 空闲状态。实机原厂表、签名、WDK INF 检查与 R44 资源保持校验已通过；
-正式调频和 R45 频率显示尚待重启验证，见 [cpupwr-validation.json](cpupwr-validation.json)。
+R45 实机 SMBIOS 最高频率已验证为 4320 MHz，Windows 基准频率为 4090 MHz，
+PEP 注册掩码为 255。首轮调频因一次 current-level 查询错误停住；新版已增加
+最低档恢复、三轮健康检查、原始固件错误记录和过期反馈检查，待下一次启动验证。
+证据见 [cpupwr-validation.json](cpupwr-validation.json)。
 
 ```bash
 python3 tools/build-dada-cpupwr.py --kit '/mnt/d/Windows Kits/10' --output artifacts/cpupwr-build-new
@@ -192,7 +195,10 @@ environment/venv/bin/python3 tools/sign-dada-cpupwr.py --build artifacts/cpupwr-
 要求已有正常只读探测服务，以及 ARM64 WDK `infverif.exe` 位于
 `C:\Dada\Tools`（也可用 `-InfVerifier` 指定）。脚本校验签名回执、哈希与 INF，
 通过 `DiInstallDriver` 安装到 DriverStore，启用下一次启动的调频；不自动重启。
+更新已注册的 PEP 时使用 `-UpdateRunning`，保留当前回调至重启，不尝试在线卸载。
 R45 临时启动用 `fastboot boot artifacts/dada-woa-r45/boot.img`。
-联网后运行包内 `read-cpupwr.ps1`，核对 PEP 注册掩码 255、Fault 0 和负载档位变化。
+联网后运行包内 `read-cpupwr.ps1`，核对 snapshot 版本 2、注册掩码 255 和 Fault 0。
+`read-cpu-smbios.ps1` 读取原始 Type4；`test-cpupwr-load.ps1` 分别短时加载
+性能核、大核和全部核心，记录固件档位与空闲降频，遇到故障、过期反馈或 80°C 停止负载。
 需要回退时运行包内 `disable-cpupwr.ps1`，再手动重启。
 三个本地仓库使用 `fix/dada-cpupwr`；每次推送须先取得用户同意。

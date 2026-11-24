@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T10:42:43.001808+08:00",
+  "recordedAt": "2026-11-24T10:58:15.579517+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "Installed; awaiting user boot of R45 and runtime acceptance",
-  "driverBuildCommit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
+  "status": "R45 frequency discovery and eight-core PEP registration verified; recovery driver update staged, awaiting user restart",
+  "driverBuildCommit": "723cd027b18cac405ada692ebc4cb716f61ce372",
   "firmwareBuildCommit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
   "driverModel": "WDM primitive boot PEP",
   "bootLabel": "r45",
@@ -22,7 +22,8 @@
     "nativeTsAwareFlagAbsent": true,
     "acceptedAcpiTablesUnchanged": true,
     "acceptedBootShimUnchanged": true,
-    "finalDadaBootMatchesBuild": true
+    "finalDadaBootMatchesBuild": true,
+    "errorRecoveryStateTestsPassed": true
   },
   "probeValidation": {
     "time": "2026-11-24T10:40:21.8270313+08:00",
@@ -125,27 +126,66 @@
     ]
   },
   "deployment": {
-    "installedDriverSha256": "4f5a4f138f7437ddb0907eab320398e49b8692ed4c51ba033b2378fedfe92e7a",
-    "driverStoreImagePath": "System32\\DriverStore\\FileRepository\\dada_cpupwr.inf_arm64_fe4c6448130da890\\dada_cpupwr.sys",
+    "installedDriverSha256": "1922a83ecb01bb2d750ea3b7dc33d5c062c23809bf3b6d72f8f9bd59b12fe34d",
+    "driverStoreImagePath": "System32\\DriverStore\\FileRepository\\dada_cpupwr.inf_arm64_8f27251f88bd87f0\\dada_cpupwr.sys",
     "start": 0,
     "loadOrderGroup": "Boot Bus Extender",
     "enableRuntime": 1,
-    "driverStoppedPendingUserBoot": true,
+    "driverStoppedPendingUserBoot": false,
     "windowsPartitionRewritten": false,
     "espModified": false,
     "phoneRestartedByAgent": false,
-    "remotePushed": false
+    "remotePushed": false,
+    "updateStagedForNextBoot": true,
+    "loadedSnapshotVersionBeforeRestart": 1
   },
   "notYetValidated": [
-    "R45 SMBIOS MaxClockSpeed reports 4320 MHz",
-    "Boot-time PEP registers all eight cores (mask 255)",
-    "Observed SCMI levels rise under load and fall at idle",
+    "Recovery driver (snapshot version2) loads after next user boot of R45",
+    "Observed SCMI levels rise under load and fall at idle without a permanent governor stop",
+    "Raw firmware error cause and device recovery behavior",
     "Firmware thermal limits and temperature hysteresis during runtime",
-    "Existing WLAN, Bluetooth, touch, battery and keys remain functional after restart",
+    "Existing WLAN, Bluetooth, touch, battery and keys remain functional with the recovery driver",
     "Long-run stability and deep idle/suspend"
   ],
   "rollback": {
-    "script": "C:\\Dada\\dada-cpupwr-deploy3\\disable-cpupwr.ps1",
+    "script": "C:\\Dada\\dada-cpupwr-deploy4\\disable-cpupwr.ps1",
     "requiresManualRestart": true
+  },
+  "priorDriverBuildCommit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
+  "r45InitialRuntime": {
+    "firstSnapshotAt": "2026-11-24T10:44:59.4239179+08:00",
+    "confirmedAt": "2026-11-24T10:47:28.5123626+08:00",
+    "pluginRegistered": 1,
+    "registeredMask": 255,
+    "setAttempts": 30,
+    "fault": 1,
+    "rpcCounterStoppedAt": 237,
+    "lastRpc": [
+      8,
+      0,
+      0
+    ],
+    "lastResult": "0xc0000001",
+    "rawFirmwareErrorUnavailableInSnapshotVersion1": true,
+    "lastObservedKhz": [
+      960000,
+      4089600
+    ],
+    "existingDriversRunning": true,
+    "rawSmbios": {
+      "Handle": 7,
+      "MaxSpeedMhz": 4320,
+      "CurrentSpeedMhz": 1997
+    },
+    "windowsReportedNominalMhz": 4090
+  },
+  "recoveryChange": {
+    "busyRpcAttemptsMaximum": 3,
+    "healthyMinimumLevelCyclesBeforeResuming": 3,
+    "faultPollingIntervalMs": 100,
+    "staleFeedbackLimitMs": 500,
+    "rawScmiFailureRecorded": true,
+    "busyChannelReset": false,
+    "voltageOrFirmwareThermalLimitsChanged": false
   }
 }

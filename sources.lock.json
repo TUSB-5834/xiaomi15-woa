@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "fix/dada-cpupwr",
-      "commit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
+      "commit": "723cd027b18cac405ada692ebc4cb716f61ce372",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -44,7 +44,7 @@
         "src/qcom-cpupwr",
         "src/dada-cpupwr"
       ],
-      "localAdaptationCommit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
+      "localAdaptationCommit": "723cd027b18cac405ada692ebc4cb716f61ce372",
       "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-usb-power-publish-source"
     }
@@ -119,6 +119,7 @@
     ],
     "factoryTablesHardwareVerified": true,
     "runtimeGovernorHardwareVerified": false,
-    "smbiosUpdateHardwareVerified": false
+    "smbiosUpdateHardwareVerified": true,
+    "eightCorePepRegistrationHardwareVerified": true
   }
 }

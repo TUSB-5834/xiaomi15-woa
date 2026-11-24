@@ -24,6 +24,8 @@ public static class DadaCpuPowerRead {
 $result=[ordered]@{Time=(Get-Date).ToString('o')}
 try {
     $w=[DadaCpuPowerRead]::Read()
+    if ($w[0] -ne 384 -or $w[1] -notin @(1,2)) { throw 'Unsupported CPU snapshot version.' }
+    $result.SnapshotVersion=$w[1]
     $result.Mode=$w[2];$result.InitStatus='0x{0:x8}'-f $w[3];$result.Fault=$w[4];$result.RegisteredMask=$w[5]
     $result.RpcCount=$w[6];$result.SetCount=$w[7];$result.LastRpc=@($w[8],$w[9],$w[10]);$result.LastResult='0x{0:x8}'-f $w[11]
     $domains=@()
@@ -33,6 +35,12 @@ try {
         $domains+=$entry
     }
     $result.Domains=$domains;$result.ChannelStatus=$w[34];$result.PluginRegistered=$w[88]
+    if ($w[1] -ge 2) {
+        $result.LastFirmwareStatus=[DadaCpuPowerRead]::Signed($w[30])
+        $result.Errors=$w[31];$result.Recoveries=$w[35]
+        $result.LastError=[ordered]@{FirmwareStatus=[DadaCpuPowerRead]::Signed($w[89]);Command=$w[90];Domain=$w[91];Index=$w[92];Result='0x{0:x8}'-f $w[93]}
+        $result.HealthyRecoverySamples=$w[94];$result.ObservationAgeMs=$w[95]
+    }
 }catch{$result.Error=$_.Exception.Message}
 $params=Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\dada_cpupwr\Parameters -ErrorAction SilentlyContinue
 if($null -ne $params.InitializationStatus){$result.RegistryInitStatus='0x{0:x8}'-f $params.InitializationStatus}

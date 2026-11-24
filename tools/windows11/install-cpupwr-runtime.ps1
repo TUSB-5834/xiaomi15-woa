@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Incoming,
-    [string]$InfVerifier = "$env:SystemDrive\Dada\Tools\infverif.exe"
+    [string]$InfVerifier = "$env:SystemDrive\Dada\Tools\infverif.exe",
+    [switch]$UpdateRunning
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -26,21 +27,27 @@ if (Get-CimInstance Win32_SystemDriver -Filter "Name='qcom_cpupower'") {
     throw 'Inspect the existing Qualcomm PEP before replacing it.'
 }
 $before = (& "$Incoming\read-cpupwr.ps1") | ConvertFrom-Json
-if ($before.Error -or $before.Mode -ne 0 -or $before.PluginRegistered -ne 0 -or $before.SetCount -ne 0 -or $before.Fault -ne 0) {
+if ($UpdateRunning) {
+    if ($before.Error -or $before.Mode -ne 1 -or $before.PluginRegistered -ne 1 -or $before.RegisteredMask -ne 255) {
+        throw 'Require the existing registered dada PEP before staging a runtime update.'
+    }
+} elseif ($before.Error -or $before.Mode -ne 0 -or $before.PluginRegistered -ne 0 -or $before.SetCount -ne 0 -or $before.Fault -ne 0) {
     throw 'Require a healthy, read-only, unloadable probe before runtime installation.'
 }
 $before | ConvertTo-Json -Depth 6 | Set-Content "$Incoming\before-runtime.json" -Encoding UTF8
 $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\dada_cpupwr'
-# Keep observation mode throughout installation, including any installer load.
-New-ItemProperty "$key\Parameters" -Name EnableRuntime -Value 0 -PropertyType DWord -Force | Out-Null
-& sc.exe stop dada_cpupwr
-if ($LASTEXITCODE -notin @(0,1062)) { throw "Stop probe failed: $LASTEXITCODE" }
-for ($attempt = 0; $attempt -lt 50; $attempt++) {
-    $service = Get-CimInstance Win32_SystemDriver -Filter "Name='dada_cpupwr'"
-    if ($service.State -eq 'Stopped') { break }
-    Start-Sleep -Milliseconds 100
+if (!$UpdateRunning) {
+    # Keep observation mode throughout installation, including any installer load.
+    New-ItemProperty "$key\Parameters" -Name EnableRuntime -Value 0 -PropertyType DWord -Force | Out-Null
+    & sc.exe stop dada_cpupwr
+    if ($LASTEXITCODE -notin @(0,1062)) { throw "Stop probe failed: $LASTEXITCODE" }
+    for ($attempt = 0; $attempt -lt 50; $attempt++) {
+        $service = Get-CimInstance Win32_SystemDriver -Filter "Name='dada_cpupwr'"
+        if ($service.State -eq 'Stopped') { break }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($service.State -ne 'Stopped') { throw 'CPU probe did not stop.' }
 }
-if ($service.State -ne 'Stopped') { throw 'CPU probe did not stop.' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -56,7 +63,7 @@ if (![DadaCpuPowerInstall]::Install([IntPtr]::Zero, $inf, 0, [ref]$restart)) {
     throw ('Primitive CPU driver install failed: ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
 }
 $service = Get-CimInstance Win32_SystemDriver -Filter "Name='dada_cpupwr'"
-if ($service.State -ne 'Stopped') {
+if (!$UpdateRunning -and $service.State -ne 'Stopped') {
     $probe = (& "$Incoming\read-cpupwr.ps1") | ConvertFrom-Json
     if ($probe.Error -or $probe.Mode -ne 0 -or $probe.PluginRegistered -ne 0) { throw 'Unexpected provider state after installation.' }
     & sc.exe stop dada_cpupwr
@@ -67,7 +74,8 @@ if ($service.State -ne 'Stopped') {
         Start-Sleep -Milliseconds 100
     }
 }
-if ($service.State -ne 'Stopped') { throw 'Installed probe did not stop.' }
+if (!$UpdateRunning -and $service.State -ne 'Stopped') { throw 'Installed probe did not stop.' }
+if ($UpdateRunning -and $service.State -ne 'Running') { throw 'Existing PEP state changed during staging.' }
 $configuration = Get-ItemProperty $key
 $installed = [Environment]::ExpandEnvironmentVariables($configuration.ImagePath)
 $installed = $installed -replace '^\\\?\?\\', '' -replace '^\\SystemRoot', $env:SystemRoot
@@ -80,7 +88,7 @@ if ((Get-FileHash $installed -Algorithm SHA256).Hash.ToLower() -ne $receipt.file
     throw 'DriverStore CPU binary hash differs.'
 }
 New-ItemProperty "$key\Parameters" -Name EnableRuntime -Value 1 -PropertyType DWord -Force | Out-Null
-[ordered]@{
+$result = [ordered]@{
     Time = (Get-Date).ToString('o')
     SourceCommit = $receipt.sourceCommit
     ImagePath = $configuration.ImagePath
@@ -89,7 +97,10 @@ New-ItemProperty "$key\Parameters" -Name EnableRuntime -Value 1 -PropertyType DW
     Group = $configuration.Group
     EnableRuntime = (Get-ItemProperty "$key\Parameters").EnableRuntime
     ServiceState = $service.State
+    UpdateStagedForNextBoot = [bool]$UpdateRunning
     InstallerRequestsRestart = $restart
     RebootPerformed = $false
     RuntimeVerified = $false
-} | ConvertTo-Json | Tee-Object -FilePath "$Incoming\runtime-install.json"
+} | ConvertTo-Json
+$result | Set-Content "$Incoming\runtime-install.json" -Encoding UTF8
+Write-Output $result
