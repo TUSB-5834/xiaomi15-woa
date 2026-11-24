@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "validatedAt": "2026-11-24T08:59:51.561454+08:00",
+  "device": "Xiaomi 15 dada",
+  "hostValidation": {
+    "arm64Build": true,
+    "nativeTsAwareFlagAbsent": true,
+    "asanUbsanProtocolTestsPassed": true,
+    "driverAndCatalogSignaturesVerified": true,
+    "bootPayloadAndAcpiVerified": true
+  },
+  "sources": {
+    "driverBuildCommit": "e022bd0e4deb85e313d6cbc3c9a91edff3c315b3",
+    "driverDocumentationCommit": "c0cf7f751fdc7973d05789b77044a745c62b128d",
+    "firmwareBuildCommit": "5a3e00cc657d2d1707cd86e7722800bde4b66abf"
+  },
+  "artifacts": {
+    "bootLabel": "r44",
+    "bootSha256": "29b14a98008552b547546facbbd499971700bf8c441e552b69031adcdaf6b9d6",
+    "driverSha256": "c4934d4ccd984458d12951534bf2135ca9e8ce767317017339d8481217ba94c0",
+    "catalogSha256": "de77723f98d10f7b972a5f50fd2b20cd557901acd820ff959cde761b4b577c01",
+    "dtbSha256": "9e98fe6a93bc4daa9f31203037207ccd783ed4ef3178ca708dc7633aa67f4261"
+  },
+  "windows": {
+    "installedInf": "oem6.inf",
+    "driverVersion": "26.11.24.2",
+    "hardwareId": "ACPI\\DADB7861",
+    "interruptGsi": 493,
+    "translatedVector": 2560,
+    "translatedLevel": 10,
+    "initializationStage": 90,
+    "initializationStatus": "0x00000000",
+    "romIdentity": "0x40210200",
+    "boardId": 0,
+    "radioManufacturer": 29,
+    "lmpSubversion": "0x80ab",
+    "originalAndroidAddressVerified": true,
+    "bluetoothStackLoaded": true,
+    "discoveryAndPairingConfirmedByUser": true,
+    "authenticatedPeerConfirmedByDesktopApi": true,
+    "wlanTouchBatteryDriversStillRunning": true
+  },
+  "notYetValidated": [
+    "Bluetooth audio",
+    "Separate BLE peripheral use",
+    "Sleep and wake",
+    "Persistence across subsequent system reboot"
+  ],
+  "deployment": {
+    "windowsPartitionRewritten": false,
+    "phoneRestartedByAgent": false,
+    "privateFirmwareAndAddressesCommitted": false,
+    "remotePushed": false
+  }
+}

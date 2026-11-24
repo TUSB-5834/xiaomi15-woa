@@ -1,0 +1,74 @@
+"""Validate the R44 payload and ACPI resource contracts without changing older validators."""
+import argparse
+import json
+import lzma
+from pathlib import Path
+import struct
+import uuid
+
+from check_firmware import ACPI_FILE, LZMA_GUID, firmware_files, sections, validate
+
+
+def dsdt_from_fd(fd):
+    start = fd.find(b'_FVH') - 40
+    assert start >= 0, 'Missing compact firmware volume'
+    for data in firmware_files(fd[start:]).values():
+        for kind, section, header in sections(data):
+            if kind != 2 or uuid.UUID(bytes_le=section[header:header + 16]) != LZMA_GUID:
+                continue
+            offset = struct.unpack_from('<H', section, header + 16)[0]
+            for inner_kind, inner, inner_header in sections(lzma.decompress(section[offset:])):
+                if inner_kind != 0x17:
+                    continue
+                files = firmware_files(inner[inner_header:])
+                for acpi_kind, table, table_header in sections(files[ACPI_FILE]):
+                    if acpi_kind == 0x19 and table[table_header:table_header + 4] == b'DSDT':
+                        return table[table_header:]
+    raise ValueError('Missing DSDT')
+
+
+def memory(base, size, readonly=False):
+    return b'\x86\x09\x00' + bytes([0 if readonly else 1]) + struct.pack('<II', base, size)
+
+
+def interrupt(gsi):
+    return b'\x89\x06\x00\x01\x01' + struct.pack('<I', gsi)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--candidate', type=Path, required=True)
+    parser.add_argument('--dtb', type=Path, required=True)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    candidate = args.candidate
+    result = validate(candidate / 'boot.img', candidate / 'DADA_UEFI.fd', candidate / 'BootShim.bin',
+                      args.dtb, check_buttons=True, check_kernel_eem=True, check_amu_compat=True,
+                      amu_label='R23', amu_version='26100.9457', check_ufs=True,
+                      ufs_mmio_size=0x1c000, check_usb_host=True)
+    table = dsdt_from_fd((candidate / 'DADA_UEFI.fd').read_bytes())
+    assert sum(table) % 256 == 0 and struct.unpack_from('<I', table, 24)[0] == 7
+    for node, hardware_id in ((b'TCH0', b'DAD3910'), (b'WLN0', b'DADW7861'), (b'BT00', b'DADB7861')):
+        assert table.count(node) == 1 and table.count(hardware_id + b'\0') == 1
+    touch = [(0xa88000, 0x4000, False), (0xa14000, 0x10000, False),
+             (0xf128000, 0x4000, False), (0x100000, 0x60000, False),
+             (0x16520000, 0x10000, False), (0x81c60000, 0x20000, True),
+             (0x15000000, 0x1000, False), (0xf1a1000, 0x2000, False),
+             (0x15001000, 0xff000, True)]
+    assert b''.join(memory(*entry) for entry in touch) in table, 'Touch contract differs'
+    wlan = [(0x40400000, 0x200000), (0x40100000, 0x1000),
+            (0x40000000, 0x1000), (0x1c00000, 0x3000)]
+    assert b''.join(memory(*entry) for entry in wlan) + interrupt(173) in table, 'WLAN contract differs'
+    assert memory(0x898000, 0x4000) + interrupt(493) in table, 'Bluetooth contract differs'
+    for entry in (touch[6], touch[8]):
+        assert table.count(memory(*entry)) == 1, 'Shared SMMU must retain one owner'
+    result.update(dada_touch_resources_verified=True, dada_wlan_resources_verified=True,
+                  dada_bluetooth_resources_verified=True)
+    text = json.dumps(result, indent=2) + '\n'
+    if args.output:
+        args.output.write_text(text)
+    print(text)
+
+
+if __name__ == '__main__':
+    main()
