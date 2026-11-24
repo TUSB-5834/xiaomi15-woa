@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-24T10:42:43.001808+08:00",
+  "device": "Xiaomi 15 dada",
+  "status": "Installed; awaiting user boot of R45 and runtime acceptance",
+  "driverBuildCommit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
+  "firmwareBuildCommit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
+  "driverModel": "WDM primitive boot PEP",
+  "bootLabel": "r45",
+  "bootImageSha256": "fb67540d0b49e7d7b87ee5c6247cd5dbc310607451fed8f6be4bacc34c8040c2",
+  "reference": "sources/woa-oneplus-ace5-pro/src/qcom-cpupwr",
+  "baseline": {
+    "smbiosMaximumMhz": 1997,
+    "smbiosCurrentMhz": 1997,
+    "kernelSha256": "db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13"
+  },
+  "hostValidation": {
+    "asanUbsanPolicyAndMalformedProtocolTestsPassed": true,
+    "arm64BuildPassed": true,
+    "driverAndCatalogSignaturesVerified": true,
+    "wdkInfVerifWindowsDriverChecksPassed": true,
+    "nativeTsAwareFlagAbsent": true,
+    "acceptedAcpiTablesUnchanged": true,
+    "acceptedBootShimUnchanged": true,
+    "finalDadaBootMatchesBuild": true
+  },
+  "probeValidation": {
+    "time": "2026-11-24T10:40:21.8270313+08:00",
+    "runtimeMode": 0,
+    "fault": 0,
+    "setCount": 0,
+    "pluginRegistered": 0,
+    "channelStatus": 1,
+    "scmiVersion": "4.0",
+    "originalFactoryTablesVerified": true,
+    "domains": [
+      {
+        "Domain": 0,
+        "NominalKhz": 3532800,
+        "CurrentLevel": 8,
+        "CurrentKhz": 1996800,
+        "RequestedLevel": -1,
+        "OsCeiling": 15,
+        "Busy": 0,
+        "CoolingBand": 0,
+        "TemperatureDeciC": 448,
+        "SensorMask": 32766,
+        "HighestKhz": 3532800,
+        "Levels": [
+          384000,
+          556800,
+          748800,
+          960000,
+          1152000,
+          1363200,
+          1555200,
+          1785600,
+          1996800,
+          2227200,
+          2400000,
+          2745600,
+          2918400,
+          3072000,
+          3321600,
+          3532800
+        ]
+      },
+      {
+        "Domain": 1,
+        "NominalKhz": 4089600,
+        "CurrentLevel": 0,
+        "CurrentKhz": 1017600,
+        "RequestedLevel": -1,
+        "OsCeiling": 15,
+        "Busy": 0,
+        "CoolingBand": 0,
+        "TemperatureDeciC": 436,
+        "SensorMask": 126,
+        "HighestKhz": 4320000,
+        "Levels": [
+          1017600,
+          1209600,
+          1401600,
+          1689600,
+          1958400,
+          2246400,
+          2438400,
+          2649600,
+          2841600,
+          3072000,
+          3283200,
+          3513600,
+          3801600,
+          4089600,
+          4204800,
+          4320000
+        ]
+      }
+    ],
+    "existingDrivers": [
+      {
+        "Name": "dada_battery",
+        "State": "Running"
+      },
+      {
+        "Name": "dada_bluetooth",
+        "State": "Running"
+      },
+      {
+        "Name": "dada_touch",
+        "State": "Running"
+      },
+      {
+        "Name": "dada_wlan",
+        "State": "Running"
+      },
+      {
+        "Name": "dada_keys",
+        "State": "Running"
+      },
+      {
+        "Name": "dada_cpupwr",
+        "State": "Running"
+      }
+    ]
+  },
+  "deployment": {
+    "installedDriverSha256": "4f5a4f138f7437ddb0907eab320398e49b8692ed4c51ba033b2378fedfe92e7a",
+    "driverStoreImagePath": "System32\\DriverStore\\FileRepository\\dada_cpupwr.inf_arm64_fe4c6448130da890\\dada_cpupwr.sys",
+    "start": 0,
+    "loadOrderGroup": "Boot Bus Extender",
+    "enableRuntime": 1,
+    "driverStoppedPendingUserBoot": true,
+    "windowsPartitionRewritten": false,
+    "espModified": false,
+    "phoneRestartedByAgent": false,
+    "remotePushed": false
+  },
+  "notYetValidated": [
+    "R45 SMBIOS MaxClockSpeed reports 4320 MHz",
+    "Boot-time PEP registers all eight cores (mask 255)",
+    "Observed SCMI levels rise under load and fall at idle",
+    "Firmware thermal limits and temperature hysteresis during runtime",
+    "Existing WLAN, Bluetooth, touch, battery and keys remain functional after restart",
+    "Long-run stability and deep idle/suspend"
+  ],
+  "rollback": {
+    "script": "C:\\Dada\\dada-cpupwr-deploy3\\disable-cpupwr.ps1",
+    "requiresManualRestart": true
+  }
+}

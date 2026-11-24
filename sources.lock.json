@@ -7,27 +7,27 @@
     {
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
-      "ref": "fix/dada-bluetooth",
-      "commit": "5a3e00cc657d2d1707cd86e7722800bde4b66abf",
+      "ref": "fix/dada-cpupwr",
+      "commit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
       "checkout": "submodule",
-      "localAdaptationCommit": "5a3e00cc657d2d1707cd86e7722800bde4b66abf",
+      "localAdaptationCommit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
       "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-woa-publish-source"
     },
     {
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
-      "ref": "fix/dada-keys",
-      "commit": "d18e0012975997d6438ffdab96f53396f1081040",
+      "ref": "fix/dada-cpupwr",
+      "commit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, and physical power/volume keys; board-specific inputs are validated separately",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, and physical power/volume keys; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor",
       "sparsePaths": [
         "src/qcom-audio",
         "src/qcom-sensors",
@@ -40,9 +40,11 @@
         "src/dada-battery",
         "src/dada-bluetooth",
         "src/qcom-bt",
-        "src/dada-keys"
+        "src/dada-keys",
+        "src/qcom-cpupwr",
+        "src/dada-cpupwr"
       ],
-      "localAdaptationCommit": "d18e0012975997d6438ffdab96f53396f1081040",
+      "localAdaptationCommit": "27dd2fb92a647a66a69414c737c8ca63651b001e",
       "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-usb-power-publish-source"
     }
@@ -107,5 +109,16 @@
     "observedSuccessfulBoots": 2,
     "fullHardwareAcceptance": false,
     "validationSummary": "touch-validation.json"
+  },
+  "cpuPowerHardware": {
+    "validationSummary": "cpupwr-validation.json",
+    "liveDtbSha256": "9e98fe6a93bc4daa9f31203037207ccd783ed4ef3178ca708dc7633aa67f4261",
+    "factoryMaximumKhz": [
+      3532800,
+      4320000
+    ],
+    "factoryTablesHardwareVerified": true,
+    "runtimeGovernorHardwareVerified": false,
+    "smbiosUpdateHardwareVerified": false
   }
 }
