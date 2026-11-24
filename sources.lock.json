@@ -8,12 +8,12 @@
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
       "ref": "fix/dada-cpupwr",
-      "commit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
+      "commit": "6844ca72926ad5cb4481062103590726d9f63e85",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
       "checkout": "submodule",
-      "localAdaptationCommit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
+      "localAdaptationCommit": "6844ca72926ad5cb4481062103590726d9f63e85",
       "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-woa-publish-source"
     },
@@ -121,5 +121,33 @@
     "runtimeGovernorHardwareVerified": false,
     "smbiosUpdateHardwareVerified": true,
     "eightCorePepRegistrationHardwareVerified": true
+  },
+  "windowsKernelCompatibility": {
+    "bootLabel": "r47",
+    "firmwareSourceCommit": "6844ca72926ad5cb4481062103590726d9f63e85",
+    "validationSummary": "kernel-compatibility-validation.json",
+    "auditedKernels": [
+      {
+        "version": "10.0.26100.9457",
+        "sha256": "db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13",
+        "functionRva": "0x487dd8",
+        "functionBytes": 76
+      },
+      {
+        "version": "10.0.26100.9974",
+        "sha256": "c3a90d17f09907543b5f1ece9daef17a14d1a2b70af56375ad6f7dab493e4286",
+        "functionRva": "0x48ce08",
+        "functionBytes": 76
+      },
+      {
+        "version": "10.0.26100.9444",
+        "sha256": "314ca63e75595e7af5aadd132a05f6b38dd2446e14eee4e1dac7fcda6d79d55f",
+        "functionRva": "0x487dd8",
+        "functionBytes": 76,
+        "role": "Windows Recovery Environment"
+      }
+    ],
+    "windowsSecurityUpdatePreserved": true,
+    "deviceBootWithUpdatedKernelVerified": false
   }
 }

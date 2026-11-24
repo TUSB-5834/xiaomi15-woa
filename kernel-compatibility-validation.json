@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-24T13:52:33.656835+08:00",
+  "device": "Xiaomi 15 dada",
+  "status": "R47 prepared; awaiting user boot after Windows security update",
+  "symptom": "User reports endless Preparing Automatic Repair",
+  "observedFailure": {
+    "bootLabel": "r45",
+    "amuHeadersMatched": 0,
+    "amuFunctionsMatched": 0,
+    "amuStatus": "Not Found",
+    "updatedKernel": "10.0.26100.9974",
+    "recoveryKernel": "10.0.26100.9444"
+  },
+  "firmwareBuildCommit": "6844ca72926ad5cb4481062103590726d9f63e85",
+  "bootLabel": "r47",
+  "bootSha256": "40589c497e632d84a7fcdffe1ada7ac39896bf29a5be6d5c0364faec36652d64",
+  "supportedAuditedKernels": [
+    {
+      "version": "10.0.26100.9457",
+      "sha256": "db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13",
+      "functionRva": "0x487dd8",
+      "functionBytes": 76
+    },
+    {
+      "version": "10.0.26100.9974",
+      "sha256": "c3a90d17f09907543b5f1ece9daef17a14d1a2b70af56375ad6f7dab493e4286",
+      "functionRva": "0x48ce08",
+      "functionBytes": 76
+    },
+    {
+      "version": "10.0.26100.9444",
+      "sha256": "314ca63e75595e7af5aadd132a05f6b38dd2446e14eee4e1dac7fcda6d79d55f",
+      "functionRva": "0x487dd8",
+      "functionBytes": 76,
+      "role": "Windows Recovery Environment"
+    }
+  ],
+  "hostValidation": {
+    "asanUbsanMappedImageTestsPassedForAllThreeKernels": true,
+    "rawCopiesMutatedHeadersAndAllMutatedFunctionBytesRejected": true,
+    "fullFunctionSignatureMustMatchBeforeSingleInstructionReplacement": true,
+    "exactProfileRecordsPresentInFinalDadaBoot": true,
+    "finalDadaBootMatchesBuild": true,
+    "acceptedAcpiAndBootShimUnchanged": true,
+    "cpuDriverKernelImportNamesPresent": 34
+  },
+  "readOnlyDeviceAudit": {
+    "gptCopiesVerified": true,
+    "espWindowsIosBoundariesAndTypesMatchLayout": true,
+    "windowsKernelFilesModifiedByAgent": false,
+    "espOrBcdModifiedByAgent": false,
+    "windowsSecurityUpdateRolledBackByAgent": false,
+    "phoneRestartedByAgent": false,
+    "rawHivesAndRecoveryImageKeptLocal": true
+  },
+  "cpuServiceAfterUpdate": {
+    "controlSet": 1,
+    "start": 0,
+    "group": "Boot Bus Extender",
+    "imagePath": "System32\\DriverStore\\FileRepository\\dada_cpupwr.inf_arm64_8f27251f88bd87f0\\dada_cpupwr.sys",
+    "enableRuntime": 1
+  },
+  "deviceAcceptance": {
+    "r47WindowsDesktopBoot": false,
+    "r47RecoveryEnvironmentBoot": false,
+    "recoveryCpuGovernorRuntime": false
+  },
+  "remotePushed": false
+}

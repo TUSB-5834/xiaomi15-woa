@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "recordedAt": "2026-11-24T10:58:15.579517+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "R45 frequency discovery and eight-core PEP registration verified; recovery driver update staged, awaiting user restart",
+  "status": "R47 prepared after Windows kernel update; installed recovery governor awaits runtime acceptance",
   "driverBuildCommit": "723cd027b18cac405ada692ebc4cb716f61ce372",
   "firmwareBuildCommit": "9cab86b428dea7a75fe86ea11b3ab361a142e3cd",
   "driverModel": "WDM primitive boot PEP",
@@ -140,7 +140,7 @@
     "loadedSnapshotVersionBeforeRestart": 1
   },
   "notYetValidated": [
-    "Recovery driver (snapshot version2) loads after next user boot of R45",
+    "Recovery governor loads after user boot of R47 with the updated Windows kernel",
     "Observed SCMI levels rise under load and fall at idle without a permanent governor stop",
     "Raw firmware error cause and device recovery behavior",
     "Firmware thermal limits and temperature hysteresis during runtime",
@@ -187,5 +187,12 @@
     "rawScmiFailureRecorded": true,
     "busyChannelReset": false,
     "voltageOrFirmwareThermalLimitsChanged": false
+  },
+  "nextFirmwareBoot": {
+    "bootLabel": "r47",
+    "firmwareSourceCommit": "6844ca72926ad5cb4481062103590726d9f63e85",
+    "bootSha256": "40589c497e632d84a7fcdffe1ada7ac39896bf29a5be6d5c0364faec36652d64",
+    "kernelCompatibilitySummary": "kernel-compatibility-validation.json",
+    "deviceBootVerified": false
   }
 }

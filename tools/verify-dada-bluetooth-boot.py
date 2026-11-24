@@ -40,11 +40,14 @@ def main():
     parser.add_argument('--candidate', type=Path, required=True)
     parser.add_argument('--dtb', type=Path, required=True)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--amu-version', default='26100.9457',
+                        choices=('26100.9457', '26100.9457/26100.9974',
+                                 '26100.9444/26100.9457/26100.9974'))
     args = parser.parse_args()
     candidate = args.candidate
     result = validate(candidate / 'boot.img', candidate / 'DADA_UEFI.fd', candidate / 'BootShim.bin',
                       args.dtb, check_buttons=True, check_kernel_eem=True, check_amu_compat=True,
-                      amu_label='R23', amu_version='26100.9457', check_ufs=True,
+                      amu_label='R23', amu_version=args.amu_version, check_ufs=True,
                       ufs_mmio_size=0x1c000, check_usb_host=True)
     table = dsdt_from_fd((candidate / 'DADA_UEFI.fd').read_bytes())
     assert sum(table) % 256 == 0 and struct.unpack_from('<I', table, 24)[0] == 7

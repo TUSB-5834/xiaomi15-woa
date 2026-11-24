@@ -202,3 +202,26 @@ R45 临时启动用 `fastboot boot artifacts/dada-woa-r45/boot.img`。
 性能核、大核和全部核心，记录固件档位与空闲降频，遇到故障、过期反馈或 80°C 停止负载。
 需要回退时运行包内 `disable-cpupwr.ps1`，再手动重启。
 三个本地仓库使用 `fix/dada-cpupwr`；每次推送须先取得用户同意。
+
+## Windows 安全更新与恢复环境（R47）
+
+安全更新将本机内核从 `26100.9457` 换为 `26100.9974`；自动修复使用的
+WinRE 内核为 `26100.9444`。R45 的固定匹配拒绝这两个版本，ESP 日志显示
+`headers=0 matches=0 status=Not Found`，对应更新后自动修复循环。
+
+R47 支持这三个已审计的 ARM64 内核。每个 PE 头选择自己的固定函数 RVA，
+随后核对完整 76 字节指令序列，仅在唯一匹配时应用既有单指令 AMU 兼容处理。
+未知版本仍拒绝匹配；内核哈希、主机测试和实机待验项目记录在
+[kernel-compatibility-validation.json](kernel-compatibility-validation.json)。
+保留现有安全更新和自动修复配置，原始内核、WinRE 与注册表资料仅存本地。
+
+新内核适配先读取当前 `ntoskrnl.exe` 和恢复镜像内的对应文件，审计 PE 头、
+函数位置与完整指令，再更新 `DadaAmuMatch.h` 中的明确版本记录。
+用 `tools/test_amu_kernel.py --kernel <本地文件> --output <未使用目录>` 验证
+全部支持版本，提交 UEFI 后使用新的 `rN` 标签构建。
+R47 校验还须通过 `verify-dada-bluetooth-boot.py --amu-version 26100.9444/26100.9457/26100.9974`
+和 `verify-dada-cpupwr-boot.py`，确保现有资源和 CPU SMBIOS 处理被保留。
+
+临时启动用 `fastboot boot artifacts/dada-woa-r47/boot.img`。
+Windows 或恢复环境的实际启动仍待用户验证；完整系统联网后继续核对
+内核版本、CPU 调频恢复与负载升降档。每次远程推送仍需先取得用户同意。
