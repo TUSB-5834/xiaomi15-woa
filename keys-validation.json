@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "validatedAt": "2026-11-24T09:58:50.281068+08:00",
+  "device": "Xiaomi 15 dada",
+  "driverBuildCommit": "9c39cb05ca9ed0dd749d439d1edbc0baa7dac239",
+  "driverDocumentationCommit": "d18e0012975997d6438ffdab96f53396f1081040",
+  "bootLabel": "r44",
+  "bootImageChangedForKeys": false,
+  "hostValidation": {
+    "arm64Build": true,
+    "asanUbsanCoreTestsPassed": true,
+    "concurrentAtomicTestsPassed": true,
+    "msvcGsSupportRetained": true,
+    "nativeTsAwareFlagAbsent": true,
+    "driverAndCatalogSignaturesVerified": true
+  },
+  "deployment": {
+    "installedInf": "oem9.inf",
+    "driverVersion": "26.11.24.3",
+    "installedDriverSha256": "220672880b01a1933c5c1b9bd81be292e9c60b1bea2aa3db0d5d0c5b9ad85508",
+    "installedDriverHashVerified": true,
+    "kernelSha256": "db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13",
+    "windowsVersion": "10.0.26300",
+    "inputMask": 7,
+    "windowsPartitionRewritten": false,
+    "phoneRestartedByAgent": false,
+    "remotePushed": false
+  },
+  "hardware": {
+    "ponPpid": "0x013",
+    "volumeUpPpid": "0x18d",
+    "spmiVersion": "0x70020000",
+    "ponApid": 581,
+    "volumeUpApid": 610,
+    "ponSubtype": 9,
+    "gpioSubtype": 19,
+    "gpioMode": 0,
+    "gpioEnable": 128,
+    "gpioVin": 1,
+    "readFailures": 0,
+    "pmicGpioAndInterruptWrites": false
+  },
+  "deviceAcceptance": {
+    "threeKeysCapturedWithThreePressesAndReleases": true,
+    "volumeShortPressConfirmedByUser": true,
+    "volumeHoldRepeatAndReleaseConfirmedByUser": true,
+    "powerDisplayOffAndOnConfirmedByUser": true,
+    "powerButtonPolicyAC": 4,
+    "powerButtonPolicyDC": 4,
+    "reportsSent": 144,
+    "queueDepth": 0,
+    "finalPressReleaseCounts": {
+      "Power": {
+        "press": 11,
+        "release": 11
+      },
+      "Up": {
+        "press": 9,
+        "release": 9
+      },
+      "Down": {
+        "press": 10,
+        "release": 10
+      }
+    },
+    "wlanBluetoothTouchBatteryStillRunning": true
+  },
+  "notYetValidated": [
+    "Subsequent system-reboot persistence",
+    "Deep sleep and wake"
+  ]
+}
