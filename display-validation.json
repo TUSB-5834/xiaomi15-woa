@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T21:32:29.876397+08:00",
+  "recordedAt": "2026-11-24T21:45:48.002817+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "Windows brightness slider and 60/90/120 Hz selection accepted by user, with physical TE rates verified; subsequent manual boot check pending",
+  "status": "Brightness, native 60/90/120 Hz and reboot acceptance complete; LTPO adaptation proceeds separately",
   "branch": "fix/dada-display",
   "driverSourceCommit": "943ccdb5d56466fe16032b4b42459e6e4a43b101",
   "firmwareBootLabel": "r49",
@@ -405,7 +405,7 @@
       2670
     ],
     "refreshUiUserAccepted": true,
-    "subsequentManualBootAccepted": false,
+    "subsequentManualBootAccepted": true,
     "rebootPerformedByAgent": false,
     "evidence": "artifacts/dada-display-runtime-evidence3",
     "softwareRenderingRetained": true,
@@ -413,6 +413,13 @@
     "hardwareAcceptedForCurrentSession": true,
     "acceptedStartupRollbackTaskCancelled": true,
     "installedDriverSha256Verified": true,
-    "noRecentBugcheckEventsSinceFirstWorkingCandidate": true
+    "noRecentBugcheckEventsSinceFirstWorkingCandidate": true,
+    "subsequentBootTime": "2026-11-24T21:34:13.9787230+08:00",
+    "subsequentBootDriverVersion": "26.11.24.20",
+    "subsequentBootDeviceStatus": "OK",
+    "subsequentBootStartSequence": 14,
+    "subsequentBootCommitSequence": 115,
+    "subsequentBootPresentSequence": 116,
+    "postBootEvidence": "artifacts/dada-ltpo-reference/windows-preflight.log"
   }
 }
