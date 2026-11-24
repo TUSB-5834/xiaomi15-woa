@@ -42,7 +42,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--amu-version', default='26100.9457',
                         choices=('26100.9457', '26100.9457/26100.9974',
-                                 '26100.9444/26100.9457/26100.9974'))
+                                 '26100.9444/26100.9457/26100.9974', 'signature-auto'))
     args = parser.parse_args()
     candidate = args.candidate
     result = validate(candidate / 'boot.img', candidate / 'DADA_UEFI.fd', candidate / 'BootShim.bin',

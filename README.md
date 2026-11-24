@@ -223,5 +223,27 @@ R47 校验还须通过 `verify-dada-bluetooth-boot.py --amu-version 26100.9444/2
 和 `verify-dada-cpupwr-boot.py`，确保现有资源和 CPU SMBIOS 处理被保留。
 
 临时启动用 `fastboot boot artifacts/dada-woa-r47/boot.img`。
-Windows 或恢复环境的实际启动仍待用户验证；完整系统联网后继续核对
-内核版本、CPU 调频恢复与负载升降档。每次远程推送仍需先取得用户同意。
+用户已确认 R47 正常进入 Windows，SSH 核对更新内核仍为 `26100.9974`。
+新版 CPU 驱动注册 8 核成功，Firmware busy 响应重试后调频继续运行。
+短测达到性能域 3.5328 GHz，温度保护停止了后续加压，双大核和全核负载尚待验证。
+每次远程推送仍需先取得用户同意。
+
+## 内核自动定位兼容（R48，待实机验证）
+
+R48 取消版本号和固定函数地址作为启动匹配条件：先验证有界的 ARM64 原生
+PE、映射后的 `ntoskrnl.exe` 导出身份与三个核心导出，再在可读 `.text` 中
+查找完整 76 字节指令序列。仅在全局唯一匹配时应用既有单指令处理。
+历史版本表仅用于日志标签；不完整的可读范围、重复匹配和不同指令均拒绝修改。
+
+这能适应函数未改变但版本头、校验和或位置发生变化的更新。将来函数逻辑、
+加载器接口或其他驱动接口发生变化时，仍需重新适配；尚未验证实际未来更新。
+三个原始内核、模拟版本头变更、函数跨页移动，以及损坏边界和导出数据的
+ASan/UBSan 测试均通过，记录见 `artifacts/dada-amu-auto-tests1/test.json`。
+
+```bash
+python3 tools/test-amu-auto.py --kernel /absolute/path/ntoskrnl.exe --output artifacts/amu-auto-test-new
+```
+
+构建后以 `verify-dada-bluetooth-boot.py --amu-version signature-auto` 和
+`verify-dada-cpupwr-boot.py` 验证最终负载。临时启动镜像为
+`artifacts/dada-woa-r48/boot.img`；R48 在真实加载器内存上的匹配仍待验证。

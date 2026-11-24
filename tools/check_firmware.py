@@ -170,7 +170,12 @@ def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, chec
         assert (f'BASELINE-{amu_label}.TXT' if check_amu_compat else 'BASELINE-R8.TXT').encode('utf-16le') in executable
     if check_amu_compat:
         assert check_kernel_eem, 'R13 retains the audited R8 USB/ACPI configuration'
-        assert f'AMU compat {amu_label} armed; fixed ARM64 {amu_version} kernel only'.encode() in executable
+        if amu_version == 'signature-auto':
+            assert f'AMU compat {amu_label} armed; signature-based ARM64 kernel matching'.encode() in executable
+            for name in (b'ntoskrnl.exe', b'KeBugCheckEx', b'PsGetCurrentProcess', b'RtlInitUnicodeString'):
+                assert name in executable, 'Missing mapped-kernel identity guard'
+        else:
+            assert f'AMU compat {amu_label} armed; fixed ARM64 {amu_version} kernel only'.encode() in executable
         assert f'AMU compat {amu_label} probes='.encode() in executable
         signature = bytes.fromhex('00008052080438d508b56cd3c8000034a8d23bd5080d00121f3d00710820805200019f1a080538d5082d08531f05007104294f7aa0000054089c3bd5083d0b534800003400000032c0035fd6')
         assert signature in executable, 'Fixed full AMU function signature missing'
@@ -310,8 +315,9 @@ def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, chec
             'dada_buttons_patch_verified': check_buttons,
             'gic_probe_only_verified': check_gic_probe,
             'kernel_eem_candidate_verified': check_kernel_eem,
-            'fixed_26100_amu_candidate_verified': check_amu_compat,
-            'fixed_amu_kernel_version': amu_version if check_amu_compat else None,
+            'fixed_26100_amu_candidate_verified': check_amu_compat and amu_version != 'signature-auto',
+            'signature_amu_candidate_verified': check_amu_compat and amu_version == 'signature-auto',
+            'fixed_amu_kernel_version': amu_version if check_amu_compat and amu_version != 'signature-auto' else None,
             'dada_ufs_resource_candidate_verified': check_ufs,
             'dada_ufs_mmio_size': ufs_mmio_size if check_ufs else None,
             'dada_usb_host_candidate_verified': check_usb_host,
