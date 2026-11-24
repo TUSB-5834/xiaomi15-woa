@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-24T18:12:04.072725+08:00",
+  "recordedAt": "2026-11-24T18:56:14.921164+08:00",
   "device": "Xiaomi 15 dada",
-  "status": "First Windows display miniport failed startup; offline BasicDisplay rollback applied and verified, reboot acceptance pending",
+  "status": "Second offline audit found residual Video startup mapping, driver property cache and bad matching index; completed rollback verified, Windows boot acceptance pending",
   "branch": "fix/dada-display",
   "driverSourceCommit": "d021efdb7ad80be3042c37347b5f05c42b0374b1",
   "firmwareBootLabel": "r48",
@@ -111,6 +111,33 @@
       "gptPrimaryAndBackupUnchanged": true,
       "systemImageReinstalled": false,
       "phoneRebootedByAgent": false
+    }
+  },
+  "secondFailureAudit": {
+    "evidence": "artifacts/dada-display-boot-failure2",
+    "firstRollbackActuallyPersisted": true,
+    "basicDisplayDeviceService": "BasicDisplay",
+    "dadaDisplayServiceStart": 4,
+    "systemHiveRewrittenByWindowsDuringAttempt": true,
+    "systemEventLogNewBootSessionPresent": false,
+    "uefiAmuMatchAndRestoreSucceeded": true,
+    "residualControlVideoService": "dada_display",
+    "cachedDriverConfigurationReferenced": "oem13.inf",
+    "driverDatabaseBadMatchPresentBeforeRepair": true,
+    "completeRepair": {
+      "restoredOriginalBasicDisplayPropertyCache": true,
+      "removedExperimentalControlVideoIdMapping": true,
+      "removedExperimentalServiceVideoSettings": true,
+      "removedOrphanExperimentalDisplayClassSoftwareKey": true,
+      "removedOem13FromRootBasicDisplayMatchingIndex": true,
+      "driverPackageRegistrationRetainedForAnalysis": true,
+      "systemWholeFileReadbackSha256": "1fcd5321c29eeb3804bf908c0f12491889b714e924cd42e0d15e0ec6b5bc4fe4",
+      "driversWholeFileReadbackSha256": "203398abbfc729ae65942d9aab7a97bf67a7d06a3e9aeb468c86d763b64a5921",
+      "unrelatedLogicalRegistryKeysPreserved": true,
+      "physicalWriteBytes": 110592,
+      "ntfsFileSizesAllocationsAndMetadataChanged": false,
+      "gptUnchanged": true,
+      "runtimeBootAcceptanceVerified": false
     }
   }
 }
