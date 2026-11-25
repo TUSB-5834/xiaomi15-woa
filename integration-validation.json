@@ -9,8 +9,8 @@
     "woa-oneplus-ace5-pro": "ce8a398d421d7011e419255d8dcdd4acafd651ec"
   },
   "sourceCommits": {
-    "uefi-sm8750-woa": "5aba1bd24dbc28641d4f8980679c27e45cc557e4",
-    "woa-oneplus-ace5-pro": "54aa9f27827d68c8c1437c73583a8b36120922b9"
+    "uefi-sm8750-woa": "908b0622615ce12ca3f7aa9d7b45006e8ed126ff",
+    "woa-oneplus-ace5-pro": "86a980d21dfdd54c4e8938c6ed813e14c55892f7"
   },
   "componentValidation": {
     "touch": "touch-validation.json",
@@ -20,7 +20,8 @@
     "keys": "keys-validation.json",
     "cpuPower": "cpupwr-validation.json",
     "kernelCompatibility": "kernel-compatibility-validation.json",
-    "display": "display-validation.json"
+    "display": "display-validation.json",
+    "sensors": "sensors-validation.json"
   },
   "stableDeviceConfiguration": {
     "bootLabel": "r49",
@@ -49,10 +50,12 @@
       "tcm",
       "report_format",
       "smmu_snapshot",
+      "smmu_broker",
       "spi_fifo",
       "trace_path"
     ],
-    "touchHostEvidence": "artifacts/dada-night-fix-touch-host1",
+    "touchHostEvidence": "artifacts/dada-sensors-touch-regression3",
+    "sensorsHostEvidence": "artifacts/dada-sensors-host-tests2",
     "phoneModifiedInThisTask": false,
     "firmwareRebuiltInThisTask": false,
     "cliImportsAndHelpPassed": 19,

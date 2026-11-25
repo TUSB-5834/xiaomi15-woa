@@ -27,6 +27,7 @@ def main():
         'tcm': ['tcm', 'report_format'],
         'report_format': ['report_format'],
         'smmu_snapshot': ['smmu_snapshot'],
+        'smmu_broker': ['smmu_broker', 'smmu_snapshot'],
         'spi_fifo': ['spi_fifo'],
         'trace_path': [],
     }

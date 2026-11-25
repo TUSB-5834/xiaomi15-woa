@@ -30,6 +30,7 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
+| 传感器 | 独立 dada ADSP/QSH HID 传感器栈、逆向 FastRPC VFS 服务、SMMU cb@3 代理及 R52 非致命 ADSP PAS 候选已通过主机 ASan/UBSan、ARM64 构建与签名校验，待实机验证 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -57,7 +58,8 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 - `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
-  `src/dada-keys`、`src/dada-cpupwr` 和 `src/dada-display` 提供已验证的其他适配。
+  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display` 和 `src/dada-sensors`
+  提供已验证或待实机验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -314,3 +316,47 @@ python3 tools/test-dada-display-target-mode.py --build artifacts/display-build-n
 在当前用户桌面读取或切换刷新率，避免读取会话 0 的虚拟显示。恢复独立适配器使用
 `restore-display-adapter.ps1 -Force`。这些脚本不自动重启手机。
 每次推送仍需用户明确同意。
+
+## 传感器与 ADSP（本地 night/dada-fix，待实机验证）
+
+小米 15 的物理传感器全部挂在 ADSP/SSC（LSM6DSV 加速度/陀螺仪、AK0991x 磁力计、
+TCS3720 光感/距离），无 AP 直连 IMU/Hall。本机 DT 的 ADSP FastRPC 上下文位于
+`compute-cb@1`（`reg = <3>`，SID `0x1003/0x1043`，合并 IOVA 标记
+`0x300000000`），不同于一加 Ace 5 Pro 的 `cb@1`。由于 `dada_touch` 独占映射
+`0x15000000` SMMU 全局寄存器，`dada_touch.sys` 新增内核态
+`DADA_SMMU_FASTRPC_IOCTL` 为 `cb@3` 编程 SMR，保留原有 WLAN SMMU 接口不变。
+
+候选固件 `artifacts/dada-woa-r52/boot.img` 在保留 R49 全部 ACPI 表、BootShim 与
+内核自动签名兼容的前提下，于 `DadaBoot` 中补齐 `LP0/CE0/SN3/SH1` 互连投票、
+移除单一 OTA `adsp.mdt` CRC 硬编码限制、改用 `dc civac` 维护载荷缓存而不修改
+GCD 页表属性，并以非致命方式从 `\EFI\DADA\ADSP` 启动原机 ADSP PAS（缺少固件或
+PAS 失败不会阻断 Windows 启动）。
+
+独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`，与一加音频、
+GPIO 及快充逻辑完全解耦：包含 `ROOT\DADASENSORS` KMDF 1.33 HID Sensor Hub 下层
+驱动 `dada_sensors.sys`、限制路径并原子更新校准文件的逆向 FastRPC VFS 服务
+`dada_sensors_service.exe`（含 `/sys/class/mi_display/disp-DSI-0/panel_info` 与
+`soc0` 兜底），以及只读诊断工具 `dada_sensors_collector.exe`。主机测试、原生
+ARM64 构建、测试签名与本地部署打包命令如下：
+
+```bash
+python3 tools/test-dada-touch.py --output artifacts/touch-host-tests-sensors
+python3 tools/test-dada-sensors.py --output artifacts/sensors-host-tests-new
+python3 tools/build-dada-sensors.py --kit '/mnt/d/Windows Kits/10' --output artifacts/sensors-build-new
+environment/venv/bin/python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output artifacts/sensors-signed-new
+environment/venv/bin/python3 tools/stage-dada-sensors-deployment.py \
+  --sensors-signed artifacts/sensors-signed-new \
+  --touch-signed artifacts/dada-touch-signed-sensors1 \
+  --adsp-dir /path/to/local/sm8750/adsp \
+  --hexagonrpc-tar /path/to/local/hexagonrpc.tar.zst \
+  --output artifacts/sensors-deploy-new
+```
+
+原机 `adsp*` 固件和单机 `hexagonrpc.tar.zst` 校准包仅暂存于被忽略的
+`artifacts/`，严禁提交到仓库。实机分阶段验证先将 `esp-adsp/*` 拷入 ESP
+`\EFI\DADA\ADSP\`，先用 `fastboot boot artifacts/dada-woa-r52/boot.img` 临时启动
+确认 `ADSP PAS initialize=Success` 且现有桌面正常，再在 Windows 中执行
+`install-sensors.ps1`、`read-sensors.ps1`（需要回退时运行
+`rollback-sensors.ps1`）。注意 TCS3720 环境光在未开启面板 `OEM_CONFIG`（`0x800`）
+帧同步时基前可能保持 0 lux，不影响 IMU、磁力计与自动旋转验证。详细记录见
+[sensors-validation.json](sensors-validation.json)。

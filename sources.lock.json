@@ -8,7 +8,7 @@
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
       "ref": "night/dada-fix",
-      "commit": "5aba1bd24dbc28641d4f8980679c27e45cc557e4",
+      "commit": "908b0622615ce12ca3f7aa9d7b45006e8ed126ff",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
@@ -21,16 +21,17 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "54aa9f27827d68c8c1437c73583a8b36120922b9",
+      "commit": "86a980d21dfdd54c4e8938c6ed813e14c55892f7",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, and physical power/volume keys; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, Xiaomi 15 ADSP/QSH HID Sensor Hub and SMMU FastRPC cb@3 broker; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
         "src/qcom-sensors",
+        "src/dada-sensors",
         "src/ti-batt",
         "src/qcom-keys",
         "src/dada-touch",
@@ -176,6 +177,19 @@
     "windowsDisplayMiniportAcceptanceComplete": true,
     "kernelVersionOrRvaGateRequired": false,
     "stableDriverVersion": "26.11.24.20"
+  },
+  "sensorsCandidate": {
+    "validationSummary": "sensors-validation.json",
+    "candidateBootLabel": "r52",
+    "candidateBootSha256": "227e87862bcbcae65a2f292563a53e3f8e972abdda54026be312235b70f54185",
+    "fastrpcContextBank": 3,
+    "fastrpcSids": [
+      "0x80801003",
+      "0x80201043"
+    ],
+    "hostAsanUbsanVerified": true,
+    "arm64BuildAndSignatureVerified": true,
+    "hardwareTested": false
   },
   "development": {
     "branch": "night/dada-fix",

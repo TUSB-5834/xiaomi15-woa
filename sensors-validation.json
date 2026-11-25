@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-25T23:15:00+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Host ASan/UBSan tests, non-fatal R52 ADSP PAS UEFI candidate, clean ARM64 sensor/touch builds, test signatures, and local deployment bundle verified; hardware validation pending device connection",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "908b0622615ce12ca3f7aa9d7b45006e8ed126ff",
+    "woa-oneplus-ace5-pro": "86a980d21dfdd54c4e8938c6ed813e14c55892f7"
+  },
+  "references": {
+    "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
+    "liveDtbSha256": "9e98fe6a93bc4daa9f31203037207ccd783ed4ef3178ca708dc7633aa67f4261"
+  },
+  "hardwareArchitecture": {
+    "physicalSensorsOnAdspSsc": [
+      "LSM6DSV (Accel/Gyro on SSC I3C3)",
+      "AK0991x (Magnetometer on SSC I2C2)",
+      "TCS3720 (ALS/Proximity on SSC I2C13)"
+    ],
+    "apSideDirectSensors": [],
+    "smmuGlobalBase": "0x15000000",
+    "fastrpcContextBank": 3,
+    "fastrpcSids": [
+      "0x80801003",
+      "0x80201043"
+    ],
+    "fastrpcConsolidatedIovaFlag": "0x300000000",
+    "smmuBrokerDevice": "\\Device\\DadaTouchDiag",
+    "smmuFastrpcIoctl": "0x0022200c",
+    "smemRegion": "0x81d00000/0x200000",
+    "tcsrMutex3": "0x01f43000/0x1000",
+    "ipccLpass": "0x00406000/0x1000",
+    "adspRpmhInterconnectVotes": {
+      "LP0": "0x80",
+      "CE0": "0x80",
+      "SN3": "0x80",
+      "SH1": "0x1"
+    }
+  },
+  "uefiCandidate": {
+    "bootLabel": "r52",
+    "basedOnStableBootLabel": "r49",
+    "bootPath": "artifacts/dada-woa-r52/boot.img",
+    "bootSha256": "227e87862bcbcae65a2f292563a53e3f8e972abdda54026be312235b70f54185",
+    "fdSha256": "69b0515d6607afa1f6c12e63e7c3cd5d2370857725bf160beb7a08f8e8cbb689",
+    "dadaBootPeSha256": "d0818973b44567fb5bb501cc8b557b0ae0ea76e7f20bcddb919a392c9b9507ce",
+    "verificationReceipt": "artifacts/dada-woa-r52/adsp-verification.json",
+    "onlyDadaBootModuleChangedFromR49": true,
+    "acceptedR49AcpiTablesUnchanged": true,
+    "acceptedBootShimUnchanged": true,
+    "allR49ResourceContractsVerified": true,
+    "nonFatalAdspPasBootEnabled": true,
+    "espAdspSearchPaths": [
+      "\\EFI\\DADA\\ADSP",
+      "\\EFI\\DADA\\ADSP-R30"
+    ],
+    "singleOtaMdtCrcLockRemoved": true,
+    "gcdPageAttributesMutated": false,
+    "hardwareAdspPasVerified": false
+  },
+  "hostValidation": {
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests2/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-sensors-touch-regression3/verification.json",
+    "sensorsProtobufAndIeee754TestsPassed": true,
+    "xiaomi15PortraitLandscapeFaceUpOrientationPassed": true,
+    "ambientLight3FloatEventAnd64ByteCalibrationFilterPassed": true,
+    "vfsPathTraversalAndReadOnlyEnforcementPassed": true,
+    "xiaomiPanelInfoAndSoc0SysfsSyntheticFallbackPassed": true,
+    "smmuFastrpcCb3AndWlanCoexistencePassed": true,
+    "smmuOverlapRejectionAndRollbackPassed": true,
+    "pythonAndCliChecksPassed": true
+  },
+  "windowsPackages": {
+    "sensors": {
+      "hardwareId": "ROOT\\DADASENSORS",
+      "kmdfVersion": "1.33",
+      "sourceCleanWhenBuilt": true,
+      "buildReceipt": "artifacts/dada-sensors-build1/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed1/verification.json",
+      "unsignedDriverSha256": "122686bf75b703434a1fa9da3aed5c643144b10acee0fe85e3f29eb9f3eac3d2",
+      "signedDriverSha256": "b7266a156f24f1e4832c06c77a946d5b7d34dfe3fa9a07fb5aec9e3fc234bf38",
+      "driverAuthenticodeSha256": "4217a69c92675910dc0e3d8b21fe191cfe20115d147ee012f5a08b4b206831a2",
+      "signedServiceSha256": "c12a48dee9d2352d3233629566878bf75d60f0118666856acfff0be626c288e8",
+      "serviceAuthenticodeSha256": "185ef6960b3cc58509411494b4574de3d55cb53f8448fac2589cc29ca94c529a",
+      "signedCollectorSha256": "e66ecdd76c84e8cf4c72b69c14add525fe136fb2547038d6f6c60da20aa5f475",
+      "catalogSha256": "aeff6e6d38a2250221008c1699881b947e05fc49e301f130326e594c17b453d7",
+      "infSha256": "4fda718e10ce6e4b268e73e63bdba9386eafe10eaf3865ce7a2b343aa3c02d2d",
+      "nativeTsAwareFlagAbsentVerified": true,
+      "signatureAndCatalogMembershipVerified": true
+    },
+    "touchBrokerUpdate": {
+      "hardwareId": "ACPI\\DAD3910",
+      "kmdfVersion": "1.33",
+      "sourceCleanWhenBuilt": true,
+      "buildReceipt": "artifacts/dada-touch-build-sensors1/build.json",
+      "signedReceipt": "artifacts/dada-touch-signed-sensors1/verification.json",
+      "unsignedDriverSha256": "fe6f4aae0d5d5d2b573062c6fce051e0e228d819ae9965bb3e11efcb90f02fa1",
+      "signedDriverSha256": "1be39428faa78863d0e2fce24ba2d9d4a81ae2f88d9543773d4a539ab20f857f",
+      "driverAuthenticodeSha256": "bc45c708b72edeb50b933404a1d773ed2554bd78c21319abd45ad2b742de3eca",
+      "catalogSha256": "91dc8ffcaeb488d355bd186c5f9c26f081fba4190b4cfa6d510be18518d7f0b6",
+      "infSha256": "aa7058ec737b18777ae6a9ee87071f8237132ebedb06f4ddffb8c306ac59453e",
+      "wlanBrokerAbiUnchanged": true,
+      "nativeTsAwareFlagAbsentVerified": true,
+      "signatureAndCatalogMembershipVerified": true
+    }
+  },
+  "localDeploymentStaging": {
+    "bundle": "artifacts/dada-sensors-deploy1",
+    "summaryReceipt": "artifacts/dada-sensors-deploy1/staging-summary.json",
+    "adspFilesStaged": 60,
+    "roVfsFilesStaged": 1238,
+    "proprietaryBlobsInGit": false,
+    "perDeviceCalibrationInGit": false,
+    "privateKeysInGit": false
+  },
+  "hardwareValidation": {
+    "hardwareTested": false,
+    "r52FastbootTestBootVerified": false,
+    "adspPasInitializeSuccessLogged": false,
+    "fastrpcCb3BrokerVerified": false,
+    "qshSuidDiscoveryVerified": false,
+    "hidSensorHubProblemCodeZeroVerified": false,
+    "autoRotationVerified": false,
+    "alsNote": "TCS3720 ambient_light on dada may remain zero until DSI OEM_CONFIG (0x800) vsync timebase is active; IMU/Gyro/Mag/Orientation do not depend on panel vsync",
+    "windowsPartitionsRewritten": false,
+    "deviceRebootedByAgent": false
+  },
+  "remotePushed": false
+}
