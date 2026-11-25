@@ -1,0 +1,40 @@
+{
+  "source": "user report and live read-only SSH inspection",
+  "checkedAt": "2026-11-23T23:18:39.617908+00:00",
+  "windows11DesktopBoot": true,
+  "wifiUsable": true,
+  "independentDeviceLogCollected": true,
+  "evidencePath": "artifacts/dada-win11-ssh-health-20261124",
+  "systemBuild": "26300.9457",
+  "kernelVersion": "10.0.26100.9457 (WinBuild.160101.0800)",
+  "kernelSha256MatchesDeployment": true,
+  "loadedDriverHashesMatchDeployment": true,
+  "touchDriverRunning": true,
+  "wlanDriverRunning": true,
+  "wlanSvcRunning": true,
+  "dnsResolved": true,
+  "httpsTcpConnectionTestPassed": true,
+  "receivedBytes": 3059895135,
+  "sentBytes": 76345002,
+  "firmwareReady": true,
+  "runtimeErrors": 0,
+  "qmiFailed": 0,
+  "dmaGuardReason": 0,
+  "smmuGuardReason": 0,
+  "scanApCount": 30,
+  "joinState": 9,
+  "pnpDeviceCount": 192,
+  "pnpProblemCount": 0,
+  "otherHardware": {
+    "graphics": "Microsoft BasicDisplay/BasicRender only",
+    "audioEnumerated": false,
+    "batteryEnumerated": false,
+    "sleepResumeTested": false
+  },
+  "phoneFirmwareDrive": {
+    "letter": "D",
+    "disk": 4,
+    "partition": 7,
+    "gptName": "modem_a"
+  }
+}

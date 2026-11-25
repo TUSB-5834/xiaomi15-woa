@@ -21,8 +21,10 @@ def main():
     parser.add_argument('--bcd', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--label', default='fix2')
+    parser.add_argument('--no-device-header-backup', action='store_true',
+                        help='Keep the old header locally without creating a backup file on the ESP')
     args = parser.parse_args()
-    if not re.fullmatch(r'(?:fix|trace|fifo|dma)[0-9]+', args.label):
+    if not re.fullmatch(r'(?:fix|trace|fifo|dma|wlan)[0-9]+', args.label):
         raise ValueError('Use a candidate label such as trace3')
     before, after = args.before.resolve(strict=True), args.after.resolve(strict=True)
     old_receipt = json.loads((before / 'verification.json').read_text())
@@ -53,7 +55,7 @@ def main():
                'headerBytes': 208, 'oldResourcesUnchanged': True,
                'tailBytes': (output / 'wim-tail.bin').stat().st_size,
                'headerSha256': sha(output / 'wim-header.bin'), 'tailSha256': sha(output / 'wim-tail.bin'),
-               'deviceWritten': False}
+               'deviceWritten': False, 'deviceHeaderBackup': not args.no_device_header_backup}
     script = '''#!/system/bin/sh
 set -eu
 cd /data/local/tmp/dada-touch-r35-@LABEL@-incoming
@@ -76,10 +78,7 @@ target="$mountpoint/EFI/DADA/TOUCH-R35/boot.wim"
 test "$(stat -c %s "$target")" = @BEFORE_BYTES@
 test "$(sha256sum "$target" | cut -d " " -f 1)" = @BEFORE_SHA@
 test "$(sha256sum "$mountpoint/EFI/Microsoft/Boot/BCD" | cut -d " " -f 1)" = @BCD_SHA@
-backup="$mountpoint/EFI/DADA/TOUCH-R35/boot.wim.before-@LABEL@.header"
-test ! -e "$backup"
-dd if="$target" of="$backup" bs=208 count=1
-sync
+@HEADER_BACKUP@
 # Append all new resources before switching the header to the new metadata.
 cat wim-tail.bin >> "$target"
 sync
@@ -90,6 +89,11 @@ test "$(sha256sum "$target" | cut -d " " -f 1)" = @AFTER_SHA@
 test "$(sha256sum "$mountpoint/EFI/Microsoft/Boot/BCD" | cut -d " " -f 1)" = @BCD_SHA@
 echo DADA_TOUCH_R35_@LABEL_UPPER@_WIM_READBACK_VERIFIED_BCD_UNCHANGED
 '''
+    header_backup = '' if args.no_device_header_backup else '''backup="$mountpoint/EFI/DADA/TOUCH-R35/boot.wim.before-@LABEL@.header"
+test ! -e "$backup"
+dd if="$target" of="$backup" bs=208 count=1
+sync'''
+    script = script.replace('@HEADER_BACKUP@', header_backup)
     replacements = {'ESP_BYTES': layout['esp']['bytes'], 'DISK_GUID': layout['disk']['uniqueGuid'].upper(),
                     'ESP_GUID': layout['esp']['uniqueGuid'].upper(), 'ESP_START': layout['esp']['startLba'],
                     'ESP_END': layout['esp']['endLba'], 'WINDOWS_GUID': layout['windows']['uniqueGuid'].upper(),

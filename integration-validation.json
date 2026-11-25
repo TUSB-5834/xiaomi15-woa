@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-25T08:39:20.024925+08:00",
+  "device": "Xiaomi 15 dada",
+  "branch": "night/dada-fix",
+  "basis": {
+    "parent": "e4f761dfed15bb2ff8ba87db91d32621e07af93c",
+    "uefi-sm8750-woa": "091b6f94c0ad6e8407a262395329263dedceaa9d",
+    "woa-oneplus-ace5-pro": "ce8a398d421d7011e419255d8dcdd4acafd651ec"
+  },
+  "sourceCommits": {
+    "uefi-sm8750-woa": "5aba1bd24dbc28641d4f8980679c27e45cc557e4",
+    "woa-oneplus-ace5-pro": "54aa9f27827d68c8c1437c73583a8b36120922b9"
+  },
+  "componentValidation": {
+    "touch": "touch-validation.json",
+    "wlan": "wlan-validation.json",
+    "battery": "battery-validation.json",
+    "bluetooth": "bluetooth-validation.json",
+    "keys": "keys-validation.json",
+    "cpuPower": "cpupwr-validation.json",
+    "kernelCompatibility": "kernel-compatibility-validation.json",
+    "display": "display-validation.json"
+  },
+  "stableDeviceConfiguration": {
+    "bootLabel": "r49",
+    "bootSha256": "f3068c847cb5322da33d9193fab1189e88ac7e7062e83568b65d864a76e454a0",
+    "displayVersion": "26.11.24.20",
+    "displaySourceCommit": "943ccdb5d56466fe16032b4b42459e6e4a43b101",
+    "displaySignedSha256": "3b989650143364ac8921e29a8dc9472e71071e0866de1046fbf4b124652456e7",
+    "windowsKernelVersion": "10.0.26100.9974",
+    "ltpoEnabled": false,
+    "userDisplayTouchBrightnessAndRefreshAccepted": true,
+    "recoveryEvidence": "artifacts/dada-display-recovery1"
+  },
+  "integration": {
+    "driverAndFirmwareCodeMatchesDisplayBaseline": true,
+    "wlanBatteryAndWindows11ToolsTracked": true,
+    "submoduleTrackingBranches": "night/dada-fix",
+    "remotePushed": false
+  },
+  "verification": {
+    "pythonSyntaxFiles": 20,
+    "jsonSyntaxRecords": 4,
+    "powershellSyntaxFiles": 3,
+    "unattendXmlParsed": true,
+    "androidInstallTemplateSyntaxPassed": true,
+    "touchHostAsanUbsanTests": [
+      "tcm",
+      "report_format",
+      "smmu_snapshot",
+      "spi_fifo",
+      "trace_path"
+    ],
+    "touchHostEvidence": "artifacts/dada-night-fix-touch-host1",
+    "phoneModifiedInThisTask": false,
+    "firmwareRebuiltInThisTask": false,
+    "cliImportsAndHelpPassed": 19,
+    "cliEvidence": "artifacts/dada-night-fix-integration-validation1/cli-checks.json"
+  }
+}

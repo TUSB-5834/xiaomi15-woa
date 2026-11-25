@@ -8,6 +8,7 @@ import shutil
 import struct
 import subprocess
 import re
+from native_kernel_imports import kernel_import_definition
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -69,7 +70,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'report_format', 'tcm'):
+    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'smmu_broker', 'report_format', 'tcm'):
         obj = output / (unit + '.obj')
         run(common + ['-c', source / 'drv' / (unit + '.c'), '-o', obj])
         objects.append(obj)
@@ -88,7 +89,7 @@ def main():
     if not {'memcpy', 'memset', 'memcmp', 'memmove'}.issubset(export_names):
         raise ValueError('Working PE kernel does not supply the required memory helpers')
     definition = output / 'ntoskrnl.def'
-    definition.write_text('LIBRARY ntoskrnl.exe\nEXPORTS\n' + '\n'.join(export_names) + '\n')
+    definition.write_text(kernel_import_definition(export_names, kernel / 'ntoskrnl.lib'))
     import_library = output / 'ntoskrnl-native.lib'
     run(['/usr/bin/llvm-dlltool-18', '-m', 'arm64', '-d', definition, '-l', import_library])
     libraries = [import_library, kernel / 'hal.lib', kernel / 'BufferOverflowFastFailK.lib']

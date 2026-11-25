@@ -2,27 +2,45 @@
 
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
-可操作桌面。`fix/dada-touch` 整理了 2026-11-22 实机通过的触摸修复：
-R37 + dma11 已验证基本触摸、双指，以及两轮启动后的正常输入。
-完整 Windows 桌面仍待部署和验证。
+可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
+蓝牙、物理按键、CPU 调频，以及亮度和 60/90/120 Hz 显示。
+
+主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
+`fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
+`26.11.24.20`。LTPO 实验保留在原分支；本分支使用固定刷新率。
+开发和提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 当前进度
 
 | 项目 | 状态 |
 | --- | --- |
 | 独立 WoA UEFI | 基于一加 Ace 5 Pro SM8750 方案重建 dada 平台；GOP、三键、ESP 日志及复位实机通过 |
-| Windows 启动 | R37 + 官方 26100.9457 ARM64 WinPE 已进入 cmd；完整 Windows 桌面未验证 |
-| UFS 存储 | R18 枚举六个 LUN；R20 在受保护 ESP 文件中写入、Flush，重启后 SHA256 一致；完整 NTFS 系统盘尚未部署 |
-| USB 输入 | 用户确认当前 WinPE 中外接 USB 键盘、鼠标可以操作 |
+| Windows 启动 | R49 可启动完整 Windows 11；已安装的 26100.9974 内核可启动并联网 |
+| UFS 存储 | 现有 sda36 的完整 NTFS 系统已安装、回读校验并启动；GPT 边界及 GUID 保留 |
+| USB 输入 | 外接 USB 键盘、鼠标已可操作，完整系统触摸也已验证 |
 | 内置触摸 | R37 + dma11 两轮分别交付 982/575 帧，错误均为 0；基本触摸与双指已验证，更多触点、边缘坐标及长期稳定性待验收 |
 | 小米 MCA 适配 | 276/280/272 字节消息编解码、严格响应匹配及模拟 SMEM/FIFO 测试通过；尚未接 GLINK 握手或供电写入 |
 | Windows 诊断驱动 | KMDF 1.33 ARM64 只读 SMEM 驱动与采集器已构建；PE 架构、依赖及校验和检查通过，尚未在手机上加载 |
 | 测试签名与 PE 助手 | SYS/CAT 签名及目录成员校验通过；PE 公用证书助手已构建并验证拒绝桌面主机，实际 PE 路径未测试 |
 | ACPI 诊断入口 | 100 字节候选 SSDT 已编译；DSDT 生成脚本要求高于固件的 OEM revision 2，该修订版尚未重新编译或加载 |
-| 完整系统部署 | sda36 已安装官方 26100.9457 ARM64 WinPE，ESP 上有独立触摸测试项；完整 Windows 桌面尚未部署 |
+| 完整系统部署 | 官方 26300.9457 ARM64 专业版安装、OOBE、桌面及联网已验证；ESP 测试 PE 保留 |
+| WLAN | WCN7861 驱动和 WlanSvc 在完整 Windows 中运行，扫描、连接及联网已验证 |
+| 电池显示 | BQ27Z561 电量采样及重启后的系统电池图标已验证；完整充电管理尚未完成 |
+| 蓝牙 | 原机固件适配完成，用户确认搜索和配对成功 |
+| 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
+| CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
+| 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
+
+完整系统于 2026-11-23 经用户批准安装到现有 sda36；分区边界、GUID、Android
+及 iOS 保持原样。最初安装使用 R43，当前启动使用 R49 `boot.img`，菜单选择
+`Xiaomi 15 Windows 11 Pro ARM64`；`Dada Touch R35 test PE` 可继续作为诊断回退。
+安装包包含触摸及 WLAN13 驱动，首次启动自动安装；完整系统运行及联网已验证。
+后续驱动通过 Windows 安装，不需重写系统分区。相关记录见
+[wlan-validation.json](wlan-validation.json)、[battery-validation.json](battery-validation.json)
+和 [display-validation.json](display-validation.json)。
 
 R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 当前停止 GPIO 猜写与重复 PAS 探针，优先核实 SMEM/SMP2P 和远端通信。
@@ -38,6 +56,8 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
   其余一加板级驱动不进入当前 dada 诊断构建。
 - `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
+- 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
+  `src/dada-keys`、`src/dada-cpupwr` 和 `src/dada-display` 提供已验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
