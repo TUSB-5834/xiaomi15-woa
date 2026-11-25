@@ -57,5 +57,16 @@
     "firmwareRebuiltInThisTask": false,
     "cliImportsAndHelpPassed": 19,
     "cliEvidence": "artifacts/dada-night-fix-integration-validation1/cli-checks.json"
+  },
+  "workspace": {
+    "primaryCheckout": "/home/night/AI/Codex/WOA/xiaomi15-woa",
+    "ordinaryCheckouts": true,
+    "linkedWorktreesUsed": false,
+    "historicalPathCompatibilitySymlink": true,
+    "allGitRefsPreserved": true,
+    "stableBootAndDisplayHashesPreserved": true,
+    "brokenSymlinks": 0,
+    "migrationEvidence": "logs/workspace-migration-20261125/migration-result.json",
+    "previousCheckoutArchive": "/home/night/AI/Codex/WOA/backups/workspace-migration-20261125"
   }
 }

@@ -1,7 +1,7 @@
 # Dada Windows 11 Preparation
 
-Run preparation commands from the unified `night/dada-fix` checkout (currently
-`worktrees/dada-wlan-work/xiaomi15-woa`). The output is an offline system
+Run preparation commands from the unified `night/dada-fix` checkout at
+`~/AI/Codex/WOA/xiaomi15-woa`. The output is an offline system
 partition image; preparation does not contact the phone or change its boot store.
 Device writes require explicit installation authorization; the user approved the
 initial install and, on November 24, a clean reinstall with the known setup fixes.

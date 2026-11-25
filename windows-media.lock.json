@@ -17,11 +17,11 @@
   "installedOnDevice": true,
   "device": "/dev/block/sda36",
   "deviceReadbackVerified": true,
-  "installationReceipt": "/home/night/AI/Codex/WOA/worktrees/dada-wlan-work/xiaomi15-woa/artifacts/dada-windows11-reinstall/package/device-installation.json",
+  "installationReceipt": "artifacts/dada-windows11-reinstall/package/device-installation.json",
   "checkedAt": "2026-11-23T16:50:09.523274+00:00",
   "hardwareBootVerified": true,
   "rebootPerformed": false,
-  "fallbackPePath": "/home/night/AI/Codex/WOA/worktrees/dada-wlan-work/xiaomi15-woa/artifacts/dada-wlan-pe14/boot.wim",
+  "fallbackPePath": "artifacts/dada-wlan-pe14/boot.wim",
   "wlanUsableUserReported": true,
   "hardwareValidation": {
     "source": "user report and live read-only SSH inspection",

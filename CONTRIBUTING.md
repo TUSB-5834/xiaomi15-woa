@@ -7,9 +7,11 @@ submodules. The branch starts from each repository's `fix/dada-display` baseline
 Keep earlier feature branches for history; continue new repairs on the unified
 branch. LTPO experiments remain on `fix/dada-ltpo`.
 
-The active local checkout is
-`/home/night/AI/Codex/WOA/worktrees/dada-wlan-work/xiaomi15-woa`.
-Its directory name is historical. Run development commands there.
+The active local checkout is `/home/night/AI/Codex/WOA/xiaomi15-woa`.
+Run all development commands there. Use ordinary checkouts for the parent and
+source submodules; do not create separate worktrees for subsequent repairs.
+The former WLAN worktree path is only a compatibility symlink for historical
+local build receipts and is not a separate development checkout.
 
 After checking for local changes, switch an existing checkout with:
 

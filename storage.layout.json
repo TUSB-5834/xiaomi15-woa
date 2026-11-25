@@ -22,7 +22,7 @@
     "bootManagerPath": "\\EFI\\Microsoft\\Boot\\bootmgfw.efi",
     "bcdPath": "\\EFI\\Microsoft\\Boot\\BCD",
     "bcdSha256": "17d9a53cc0af8b876dd585ab87f8a24b5d6289eb50b79e4e139e9a0b19fad46a",
-    "bootConfigurationReceipt": "/home/night/AI/Codex/WOA/worktrees/dada-wlan-work/xiaomi15-woa/artifacts/dada-windows11-reinstall/package/device-installation.json",
+    "bootConfigurationReceipt": "artifacts/dada-windows11-reinstall/package/device-installation.json",
     "lastReadBackVerifiedAt": "2026-11-23T16:50:09.523274+00:00"
   },
   "windows": {
@@ -48,7 +48,7 @@
     "fullWindowsInstalled": true,
     "imageSha256": "1769503eed757b9ad3bbcf8ed6a47eae6d2669aec169e0a455e3e02125744c27",
     "installedAt": "2026-11-23T16:50:09.523274+00:00",
-    "installationReceipt": "/home/night/AI/Codex/WOA/worktrees/dada-wlan-work/xiaomi15-woa/artifacts/dada-windows11-reinstall/package/device-installation.json",
+    "installationReceipt": "artifacts/dada-windows11-reinstall/package/device-installation.json",
     "bootEntryConfigured": true,
     "compatibleWithR34AmuWhitelist": true,
     "hardwareBootVerified": true,
