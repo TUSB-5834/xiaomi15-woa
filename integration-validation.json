@@ -62,11 +62,12 @@
     "primaryCheckout": "/home/night/AI/Codex/WOA/xiaomi15-woa",
     "ordinaryCheckouts": true,
     "linkedWorktreesUsed": false,
-    "historicalPathCompatibilitySymlink": true,
+    "historicalPathCompatibilitySymlink": false,
     "allGitRefsPreserved": true,
     "stableBootAndDisplayHashesPreserved": true,
     "brokenSymlinks": 0,
     "migrationEvidence": "logs/workspace-migration-20261125/migration-result.json",
-    "previousCheckoutArchive": "/home/night/AI/Codex/WOA/backups/workspace-migration-20261125"
+    "previousCheckoutArchiveRemoved": true,
+    "cleanupEvidence": "logs/workspace-migration-20261125/cleanup-result.json"
   }
 }

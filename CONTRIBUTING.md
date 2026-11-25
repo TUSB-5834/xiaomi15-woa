@@ -10,8 +10,9 @@ branch. LTPO experiments remain on `fix/dada-ltpo`.
 The active local checkout is `/home/night/AI/Codex/WOA/xiaomi15-woa`.
 Run all development commands there. Use ordinary checkouts for the parent and
 source submodules; do not create separate worktrees for subsequent repairs.
-The former WLAN worktree path is only a compatibility symlink for historical
-local build receipts and is not a separate development checkout.
+The former worktree and top-level migration backup directories have been
+removed. Historical local build receipts retain their originally recorded paths;
+use the primary checkout for all new builds and repairs.
 
 After checking for local changes, switch an existing checkout with:
 
