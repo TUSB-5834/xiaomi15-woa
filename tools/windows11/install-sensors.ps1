@@ -31,7 +31,8 @@ if ($TouchIncoming -ne "") {
         throw 'Unverified dada_touch package.'
     }
     & pnputil.exe /add-driver "$TouchIncoming\package\dada_touch.inf" /install
-    if ($LASTEXITCODE -notin @(0, 3010)) { throw "dada_touch update failed: $LASTEXITCODE" }
+    if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_touch update failed: $LASTEXITCODE" }
+    Write-Host "dada_touch pnputil exit code: $LASTEXITCODE"
 }
 
 # Stage read-only DSP configs/registry seed to C:\ProgramData\Dada\Sensors\ro if included in $Incoming\ro
@@ -57,7 +58,8 @@ if ($existing) {
 }
 
 & pnputil.exe /add-driver "$Incoming\package\dada_sensors.inf" /install
-if ($LASTEXITCODE -notin @(0, 3010)) { throw "dada_sensors install failed: $LASTEXITCODE" }
+if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_sensors install failed: $LASTEXITCODE" }
+Write-Host "dada_sensors pnputil exit code: $LASTEXITCODE"
 
 if ($existing) {
     & pnputil.exe /enable-device $instance

@@ -8,7 +8,7 @@
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
       "ref": "night/dada-fix",
-      "commit": "908b0622615ce12ca3f7aa9d7b45006e8ed126ff",
+      "commit": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "86a980d21dfdd54c4e8938c6ed813e14c55892f7",
+      "commit": "932b8377ab9bddef173805c298d437a323098a96",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -178,18 +178,21 @@
     "kernelVersionOrRvaGateRequired": false,
     "stableDriverVersion": "26.11.24.20"
   },
-  "sensorsCandidate": {
+  "sensorsHardware": {
     "validationSummary": "sensors-validation.json",
-    "candidateBootLabel": "r52",
-    "candidateBootSha256": "227e87862bcbcae65a2f292563a53e3f8e972abdda54026be312235b70f54185",
+    "stableBootLabel": "r49",
+    "stableSensorsDriverVersion": "26.11.25.3",
+    "stableTouchBrokerVersion": "26.11.25.1",
     "fastrpcContextBank": 3,
     "fastrpcSids": [
       "0x80801003",
       "0x80201043"
     ],
-    "hostAsanUbsanVerified": true,
-    "arm64BuildAndSignatureVerified": true,
-    "hardwareTested": false
+    "windowsPassiveLevelAdspPasVerified": true,
+    "smmuFastrpcCb3Verified": true,
+    "qshLiveSensorsVerified": true,
+    "windowsAutoRotationSensorPresentVerified": true,
+    "hardwareTested": true
   },
   "development": {
     "branch": "night/dada-fix",

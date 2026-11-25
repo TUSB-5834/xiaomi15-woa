@@ -3,7 +3,7 @@
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
 可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频，以及亮度和 60/90/120 Hz 显示。
+蓝牙、物理按键、CPU 调频、传感器（含自动旋转）以及亮度和 60/90/120 Hz 显示。
 
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
@@ -30,7 +30,7 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 独立 dada ADSP/QSH HID 传感器栈、逆向 FastRPC VFS 服务、SMMU cb@3 代理及 R52 非致命 ADSP PAS 候选已通过主机 ASan/UBSan、ARM64 构建与签名校验，待实机验证 |
+| 传感器 | 稳定版 26.11.25.3 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过（TCS3720 光感待面板 0x800 帧同步） |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -317,27 +317,34 @@ python3 tools/test-dada-display-target-mode.py --build artifacts/display-build-n
 `restore-display-adapter.ps1 -Force`。这些脚本不自动重启手机。
 每次推送仍需用户明确同意。
 
-## 传感器与 ADSP（本地 night/dada-fix，待实机验证）
+## 传感器与 ADSP（R49 + Windows PASSIVE_LEVEL PAS，已实机验证）
 
 小米 15 的物理传感器全部挂在 ADSP/SSC（LSM6DSV 加速度/陀螺仪、AK0991x 磁力计、
 TCS3720 光感/距离），无 AP 直连 IMU/Hall。本机 DT 的 ADSP FastRPC 上下文位于
 `compute-cb@1`（`reg = <3>`，SID `0x1003/0x1043`，合并 IOVA 标记
 `0x300000000`），不同于一加 Ace 5 Pro 的 `cb@1`。由于 `dada_touch` 独占映射
-`0x15000000` SMMU 全局寄存器，`dada_touch.sys` 新增内核态
-`DADA_SMMU_FASTRPC_IOCTL` 为 `cb@3` 编程 SMR，保留原有 WLAN SMMU 接口不变。
+`0x15000000` SMMU 全局寄存器，`dada_touch.sys`（`26.11.25.1`）新增内核态
+`DADA_SMMU_FASTRPC_IOCTL` 为 `cb@3` 幂等编程 SMR 槽位 124/125，保留原有 WLAN
+SMMU 接口不变。
 
-候选固件 `artifacts/dada-woa-r52/boot.img` 在保留 R49 全部 ACPI 表、BootShim 与
-内核自动签名兼容的前提下，于 `DadaBoot` 中补齐 `LP0/CE0/SN3/SH1` 互连投票、
-移除单一 OTA `adsp.mdt` CRC 硬编码限制、改用 `dc civac` 维护载荷缓存而不修改
-GCD 页表属性，并以非致命方式从 `\EFI\DADA\ADSP` 启动原机 ADSP PAS（缺少固件或
-PAS 失败不会阻断 Windows 启动）。
+实机日志与反汇编确认了此前 `R30/R31` 及 `R53` 在 UEFI 阶段调用 `TZ_PIL_INIT_ID`
+黑屏卡死的根因：`ScmDxeCompat.efi` 在 `ScmSipSysCall` 中将 TPL 提升到
+`TPL_HIGH_LEVEL`（屏蔽 CPU 中断），而本机 QTEE 在校验 ADSP 元数据期间会产生约
+114 次 `QCOM_SCM_INTERRUPTED (1)` 中断让出，中断被屏蔽后在 `0x720c` 形成死循环。
+因此继续沿用现有稳定版 **R49** 启动镜像（无需改动 UEFI，也无需向 ESP 拷贝任何文件），
+对照 `dada_linux` 在 `sources/woa-oneplus-ace5-pro/src/dada-sensors/adsp_pas.c`
+于 Windows `PASSIVE_LEVEL`（开中断）直接从 `C:\ProgramData\Dada\Sensors\adsp`
+加载本机匹配的 `adsp_dtb` 与 `adsp`（4KB 物理连续 `MmNonCached` 元数据页，完整支持
+`QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
-独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`，与一加音频、
-GPIO 及快充逻辑完全解耦：包含 `ROOT\DADASENSORS` KMDF 1.33 HID Sensor Hub 下层
-驱动 `dada_sensors.sys`、限制路径并原子更新校准文件的逆向 FastRPC VFS 服务
-`dada_sensors_service.exe`（含 `/sys/class/mi_display/disp-DSI-0/panel_info` 与
-`soc0` 兜底），以及只读诊断工具 `dada_sensors_collector.exe`。主机测试、原生
-ARM64 构建、测试签名与本地部署打包命令如下：
+独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
+`26.11.25.3`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS 并
+提供受限逆向 FastRPC VFS（已完成 890+ 次 `apps_std`/`sns_registry` 调用），
+`dada_sensors.sys` 通过 GLINK/QRTR 采集并上报 11 个 Windows HID 传感器设备。
+实机已验证加速度计、陀螺仪、磁力计、四元数方向、重力、线性加速度、距离、活动状态及
+Windows 自动旋转（`AutoRotation\SensorPresent=1`）；TCS3720 环境光 SUID 已就绪，
+在未开启面板 `OEM_CONFIG`（`0x800`）帧同步时基前保持待命。详细证据见
+[sensors-validation.json](sensors-validation.json)。
 
 ```bash
 python3 tools/test-dada-touch.py --output artifacts/touch-host-tests-sensors

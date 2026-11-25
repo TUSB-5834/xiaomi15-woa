@@ -68,7 +68,7 @@ def main():
     ):
         if marker not in executable:
             raise ValueError('Missing ADSP PAS marker in DadaBoot: ' + repr(marker))
-    for wide_marker in ('\\EFI\\DADA\\ADSP', 'adsp_dtb', 'adsp'):
+    for wide_marker in ('\\EFI\\DADA\\ADSP', '\\ProgramData\\Dada\\Sensors\\adsp', 'adsp_dtb', 'adsp'):
         if wide_marker.encode('utf-16le') not in executable:
             raise ValueError('Missing UTF-16 marker in DadaBoot: ' + wide_marker)
     if b'gen80000_zap' in executable:

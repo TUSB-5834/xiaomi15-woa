@@ -1,17 +1,29 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-25T23:15:00+08:00",
+  "recordedAt": "2026-11-26T00:45:00+08:00",
   "device": "Xiaomi 15 dada",
   "soc": "SM8750-AB",
   "branch": "night/dada-fix",
-  "status": "Host ASan/UBSan tests, non-fatal R52 ADSP PAS UEFI candidate, clean ARM64 sensor/touch builds, test signatures, and local deployment bundle verified; hardware validation pending device connection",
+  "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, reverse FastRPC VFS, 11 HID sensor devices, live IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
   "sourceCommits": {
-    "uefi-sm8750-woa": "908b0622615ce12ca3f7aa9d7b45006e8ed126ff",
-    "woa-oneplus-ace5-pro": "86a980d21dfdd54c4e8938c6ed813e14c55892f7"
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "932b8377ab9bddef173805c298d437a323098a96"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
     "liveDtbSha256": "9e98fe6a93bc4daa9f31203037207ccd783ed4ef3178ca708dc7633aa67f4261"
+  },
+  "uefiScmRootCauseAudit": {
+    "investigatedCandidates": [
+      "r30",
+      "r31",
+      "r53"
+    ],
+    "hangLocationInBaselineLog": "adsp R31 before SCM id=0x2000201 param=0x82 args=0x24,0xCFB5C000,0x0",
+    "ntfsDxeVolumeReadSucceeded": true,
+    "qmpAndRpmhRailsAndBcmsSucceeded": true,
+    "rootCause": "Pakala ScmDxeCompat.efi ScmSipSysCall (0x2510 -> 0x59c8 -> 0x71e4) raises TPL to TPL_HIGH_LEVEL (31), masking CPU interrupts, then loops on smc #0 while w0 > 0; Xiaomi 15 QTEE yields QCOM_SCM_INTERRUPTED (1) ~114 times during PAS_INIT/AUTH_RESET, deadlocking when CPU interrupts are masked",
+    "resolution": "Retain stable R49 UEFI unchanged (zero ESP writes) and perform stock ADSP PAS initialization in Windows 11 at PASSIVE_LEVEL (interrupts enabled, MmNonCached 4KB contiguous metadata, full QUIRK_A6 + QCOM_SCM_INTERRUPTED + QCOM_SCM_WAITQ_SLEEP handling) matching dada_linux qcom_scm-smc.c + qcom_q6v5_pas.c"
   },
   "hardwareArchitecture": {
     "physicalSensorsOnAdspSsc": [
@@ -26,10 +38,15 @@
       "0x80801003",
       "0x80201043"
     ],
+    "fastrpcAllocatedSmrSlots": [
+      124,
+      125
+    ],
     "fastrpcConsolidatedIovaFlag": "0x300000000",
     "smmuBrokerDevice": "\\Device\\DadaTouchDiag",
     "smmuFastrpcIoctl": "0x0022200c",
     "smemRegion": "0x81d00000/0x200000",
+    "observedLpassSmemPartition": "0x0019f000/0x60000",
     "tcsrMutex3": "0x01f43000/0x1000",
     "ipccLpass": "0x00406000/0x1000",
     "adspRpmhInterconnectVotes": {
@@ -39,93 +56,180 @@
       "SH1": "0x1"
     }
   },
-  "uefiCandidate": {
-    "bootLabel": "r52",
-    "basedOnStableBootLabel": "r49",
-    "bootPath": "artifacts/dada-woa-r52/boot.img",
-    "bootSha256": "227e87862bcbcae65a2f292563a53e3f8e972abdda54026be312235b70f54185",
-    "fdSha256": "69b0515d6607afa1f6c12e63e7c3cd5d2370857725bf160beb7a08f8e8cbb689",
-    "dadaBootPeSha256": "d0818973b44567fb5bb501cc8b557b0ae0ea76e7f20bcddb919a392c9b9507ce",
-    "verificationReceipt": "artifacts/dada-woa-r52/adsp-verification.json",
-    "onlyDadaBootModuleChangedFromR49": true,
-    "acceptedR49AcpiTablesUnchanged": true,
-    "acceptedBootShimUnchanged": true,
-    "allR49ResourceContractsVerified": true,
-    "nonFatalAdspPasBootEnabled": true,
-    "espAdspSearchPaths": [
-      "\\EFI\\DADA\\ADSP",
-      "\\EFI\\DADA\\ADSP-R30"
-    ],
-    "singleOtaMdtCrcLockRemoved": true,
-    "gcdPageAttributesMutated": false,
-    "hardwareAdspPasVerified": false
-  },
   "hostValidation": {
-    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests2/verification.json",
-    "touchAsanUbsanReceipt": "artifacts/dada-sensors-touch-regression3/verification.json",
-    "sensorsProtobufAndIeee754TestsPassed": true,
-    "xiaomi15PortraitLandscapeFaceUpOrientationPassed": true,
-    "ambientLight3FloatEventAnd64ByteCalibrationFilterPassed": true,
-    "vfsPathTraversalAndReadOnlyEnforcementPassed": true,
-    "xiaomiPanelInfoAndSoc0SysfsSyntheticFallbackPassed": true,
-    "smmuFastrpcCb3AndWlanCoexistencePassed": true,
-    "smmuOverlapRejectionAndRollbackPassed": true,
-    "pythonAndCliChecksPassed": true
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests4/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-sensors-touch-regression4/verification.json",
+    "allHostAsanUbsanPassed": true
   },
   "windowsPackages": {
     "sensors": {
+      "version": "26.11.25.3",
+      "publishedInf": "oem36.inf",
       "hardwareId": "ROOT\\DADASENSORS",
+      "instanceId": "ROOT\\DEVGEN\\DADASENSORS",
       "kmdfVersion": "1.33",
       "sourceCleanWhenBuilt": true,
-      "buildReceipt": "artifacts/dada-sensors-build1/build.json",
-      "signedReceipt": "artifacts/dada-sensors-signed1/verification.json",
-      "unsignedDriverSha256": "122686bf75b703434a1fa9da3aed5c643144b10acee0fe85e3f29eb9f3eac3d2",
-      "signedDriverSha256": "b7266a156f24f1e4832c06c77a946d5b7d34dfe3fa9a07fb5aec9e3fc234bf38",
-      "driverAuthenticodeSha256": "4217a69c92675910dc0e3d8b21fe191cfe20115d147ee012f5a08b4b206831a2",
-      "signedServiceSha256": "c12a48dee9d2352d3233629566878bf75d60f0118666856acfff0be626c288e8",
-      "serviceAuthenticodeSha256": "185ef6960b3cc58509411494b4574de3d55cb53f8448fac2589cc29ca94c529a",
-      "signedCollectorSha256": "e66ecdd76c84e8cf4c72b69c14add525fe136fb2547038d6f6c60da20aa5f475",
-      "catalogSha256": "aeff6e6d38a2250221008c1699881b947e05fc49e301f130326e594c17b453d7",
-      "infSha256": "4fda718e10ce6e4b268e73e63bdba9386eafe10eaf3865ce7a2b343aa3c02d2d",
+      "buildReceipt": "artifacts/dada-sensors-build4/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed4/verification.json",
+      "unsignedDriverSha256": "3a15ca3e773022b5860be4e6ef53f6271fc25e1c47a2b35a8f77d42c57ae36e7",
+      "signedDriverSha256": "5c839b1e3f0f67d4fcf7c9c97e78423a0d4a55dbc17ea5e0a2e62b27b0e2ec7d",
+      "driverAuthenticodeSha256": "2563a81c95bd319eb6a2c4238bfe0de535558f90e94aa4c2168d2a9fe44847cc",
+      "signedServiceSha256": "f305a506bd8e6c0f1e133fc6ded84088338fea4c49c85a25df14473a8704926d",
+      "serviceAuthenticodeSha256": "a210eb43ae7eb684a4e64419599470d1f6986397c4b663f03d968e6bc14fffc0",
+      "signedCollectorSha256": "acddc95cd065a77dd343326455019d0cdb56fb1d28052fd1b6c018bc68ac72ea",
+      "catalogSha256": "134a87b064cf44468d5484f9184550bb325a6fbdb27847d83366e52b82ef36fa",
+      "infSha256": "640d8af4aa8d93b54337206d5a1d8d5f8a56a5edc06360b18505fcf2e8bed39e",
       "nativeTsAwareFlagAbsentVerified": true,
       "signatureAndCatalogMembershipVerified": true
     },
     "touchBrokerUpdate": {
+      "version": "26.11.25.1",
+      "publishedInf": "oem33.inf",
       "hardwareId": "ACPI\\DAD3910",
+      "instanceId": "ACPI\\DAD3910\\0",
       "kmdfVersion": "1.33",
       "sourceCleanWhenBuilt": true,
-      "buildReceipt": "artifacts/dada-touch-build-sensors1/build.json",
-      "signedReceipt": "artifacts/dada-touch-signed-sensors1/verification.json",
+      "buildReceipt": "artifacts/dada-touch-build-sensors2/build.json",
+      "signedReceipt": "artifacts/dada-touch-signed-sensors2/verification.json",
       "unsignedDriverSha256": "fe6f4aae0d5d5d2b573062c6fce051e0e228d819ae9965bb3e11efcb90f02fa1",
-      "signedDriverSha256": "1be39428faa78863d0e2fce24ba2d9d4a81ae2f88d9543773d4a539ab20f857f",
+      "signedDriverSha256": "5e4c2631c0029502f6a25a4ffebb4b919c1b96f9e706e6f0ed6d84bdf8b22b61",
       "driverAuthenticodeSha256": "bc45c708b72edeb50b933404a1d773ed2554bd78c21319abd45ad2b742de3eca",
-      "catalogSha256": "91dc8ffcaeb488d355bd186c5f9c26f081fba4190b4cfa6d510be18518d7f0b6",
-      "infSha256": "aa7058ec737b18777ae6a9ee87071f8237132ebedb06f4ddffb8c306ac59453e",
+      "catalogSha256": "e8c44a244f3bc97a8ec86470dc233208c6aacd424c6219cea598e2916b0aaa7a",
+      "infSha256": "d071f6294d4a76c47ef9bfd220a2b20a8c5691de89d496acad1cb68fa1dc3eed",
       "wlanBrokerAbiUnchanged": true,
       "nativeTsAwareFlagAbsentVerified": true,
       "signatureAndCatalogMembershipVerified": true
     }
   },
-  "localDeploymentStaging": {
-    "bundle": "artifacts/dada-sensors-deploy1",
-    "summaryReceipt": "artifacts/dada-sensors-deploy1/staging-summary.json",
-    "adspFilesStaged": 60,
-    "roVfsFilesStaged": 1238,
-    "proprietaryBlobsInGit": false,
-    "perDeviceCalibrationInGit": false,
-    "privateKeysInGit": false
-  },
   "hardwareValidation": {
-    "hardwareTested": false,
-    "r52FastbootTestBootVerified": false,
-    "adspPasInitializeSuccessLogged": false,
-    "fastrpcCb3BrokerVerified": false,
-    "qshSuidDiscoveryVerified": false,
-    "hidSensorHubProblemCodeZeroVerified": false,
-    "autoRotationVerified": false,
-    "alsNote": "TCS3720 ambient_light on dada may remain zero until DSI OEM_CONFIG (0x800) vsync timebase is active; IMU/Gyro/Mag/Orientation do not depend on panel vsync",
+    "hardwareTested": true,
+    "stableBootLabel": "r49",
+    "windowsKernelVersion": "10.0.26100.9974",
+    "espModified": false,
     "windowsPartitionsRewritten": false,
-    "deviceRebootedByAgent": false
+    "deviceRebootedByAgent": false,
+    "adspBoot": {
+      "step": 40,
+      "ntStatus": "0x00000000",
+      "scmRet": 0,
+      "interruptedRetries": 114,
+      "waitqSleeps": 0,
+      "livePhoneDtbCrc32": "0x04f58830",
+      "livePhoneAdspCrc32": "0xbe1874aa",
+      "idempotentFastPathStep100Verified": true
+    },
+    "smmuFastrpcCb3": {
+      "smmuStatus": "0x00000000",
+      "smmuSlots": [
+        124,
+        125
+      ],
+      "smmuSmrs": [
+        "0x80801003",
+        "0x80201043"
+      ],
+      "smmuS2cr": "0x00000000"
+    },
+    "glinkAndReverseRpc": {
+      "glinkVersionReady": true,
+      "txLength": 16384,
+      "rxLength": 16384,
+      "reverseRpcInvokes": 898,
+      "reverseRpcLastResult": 0,
+      "qrtrSeeServiceNode": 5,
+      "qrtrSeeServicePort": 18,
+      "seePacketsRx": 3554
+    },
+    "verifiedLiveSensors": {
+      "accelerometer": {
+        "suid": "0x62423255df21eb32:0xb63ac47c6205c896",
+        "eventsObserved": 876,
+        "accuracy": 3,
+        "streaming": true
+      },
+      "gyroscope": {
+        "suid": "0x9d4085f91db47d1a:0x1eea5660e722dbb5",
+        "eventsObserved": 876,
+        "accuracy": 3,
+        "streaming": true
+      },
+      "magnetometer": {
+        "suid": "0xa54dcf30ec041e0f:0xebd5604d09d379bc",
+        "eventsObserved": 611,
+        "accuracy": 3,
+        "streaming": true
+      },
+      "simpleOrientation": {
+        "suid": "0x62423255df21eb32:0xb63ac47c6205c896",
+        "eventsObserved": 663,
+        "observedStates": [
+          1,
+          4
+        ],
+        "streaming": true
+      },
+      "deviceOrientation": {
+        "suid": "0xe7117d667c45d44c:0xa0dbd36a00a67b90",
+        "eventsObserved": 144,
+        "streaming": true
+      },
+      "gravity": {
+        "suid": "0xa74398c0f65bf52e:0xc5d45a2d6850a6a5",
+        "eventsObserved": 718,
+        "streaming": true
+      },
+      "linearAcceleration": {
+        "suid": "0xa74398c0f65bf52e:0xc5d45a2d6850a6a5",
+        "eventsObserved": 718,
+        "streaming": true
+      },
+      "relativeOrientation": {
+        "suid": "0x89b04b98e3e994f1:0x985c55d035de43da",
+        "eventsObserved": 122,
+        "streaming": true
+      },
+      "geomagneticOrientation": {
+        "suid": "0x4847464544434241:0xb1dbd36affa67b90",
+        "eventsObserved": 122,
+        "streaming": true
+      },
+      "proximity": {
+        "suid": "0xa71635f1cc35dede:0xe0e3f71b5a4bfff2",
+        "eventsObserved": 1,
+        "streaming": true
+      },
+      "activity": {
+        "suid": "0x7843fc5ea49a5fe4:0x3b0ed2f6991844a0",
+        "eventsObserved": 4,
+        "streaming": true
+      },
+      "ambientLight": {
+        "suid": "0x0f4f43fa1c39c89f:0xc2d1027d4ce4a28d",
+        "suidDiscovered": true,
+        "eventsObserved": 0,
+        "note": "TCS3720 ALS requires DSI OEM_CONFIG (0x800) vsync timebase; proximity on same TCS3720 chip already active"
+      },
+      "pedometer": {
+        "suid": "0x57f249b272e1d985:0xf67eb04f0c5bdaf7",
+        "suidDiscovered": true,
+        "eventsObserved": 0,
+        "note": "Step event sensor awaits walking motion"
+      }
+    },
+    "windowsIntegration": {
+      "hidSensorChildrenOk": 11,
+      "sensorServiceRunning": true,
+      "autoRotationEnable": 1,
+      "autoRotationSlateEnable": 1,
+      "autoRotationSensorPresent": 1,
+      "touchDeviceProblem": 0,
+      "displayDeviceProblem": 0,
+      "wlanConnectedOverSsh": true
+    },
+    "evidenceDirectory": "artifacts/dada-sensors-runtime-evidence1"
   },
+  "proprietaryBlobsInGit": false,
+  "perDeviceCalibrationInGit": false,
+  "privateKeysInGit": false,
   "remotePushed": false
 }
