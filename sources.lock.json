@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "dfd813a8867720df02cdce29023fe5bae65f184d",
+      "commit": "d1633279a79539ce9efad22ee6f038bfce99175d",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -181,7 +181,7 @@
   "sensorsHardware": {
     "validationSummary": "sensors-validation.json",
     "stableBootLabel": "r49",
-    "stableSensorsDriverVersion": "26.11.26.2",
+    "stableSensorsDriverVersion": "26.11.26.5",
     "stableTouchBrokerVersion": "26.11.25.1",
     "fastrpcContextBank": 3,
     "fastrpcSids": [
@@ -192,6 +192,7 @@
     "smmuFastrpcCb3Verified": true,
     "qshLiveSensorsVerified": true,
     "ambientLightHardwareVerified": true,
+    "ambientLightBoledCompensationVerified": true,
     "windowsLightSensorApiVerified": true,
     "windowsAutoRotationSensorPresentVerified": true,
     "hardwareTested": true

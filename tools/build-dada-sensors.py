@@ -102,7 +102,7 @@ def main():
         '-isystem', str(include / 'km'), '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include),
     ]
     km_objects = []
-    for unit in ('driver', 'transport', 'proto', 'adsp_pas'):
+    for unit in ('driver', 'transport', 'proto', 'als_cal', 'adsp_pas'):
         obj = output / f'km_{unit}.obj'
         run(km_common + ['-c', source / f'{unit}.c', '-o', obj])
         km_objects.append(obj)
@@ -191,16 +191,18 @@ def main():
         '-isystem', str(include / 'km/crt'),
     ]
     vfs_obj = output / 'um_vfs_core.obj'
+    als_obj = output / 'um_als_cal.obj'
     svc_obj = output / 'um_service.obj'
     col_obj = output / 'um_collector.obj'
     run(um_common + ['-c', source / 'vfs_core.c', '-o', vfs_obj])
+    run(um_common + ['-c', source / 'als_cal.c', '-o', als_obj])
     run(um_common + ['-c', source / 'service.c', '-o', svc_obj])
     run(um_common + ['-c', source / 'collector.c', '-o', col_obj])
 
     service_bin = output / 'dada_sensors_service.exe'
     collector_bin = output / 'dada_sensors_collector.exe'
     run([
-        linker, svc_obj, vfs_obj,
+        linker, svc_obj, vfs_obj, als_obj,
         output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),

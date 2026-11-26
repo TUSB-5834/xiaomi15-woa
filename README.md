@@ -30,7 +30,7 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 稳定版 26.11.26.2 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、TCS3720 环境光（含系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
+| 传感器 | 稳定版 26.11.26.5 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -338,15 +338,18 @@ SMMU 接口不变。
 `QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
 独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
-`26.11.26.2`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS 并
-提供受限逆向 FastRPC VFS，`dada_sensors.sys` 通过 GLINK/QRTR 采集并上报 11 个
-Windows HID 传感器设备。针对本机 `sns_tcs3720_fb` 默认 `current_bk=255` 会在首次
-中断关闭 TCS3720 内部 VSync（`0xb1[3]`）且 `msg_id=1025` 输出 64 字节（16 float）
-帧的特性，驱动在启用环境光或距离前先向 `ambient_light_raw` 下发 `OEM_CONFIG`
-（`0x800`，`BACKLIGHT=0`）并等待 150 ms 电源轨稳定。实机已验证环境光（采集器与
-`Windows.Devices.Sensors.LightSensor` 实时照度更新）、加速度计、陀螺仪、磁力计、
-四元数方向、重力、线性加速度、距离、活动状态及 Windows 自动旋转
-（`AutoRotation\SensorPresent=1`）。详细证据见
+`26.11.26.5`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS、
+提供受限逆向 FastRPC VFS，并从运行目录动态加载本机 `lightSensorCali.json` 与
+`sm8750_tcs3720_fb.json` 标定参数及同步 `\\.\LCD` 当前亮度；`dada_sensors.sys`
+通过 GLINK/QRTR 采集并上报 11 个 Windows HID 传感器设备。针对本机屏下光感
+`sns_tcs3720_fb` 默认 `current_bk=255` 关闭内部 VSync（`0xb1[3]`）以及前摄下方
+`(601, 280)` 亮色画面自发光会把环境光拉高的问题，驱动先向 `ambient_light_raw`
+下发 `OEM_CONFIG`（`0x800`，`BACKLIGHT=0`），再订阅 `ambient_light_cal_strm`
+10 Hz 四通道流，只读抽样扫描帧缓冲 `0xFC800000` 顶部光圈像素（Gamma 2.2），结合
+26 档 `DBV` 四面体色彩插值、120 Hz 占空比系数与 PWM 暗槽防抖实时扣除屏幕自发光。
+实机已验证昏暗环境下全黑/全白/三原色置顶画面切换不再虚假拉高系统亮度，同时保留真实环境光
+响应、加速度计、陀螺仪、磁力计、四元数方向、重力、线性加速度、距离、活动状态及 Windows
+自动旋转（`AutoRotation\SensorPresent=1`）。详细证据见
 [sensors-validation.json](sensors-validation.json)。
 
 ```bash
