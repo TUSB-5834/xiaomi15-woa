@@ -40,7 +40,10 @@ affected repository and inspect the staged files before committing.
 
 Current stable device inputs are R49 and display driver `26.11.24.20`. Driver
 updates normally install within Windows; system image preparation is a separate
-workflow documented in `tools/windows11/README.md`.
+workflow documented in `tools/windows11/README.md`. For the complete team guide
+covering host environment setup, exact tool versions, UEFI/driver/OS build
+pipelines, non-`sda35`/`sda36` partition layout adaptation, driver deployment,
+testing and multi-stage rollback, see [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md).
 
 ## Remote publication
 

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -34,14 +35,35 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def _validate_sda_partition(part, sector_count):
+    num = part.get('number')
+    if not isinstance(num, int) or num < 1 or part.get('device') != f'/dev/block/sda{num}':
+        raise ValueError(f'Require a valid /dev/block/sda<N> partition entry, got: {part!r}')
+    start, end = part['startLba'], part['endLba']
+    if not (0 < start <= end < sector_count) or part['bytes'] != (end - start + 1) * 4096:
+        raise ValueError(f'Invalid 4Kn LBA geometry on {part["device"]}')
+    uuid.UUID(part['uniqueGuid'])
+    uuid.UUID(part['typeGuid'])
+    return num
+
+
 def geometry(layout):
-    disk, target = layout['disk'], layout['windows']
-    if (layout['device'] != 'dada' or disk['sectorBytes'] != 4096 or
-            target['device'] != '/dev/block/sda36' or target['number'] != 36 or
-            target['bytes'] != (target['endLba'] - target['startLba'] + 1) * 4096):
-        raise ValueError('Require the recorded 4Kn dada Windows partition')
-    ranges = sorted((p['startLba'], p['endLba']) for p in
-                    [layout['esp'], target, *layout['preserve']])
+    disk, esp, target = layout['disk'], layout['esp'], layout['windows']
+    preserve_list = layout.get('preserve', [])
+    if (layout.get('device') != 'dada' or disk.get('device') != '/dev/block/sda' or
+            disk.get('sectorBytes') != 4096 or disk['bytes'] < 64 * 1024**3 or disk['bytes'] % 4096 != 0):
+        raise ValueError('Require a 4Kn dada /dev/block/sda disk layout')
+    uuid.UUID(disk['uniqueGuid'])
+    sector_count = disk['bytes'] // 4096
+    esp_num = _validate_sda_partition(esp, sector_count)
+    win_num = _validate_sda_partition(target, sector_count)
+    if esp_num == win_num:
+        raise ValueError('ESP and Windows partitions must use distinct partition numbers')
+    if target['bytes'] < 24 * 1024**3 or target['startLba'] > 0xFFFFFFFF:
+        raise ValueError('Windows partition requires >= 24 GiB and 32-bit 4Kn HiddenSectors startLba')
+    for extra in preserve_list:
+        _validate_sda_partition(extra, sector_count)
+    ranges = sorted((p['startLba'], p['endLba']) for p in [esp, target, *preserve_list])
     if any(a[1] >= b[0] for a, b in zip(ranges, ranges[1:])):
         raise ValueError('Partition ranges overlap')
     return target
@@ -53,19 +75,21 @@ def arm64(path):
         raise ValueError('Require ARM64 binary: ' + str(path))
 
 
-def prepare_bcd(source, destination, layout):
+def prepare_bcd(source, destination, layout, allow_no_fallback_pe=False):
     hive = hivex.Hivex(str(source), write=True)
     # Setup's spbcd.dll requires the system-store marker written by
     # Windows BcdMarkAsSystemStore; a bootable PE-derived store lacks it.
     store_description = descend(hive, 'Description', create=True)
     hive.node_set_value(store_description, {'key': 'System', 't': 4, 'value': struct.pack('<I', 1)})
     before = snapshot(hive)
-    if before.get((TOUCH_LOADER, '12000004')) != (1, 'Dada Touch R35 test PE\0'.encode('utf-16le')):
-        raise ValueError('Require the current independent touch PE fallback')
-    touch_device = before[TOUCH_LOADER, '11000001'][1]
-    if ('\\EFI\\DADA\\TOUCH-R35\\boot.wim\0'.encode('utf-16le') not in touch_device or
-            uuid.UUID(layout['esp']['uniqueGuid']).bytes_le not in touch_device):
-        raise ValueError('Fallback PE must reside on the recorded ESP')
+    has_touch_pe = before.get((TOUCH_LOADER, '12000004')) == (1, 'Dada Touch R35 test PE\0'.encode('utf-16le'))
+    if has_touch_pe:
+        touch_device = before[TOUCH_LOADER, '11000001'][1]
+        if ('\\EFI\\DADA\\TOUCH-R35\\boot.wim\0'.encode('utf-16le') not in touch_device or
+                uuid.UUID(layout['esp']['uniqueGuid']).bytes_le not in touch_device):
+            raise ValueError('Fallback PE must reside on the recorded ESP')
+    elif not allow_no_fallback_pe:
+        raise ValueError('Require the current independent touch PE fallback (or pass --allow-no-fallback-pe)')
     objects = hive.node_get_child(hive.root(), 'Objects')
     device = qualified_partition(layout['disk']['uniqueGuid'], layout['windows']['uniqueGuid'])
     obj = child(hive, objects, FULL_LOADER)
@@ -94,13 +118,15 @@ def prepare_bcd(source, destination, layout):
                        ('12000004', 'Xiaomi 15 Windows 11 Pro ARM64'),
                        ('12000005', 'zh-CN'), ('22000002', '\\Windows')]:
         set_value(elements, name, 1, (text + '\0').encode('utf-16le'))
-    kind, data = before[TOUCH_LOADER, '14000006']
-    set_value(elements, '14000006', kind, data)
+    if (TOUCH_LOADER, '14000006') in before:
+        kind, data = before[TOUCH_LOADER, '14000006']
+        set_value(elements, '14000006', kind, data)
     set_value(elements, '16000049', 3, b'\1')  # Test-signed development drivers.
     set_value(elements, '250000f0', 3, bytes(8))  # HypervisorLaunchType Off.
     bootmgr = hive.node_get_child(hive.node_get_child(objects, BOOTMGR), 'Elements')
-    old_order = before[BOOTMGR, '24000001'][1].decode('utf-16le').rstrip('\0').split('\0')
-    order = [FULL_LOADER, *[x for x in old_order if x not in (FULL_LOADER, REPLACED_PE_LOADER)]]
+    old_order = (before[BOOTMGR, '24000001'][1].decode('utf-16le').rstrip('\0').split('\0')
+                 if (BOOTMGR, '24000001') in before else [])
+    order = [FULL_LOADER, *[x for x in old_order if x and x not in (FULL_LOADER, REPLACED_PE_LOADER)]]
     set_value(bootmgr, '23000003', 1, (FULL_LOADER + '\0').encode('utf-16le'))
     set_value(bootmgr, '24000001', 7, ('\0'.join(order) + '\0\0').encode('utf-16le'))
     hive.commit(str(destination))
@@ -115,7 +141,7 @@ def prepare_bcd(source, destination, layout):
             after[FULL_LOADER, '21000001'] != (3, device) or (FULL_LOADER, '26000022') in after):
         raise ValueError('Full Windows loader must address NTFS directly without WinPE mode')
     return {'sourceSha256': sha(source), 'sha256': sha(destination), 'loaderGuid': FULL_LOADER,
-            'displayOrder': order, 'fallbackPreserved': True, 'otherExistingElementsPreserved': True,
+            'displayOrder': order, 'fallbackPreserved': has_touch_pe, 'otherExistingElementsPreserved': True,
             'systemStoreMarked': True, 'existingFullLoaderReused': existing_loader}
 
 
@@ -136,13 +162,13 @@ def check_fresh_setup(system):
             'WorkingDirectoryAbsent': True, 'ChildCompletionAbsent': True}
 
 
-def repackage(output):
+def repackage(output, layout_path):
     """Verify every recorded payload before replacing an obsolete local gzip."""
     output = output.resolve(strict=True)
     output.relative_to(ROOT / 'artifacts')
     receipt_file = output / 'verification.json'
     receipt = json.loads(receipt_file.read_text())
-    layout = json.loads((ROOT / 'storage.layout.json').read_text())
+    layout = json.loads(layout_path.read_text())
     if receipt['targetPartition'] != geometry(layout) or receipt['deviceWritten']:
         raise ValueError('Require the uninstalled candidate for the current partition')
     image = output / 'Windows11-NTFS.img'
@@ -191,22 +217,37 @@ def repackage(output):
 
 
 def main():
+    default_touch = ROOT / 'artifacts/dada-touch-signed-wlan6'
+    default_wlan = ROOT / 'artifacts/dada-wlan-signed13'
+    default_helpers = ROOT / 'artifacts/dada-wlan-helpers14'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--iso', type=Path)
     parser.add_argument('--source', type=Path)
     parser.add_argument('--pe', type=Path)
     parser.add_argument('--bcd', type=Path)
+    parser.add_argument('--layout', type=Path, default=ROOT / 'storage.layout.json',
+                        help='Target device storage layout JSON (default: storage.layout.json)')
+    parser.add_argument('--touch-signed', type=Path, default=default_touch,
+                        help='Signed dada_touch driver output directory')
+    parser.add_argument('--wlan-signed', type=Path, default=default_wlan,
+                        help='Signed dada_wlan driver output directory')
+    parser.add_argument('--wlan-helpers', type=Path, default=default_helpers,
+                        help='Built dada-wlan ARM64 helpers output directory')
+    parser.add_argument('--cert', type=Path, default=None,
+                        help='Public test certificate (.cer); defaults to <wlan-signed>/dada-test.cer')
+    parser.add_argument('--allow-no-fallback-pe', action='store_true',
+                        help='Allow preparing BCD without an existing Dada Touch R35 test PE entry')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--resume-package', action='store_true')
     args = parser.parse_args()
     if args.resume_package:
-        repackage(args.output)
+        repackage(args.output, args.layout)
         return
     if not all((args.iso, args.source, args.pe, args.bcd)):
         parser.error('Image preparation requires --iso, --source, --pe and --bcd')
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
-    layout = json.loads((ROOT / 'storage.layout.json').read_text())
+    layout = json.loads(args.layout.read_text())
     target = geometry(layout)
     if shutil.disk_usage(ROOT).free < target['bytes'] + 20 * 1024**3:
         raise ValueError('Insufficient workspace space')
@@ -216,6 +257,7 @@ def main():
     wim = ROOT / 'environment/tools/usr/bin/wimlib-imagex'
     ntfs = ROOT / 'environment/tools'
     receipt = {'state': 'checking source', 'started': datetime.datetime.now().astimezone().isoformat(),
+               'layoutPath': str(args.layout.resolve()),
                'targetPartition': target, 'imageKind': 'Windows11Professional', 'architecture': 'ARM64',
                'sourceImageIndex': 3, 'phoneOperations': False, 'deviceWritten': False,
                'hardwareBootVerified': False, 'approvalRequiredBeforeDeviceWrite': True, 'commands': []}
@@ -263,10 +305,16 @@ def main():
     dada.mkdir(parents=True)
     (dada / 'logs').mkdir()
     (dada / 'dada-image.marker').write_text('dada Windows11 ARM64 development image\n')
-    for label, folder, driver in [('touch', ROOT / 'artifacts/dada-touch-signed-wlan6', 'dada_touch'),
-                                  ('wlan', ROOT / 'artifacts/dada-wlan-signed13', 'dada_wlan')]:
+    certificate = args.cert if args.cert is not None else (args.wlan_signed / 'dada-test.cer')
+    using_default_signing = (args.cert is None and args.touch_signed == default_touch and
+                             args.wlan_signed == default_wlan)
+    expected_cert_sha = CERT_SHA if using_default_signing else sha(certificate)
+    if sha(certificate) != expected_cert_sha:
+        raise ValueError('Public test certificate changed')
+    for label, folder, driver in [('touch', args.touch_signed, 'dada_touch'),
+                                  ('wlan', args.wlan_signed, 'dada_wlan')]:
         package = json.loads((folder / 'verification.json').read_text())
-        if package['certificateSha256'] != CERT_SHA or not all(package[k] for k in
+        if package['certificateSha256'] != expected_cert_sha or not all(package[k] for k in
                 ('driverSignatureVerified', 'catalogSignatureVerified', 'catalogMembershipVerified')):
             raise ValueError('Require the verified device test signatures')
         (dada / label).mkdir()
@@ -277,11 +325,9 @@ def main():
                 raise ValueError('Driver package changed')
             shutil.copyfile(source, dada / label / name)
         receipt[label + 'SourceCommit'] = package['sourceCommit']
-    certificate = ROOT / 'artifacts/dada-wlan-signed13/dada-test.cer'
-    if sha(certificate) != CERT_SHA:
-        raise ValueError('Public test certificate changed')
     shutil.copyfile(certificate, dada / 'dada-test.cer')
-    helpers = ROOT / 'artifacts/dada-wlan-helpers14'
+    receipt['certificateSha256'] = expected_cert_sha
+    helpers = args.wlan_helpers
     helper_receipt = json.loads((helpers / 'verification.json').read_text())
     for name in ('DadaWlanDelay.exe', 'DadaWlanStatus.exe', 'DadaWlanRuntimeProbe.exe',
                  'DadaWlanServiceStart.exe', 'DadaESPPath.exe'):
@@ -351,7 +397,8 @@ def main():
                 f'add "{configured}" "/Windows/System32/config/SYSTEM"']
     run('configure-image', [wim, 'update', selected, '1'], ('\n'.join(commands) + '\n').encode())
     run('verify-configured-wim', [wim, 'verify', selected])
-    receipt['bcd'] = prepare_bcd(args.bcd, output / 'BCD', layout)
+    receipt['bcd'] = prepare_bcd(args.bcd, output / 'BCD', layout,
+                                 allow_no_fallback_pe=args.allow_no_fallback_pe)
     receipt['state'] = 'applying full Windows to the offline image'
     save()
     partial = output / 'Windows11-NTFS.img.partial'

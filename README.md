@@ -8,7 +8,7 @@
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
 `26.11.24.20`。LTPO 实验保留在原分支；本分支使用固定刷新率。
-开发和提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+**面向开发组成员的完整开发环境、工具链版本、构建流程、多设备自定义分区适配、驱动传输测试与四级回滚指南见 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**；分支与提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 当前进度
 

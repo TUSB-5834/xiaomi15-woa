@@ -5,6 +5,7 @@
 /environment/
 /scratch/
 /build/
+/reference/
 __pycache__/
 *.pyc
 .venv/

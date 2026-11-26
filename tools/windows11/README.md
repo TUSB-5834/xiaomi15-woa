@@ -30,7 +30,15 @@ environment/venv/bin/python3 tools/prepare-dada-windows11.py \
 
 Use a fresh output directory. The tool verifies source hashes, signed driver
 packages, installed payloads, NTFS boot sectors, and the complete gzip round trip.
-It derives the 4Kn filesystem size and starting sector from `storage.layout.json`.
+By default it derives the 4Kn filesystem size and starting sector from
+`storage.layout.json`; other developers whose ESP/Windows partitions are not
+`sda35`/`sda36`, have different sizes, lack an `ios` partition (`"preserve": []`),
+or use 256GB/1TB UFS devices can export a template with `tools/audit_dualboot_layout.py`
+and pass `--layout <my-layout.json>` (along with `--touch-signed`, `--wlan-signed`,
+`--wlan-helpers`, `--cert`) to both `prepare-dada-windows11.py` and
+`prepare-dada-windows11-deployment.py`. Full step-by-step instructions (including
+the direct WinPE `dism`/`wimlib` + `bcdboot` workflow) are documented in
+[`../../docs/DEVELOPER_GUIDE.md`](../../docs/DEVELOPER_GUIDE.md).
 The older full Windows tools contain obsolete hardcoded geometry and are unsuitable
 for the current partition layout.
 

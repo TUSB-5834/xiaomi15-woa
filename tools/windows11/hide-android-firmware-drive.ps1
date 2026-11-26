@@ -34,22 +34,30 @@ function Get-GptName([int]$DiskNumber, [int]$EntryIndex) {
 }
 
 # Disk 0 (sda, Windows C:, ESP, Android userdata) must never be touched.
+# Support 256GB / 512GB / 1TB Xiaomi 15 UFS capacities as long as Disk 0 is 4Kn UFS.
 $systemDiskNumber = (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber
 $systemDisk = Get-Disk -Number $systemDiskNumber
-if ($systemDisk.BusType -ne 'UFS' -or $systemDisk.Size -ne 526825553920) { throw 'Unexpected system disk' }
+if ($systemDisk.BusType -ne 'UFS' -or $systemDisk.LogicalSectorSize -ne 4096 -or $systemDisk.Size -lt 68719476736) {
+    throw "Unexpected system disk: BusType=$($systemDisk.BusType) Sector=$($systemDisk.LogicalSectorSize) Size=$($systemDisk.Size)"
+}
 
 $ufs = @(Get-Disk | Where-Object { $_.BusType -eq 'UFS' })
 $targets = @($ufs | Where-Object { $_.Number -ne $systemDiskNumber -and -not $_.IsBoot -and -not $_.IsSystem } | Sort-Object Number)
-$expected = @(8388608, 12582912, 12582912, 67108864, 2067791872)
-$actual = @($targets | ForEach-Object { [long]$_.Size } | Sort-Object)
-if ($ufs.Count -ne 6 -or $targets.Count -ne 5 -or (Compare-Object $expected $actual)) {
-    throw "Unexpected UFS LUN layout: ufs=$($ufs.Count) targets=$($targets.Count) sizes=$($actual -join ',')"
+if ($ufs.Count -ne 6 -or $targets.Count -ne 5) {
+    throw "Unexpected UFS LUN count: ufs=$($ufs.Count) targets=$($targets.Count)"
 }
-$fw = @($targets | Where-Object Size -eq 2067791872)[0]
-$modem = Get-Partition -DiskNumber $fw.Number -PartitionNumber 7
-if ($modem.Offset -ne 20471808 -or $modem.Size -ne 211812352 -or
-    $modem.GptType -ne '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}' -or (Get-GptName $fw.Number 6) -ne 'modem_a') {
-    throw 'Firmware LUN partition 7 is not the recorded Android modem_a'
+$modemFound = $false
+foreach ($cand in $targets) {
+    foreach ($part in @(Get-Partition -DiskNumber $cand.Number -ErrorAction SilentlyContinue)) {
+        if ($part.PartitionNumber -ge 1 -and (Get-GptName $cand.Number ($part.PartitionNumber - 1)) -eq 'modem_a') {
+            $modemFound = $true
+            break
+        }
+    }
+    if ($modemFound) { break }
+}
+if (-not $modemFound) {
+    throw 'Could not verify Android modem_a partition on non-system UFS LUNs'
 }
 
 $drives = @{}

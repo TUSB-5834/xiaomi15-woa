@@ -14,6 +14,8 @@ from pathlib import Path
 parser = argparse.ArgumentParser()
 parser.add_argument('--serial', required=True)
 parser.add_argument('--output', type=Path, required=True)
+parser.add_argument('--expected-capacity', type=int, default=None,
+                    help='Optional exact /dev/block/sda capacity in bytes to assert (omit to allow 256GB/512GB/1TB 4Kn UFS)')
 args = parser.parse_args()
 adb = shutil.which('adb')
 if not adb:
@@ -33,7 +35,9 @@ product = root('getprop ro.product.device').strip()
 assert product == b'dada', 'Require the intended phone'
 sector_size = int(root('cat /sys/class/block/sda/queue/logical_block_size'))
 capacity = int(root('blockdev --getsize64 /dev/block/sda'))
-assert sector_size == 4096 and capacity == 526825553920, 'Recheck disk identity/capacity'
+assert sector_size == 4096 and capacity >= 64 * 1024**3 and capacity % sector_size == 0, 'Recheck 4Kn disk identity/capacity'
+if args.expected_capacity is not None:
+    assert capacity == args.expected_capacity, f'Disk capacity {capacity} != expected {args.expected_capacity}'
 sector_count = capacity // sector_size
 
 
@@ -56,6 +60,7 @@ def gpt(lba, label):
     struct.pack_into('<I', normalized, 16, 0)
     assert zlib.crc32(normalized) == crc, 'GPT header CRC mismatch'
     current, backup, first, last = struct.unpack_from('<QQQQ', header, 24)
+    disk_guid = str(uuid.UUID(bytes_le=header[56:72]))
     entry_lba, count, entry_size, entry_crc = struct.unpack_from('<QIII', header, 72)
     assert current == lba and first <= last < sector_count and entry_size >= 128
     array = read_sectors(entry_lba, math.ceil(count * entry_size / sector_size), label + '-entries.bin')
@@ -69,13 +74,15 @@ def gpt(lba, label):
         start, end, flags = struct.unpack_from('<QQQ', entry, 32)
         assert first <= start <= end <= last, 'GPT partition outside usable range'
         name = entry[56:128].decode('utf-16le').split('\0')[0]
-        partitions.append(dict(number=index + 1, name=name, type_guid=str(uuid.UUID(bytes_le=entry[:16])),
+        partitions.append(dict(number=index + 1, name=name,
+                               type_guid=str(uuid.UUID(bytes_le=entry[:16])),
+                               unique_guid=str(uuid.UUID(bytes_le=entry[16:32])),
                                start_lba=start, end_lba=end, bytes=(end - start + 1) * sector_size,
-                               attributes=flags))
+                               attributes=flags, device=f'/dev/block/sda{index + 1}'))
     ordered = sorted(partitions, key=lambda part: part['start_lba'])
     assert all(a['end_lba'] < b['start_lba'] for a, b in zip(ordered, ordered[1:])), 'GPT overlaps'
     return dict(current=current, backup=backup, first_usable=first, last_usable=last,
-                entries_sha256=hashlib.sha256(array).hexdigest(), partitions=partitions)
+                disk_guid=disk_guid, entries_sha256=hashlib.sha256(array).hexdigest(), partitions=partitions)
 
 
 primary = gpt(1, 'primary-gpt')
@@ -108,9 +115,46 @@ if cursor <= primary['last_usable']:
     gaps.append(dict(start_lba=cursor, end_lba=primary['last_usable'],
                      bytes=(primary['last_usable'] - cursor + 1) * sector_size))
 result = dict(operation='read-only Android/GPT metadata audit', sector_bytes=sector_size,
-              disk_bytes=capacity, gpt_copies_verified=True, gpt=primary, unallocated=gaps, reads=reads)
+              disk_bytes=capacity, matches_reference_512gb=(capacity == 526825553920),
+              gpt_copies_verified=True, gpt=primary, unallocated=gaps, reads=reads)
 (args.output / 'layout.json').write_text(json.dumps(result, indent=2) + '\n')
+
+esp_candidates = [p for p in primary['partitions']
+                  if p['name'].lower() == 'esp' or p['type_guid'] == 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b']
+win_candidates = [p for p in primary['partitions']
+                  if p['name'].lower() in ('windows', 'win', 'win11', 'woa')]
+if esp_candidates and win_candidates:
+    def to_layout_part(part, fs_name=None):
+        entry = {
+            'number': part['number'], 'name': part['name'],
+            'typeGuid': part['type_guid'], 'uniqueGuid': part['unique_guid'],
+            'startLba': part['start_lba'], 'endLba': part['end_lba'],
+            'bytes': part['bytes'], 'attributes': part['attributes'],
+            'device': part['device'],
+        }
+        if fs_name:
+            entry['filesystem'] = fs_name
+        return entry
+
+    template = {
+        'schemaVersion': 1,
+        'device': 'dada',
+        'mode': 'reuse-existing-partition',
+        'disk': {
+            'device': '/dev/block/sda',
+            'sectorBytes': sector_size,
+            'bytes': capacity,
+            'uniqueGuid': primary['disk_guid'],
+        },
+        'esp': to_layout_part(esp_candidates[0], 'vfat'),
+        'windows': to_layout_part(win_candidates[0], 'ntfs'),
+        'preserve': [],
+    }
+    (args.output / 'storage-layout.template.json').write_text(json.dumps(template, indent=2) + '\n')
+
 print(json.dumps(dict(operation=result['operation'], gpt_copies_verified=True,
+                     disk_bytes=capacity, disk_guid=primary['disk_guid'],
                      partition_count=len(primary['partitions']), unallocated_bytes=sum(g['bytes'] for g in gaps),
                      userdata=[p for p in primary['partitions'] if p['name'] == 'userdata'],
-                     esp=[p for p in primary['partitions'] if p['name'] == 'esp']), indent=2))
+                     esp=esp_candidates, windows=win_candidates,
+                     template_written=bool(esp_candidates and win_candidates)), indent=2))
