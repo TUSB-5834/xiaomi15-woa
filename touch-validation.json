@@ -65,6 +65,22 @@
     "Suspend/resume",
     "Repeated cold starts and longer runtime"
   ],
+  "brokerExtensions": {
+    "fastrpcCb3Version": "26.11.25.1",
+    "audioCb1Version": "26.11.26.1",
+    "publishedInf": "oem41.inf",
+    "sourceCommit": "aa66c93115dbd3b247e45c74d1a761962da2a902",
+    "buildReceipt": "artifacts/dada-touch-build-audio1/build.json",
+    "signedReceipt": "artifacts/dada-touch-signed-audio1/verification.json",
+    "signedDriverSha256": "d61f80b17d860113539bd5c7080844fbef3c48c00a0a6984ef437f66d5283259",
+    "audioIoctl": "0x00222010",
+    "audioContextBank": 1,
+    "audioStreamMatches": [
+      "0x80801001",
+      "0x80201041"
+    ],
+    "touchInputRegressionFree": true
+  },
   "rawLogsDistributed": false,
   "artifactsDistributed": false,
   "evidenceAvailability": "Raw device logs and Microsoft media remain in the local ignored artifacts directory; this file records derived validation facts and hashes only"

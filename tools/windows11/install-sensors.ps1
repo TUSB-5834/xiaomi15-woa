@@ -49,22 +49,28 @@ Copy-Item -Path "$Incoming\dada_sensors_collector.exe" -Destination 'C:\Dada\dad
 
 $instance = 'ROOT\DEVGEN\DADASENSORS'
 $existing = Get-PnpDevice -InstanceId $instance -ErrorAction SilentlyContinue
+$stoppedSensorSvcs = @()
 if ($existing) {
     Stop-Service -Name 'dada_sensors_service' -Force -ErrorAction SilentlyContinue
-    & pnputil.exe /disable-device $instance | Out-Null
-} else {
-    & C:\Dada\devgen.exe /add /bus ROOT /instanceid DADASENSORS /hardwareid 'ROOT\DADASENSORS'
-    if ($LASTEXITCODE -ne 0) { throw "devgen failed: $LASTEXITCODE" }
+    foreach ($svcName in @('SensorService', 'SensorDataService', 'SensrSvc')) {
+        $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -ne 'Stopped') {
+            Stop-Service -Name $svcName -Force -ErrorAction SilentlyContinue
+            $stoppedSensorSvcs += $svcName
+        }
+    }
+    Start-Sleep -Milliseconds 500
+    & pnputil.exe /remove-device $instance | Out-Null
 }
+& C:\Dada\devgen.exe /add /bus ROOT /instanceid DADASENSORS /hardwareid 'ROOT\DADASENSORS'
+if ($LASTEXITCODE -ne 0) { throw "devgen failed: $LASTEXITCODE" }
 
 & pnputil.exe /add-driver "$Incoming\package\dada_sensors.inf" /install
 if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_sensors install failed: $LASTEXITCODE" }
 Write-Host "dada_sensors pnputil exit code: $LASTEXITCODE"
 
-if ($existing) {
-    & pnputil.exe /enable-device $instance
-    if ($LASTEXITCODE -notin @(0, 3010)) { throw "Enable failed: $LASTEXITCODE" }
+foreach ($svcName in $stoppedSensorSvcs) {
+    Start-Service -Name $svcName -ErrorAction SilentlyContinue
 }
-
 Start-Service -Name 'dada_sensors_service'
 & C:\Dada\dada_sensors_collector.exe --poll 4

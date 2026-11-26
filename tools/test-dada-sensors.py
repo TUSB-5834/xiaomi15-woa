@@ -35,6 +35,7 @@ def main():
         str(source / 'proto.c'),
         str(source / 'als_cal.c'),
         str(source / 'vfs_core.c'),
+        str(source / 'audio_glink.c'),
         str(source / 'tests/dada_sensors_test.c'),
         '-o', str(binary),
     ]

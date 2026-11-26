@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-26T23:14:00+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Hardware validation passed on stable R49 UEFI (Windows 11 ARM64 26100.9974): PortCls WaveRT stereo playback over AudioReach Secondary MI2S SD1 to dual Cirrus Logic CS35L42 amplifiers (0x40 Bottom/Left, 0x42 Top/Right at conservative 10 dB analog gain, user-confirmed normal) and stereo capture over WCD9395 bottom primary microphone AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 (gpio14) -> TX_MACRO SWR_MIC1 (ADC1 disabled, synchronous Bank 0 -> Bank 1 switch, +87.4 dB 440 Hz acoustic loopback SNR verified)",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "0c619c21650d190817aa5247590342a2afa0d5d0"
+  },
+  "references": {
+    "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
+    "ace5ProAudioReference": "sources/woa-oneplus-ace5-pro/src/qcom-audio"
+  },
+  "hardwareArchitecture": {
+    "driverModel": "PortCls WaveRT (ROOT\\DADAAUDIO)",
+    "pcmFormat": "48000 Hz, 16-bit LE, 2-channel stereo (period 960 frames / 3840 bytes)",
+    "smmuBroker": {
+      "targetDevice": "\\Device\\DadaTouchDiag",
+      "ioctl": "DADA_SMMU_AUDIO_IOCTL (0x00222010)",
+      "contextBank": 1,
+      "streamMatches": [
+        "0x80801001",
+        "0x80201041"
+      ],
+      "allocatedSmrSlots": [
+        124,
+        125
+      ],
+      "dspConsolidatedIovaBase": "0x100000000 | phys"
+    },
+    "glinkBroker": {
+      "targetDevice": "\\Device\\DadaSensorsRpc",
+      "channel": "adsp_apps",
+      "ioctls": [
+        "DADA_AUDIO_GPR_STATUS_IOCTL",
+        "DADA_AUDIO_GPR_TX_IOCTL",
+        "DADA_AUDIO_GPR_RX_IOCTL"
+      ]
+    },
+    "rpmhRails": {
+      "smpg3": "1856 mV",
+      "ldob15": "1800 mV HPM (vdd-io / vdd-rxtx / vdd-buck)",
+      "smpi7": "1224 mV",
+      "ldoi2": "1200 mV HPM (WCD9395 vdd-px)",
+      "bobb1": "3296 mV HPM (WCD9395 vdd-mic-bias)"
+    },
+    "playback": {
+      "i2cController": "i2chub0_se0 (0x00980000, gpio64 SDA / gpio65 SCL, GCC 0x17008 + 0x52008 bits 7,8,10)",
+      "mi2sInterface": "Secondary MI2S SD1 (1.536 MHz BCLK, gpio121 SCK / gpio123 WS / gpio124 SD1; gpio122 untouched)",
+      "amplifiers": [
+        {
+          "role": "Bottom / Left (ASPRX1)",
+          "i2cAddress": "0x40",
+          "resetGpio": "gpio107 (active-high, eGPIO EGPIO_ENABLE cleared on claim)",
+          "irqGpio": "gpio84",
+          "devId": "0x00035a42",
+          "revId": "0xa1",
+          "dacPcm1Input": "0x08",
+          "analogGainDb": 10,
+          "digitalVolumeDb": 0.0
+        },
+        {
+          "role": "Top / Right (ASPRX2)",
+          "i2cAddress": "0x42",
+          "resetGpio": "gpio108 (active-high, eGPIO EGPIO_ENABLE cleared on claim)",
+          "irqGpio": "gpio66",
+          "devId": "0x00035a42",
+          "revId": "0xa1",
+          "dacPcm1Input": "0x09",
+          "analogGainDb": 10,
+          "digitalVolumeDb": -1.0
+        }
+      ],
+      "maxSafeAnalogGainCapDb": 14,
+      "haloDspFirmwareLoaded": false,
+      "postPupVolatileRouteReasserted": true,
+      "audioReachSubgraphs": [
+        "0x4001 (stream0)",
+        "0x4002 (Secondary MI2S SD1 device18)"
+      ]
+    },
+    "capture": {
+      "codec": "Qualcomm WCD9395 (SoundWire slave dev_num=1, SDW_SCP_DEVID_0=0x23, reset=gpio101 active-low)",
+      "soundWireMaster": "swr2 (0x07630000, LPI gpio0 clk + gpio1/gpio2/gpio14 data with slew=1 & bus-hold)",
+      "portMapping": "WCD9395 Slave Port 1 (0x120, BIT(1)=ADC2) -> swr2 Master Port 2 (0x1224), si=1, off1=0, lane_control=2 (gpio14)",
+      "txMacro": "0x06ae0000 (DEC0 SMIC MUX0=0x02 SWR_MIC1, DEC1 SMIC MUX1=0x02 SWR_MIC1, SWR reset/clk 0x08=1)",
+      "analogPath": "Bottom primary mic AMIC4 (MICB4 ~2.70V) -> CH2_AMIC4 (0x3127=0x20) -> ADC2 (+18 dB analog + 4 dB digital, TXD1_MODE=NORMAL 9.6 MHz)",
+      "adc1OscillationGuard": "WCD939X_ANA_TX_CH1 (0x300e=0x00), CH1_MUX=0, TXD0_MODE=0, TXD0_CLK_EN=0 strictly enforced",
+      "bankSwitchSync": "Align swr2 Master to Bank 0 if needed after WCD9395 gpio101 reset, then broadcast synchronous Bank 0 -> Bank 1 switch",
+      "audioReachSubgraphs": [
+        "0x4009 (TX_CODEC_DMA_TX_3 device120)",
+        "0x4003 (stream1)"
+      ]
+    }
+  },
+  "hostValidation": {
+    "audioAsanUbsanReceipt": "artifacts/dada-audio-host-tests9/verification.json",
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-audio-merge1/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests-audio-merge1/verification.json",
+    "allHostAsanUbsanPassed": true
+  },
+  "windowsPackages": {
+    "audio": {
+      "version": "26.11.26.9",
+      "publishedInf": "oem43.inf",
+      "hardwareId": "ROOT\\DADAAUDIO",
+      "instanceId": "ROOT\\DEVGEN\\DADAAUDIO",
+      "sourceCleanWhenBuilt": true,
+      "buildReceipt": "artifacts/dada-audio-build9/build.json",
+      "signedReceipt": "artifacts/dada-audio-signed9/verification.json",
+      "unsignedDriverSha256": "96072ae664bcc799f7cfb0d272f666fe28937ca7e2c6757fd37c123ffc457740",
+      "signedDriverSha256": "0c16db69b0ae8cfc5a59d2e3c583819a01d82ef99a0b1012958f79ffffc392d1",
+      "driverAuthenticodeSha256": "2b39e3690bc018354f34bbd0de8d0e8d0015fad182d93785e8205d04f5da2e09",
+      "catalogSha256": "d88c41a6cf1469aa9a1759b579631afedb555565284e3a9cc1f287e34bd74131",
+      "infSha256": "619ad088e022c8699409f9af23390a2103e1fb0313475bdbf6879d765a76144f",
+      "nativeTsAwareFlagAbsentVerified": true,
+      "signatureAndCatalogMembershipVerified": true
+    },
+    "sensorsGlinkBrokerUpdate": {
+      "version": "26.11.26.7",
+      "publishedInf": "oem46.inf",
+      "hardwareId": "ROOT\\DADASENSORS",
+      "instanceId": "ROOT\\DEVGEN\\DADASENSORS",
+      "sourceCommit": "aa66c93115dbd3b247e45c74d1a761962da2a902",
+      "buildReceipt": "artifacts/dada-sensors-build10/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed10/verification.json",
+      "unsignedDriverSha256": "ee165615d95424b18e72f5df91a95f74cda9c00dec8e9fe13f91453db1db2510",
+      "signedDriverSha256": "eaeee5afeb0b8944b584a8c8c6ea389770d570354076aace521e2639e02d115e",
+      "catalogSha256": "d470848be5209540b089cfae8a9f81791f79e4510a6e9fd5f7b85dc5fa5b25d2",
+      "infSha256": "2e01b41f30ae9dd3d230685425152a4a94506e811e4ab290b76501a19ad11615"
+    },
+    "touchSmmuBrokerUpdate": {
+      "version": "26.11.26.1",
+      "publishedInf": "oem41.inf",
+      "hardwareId": "ACPI\\DAD3910",
+      "instanceId": "ACPI\\DAD3910\\0",
+      "sourceCommit": "aa66c93115dbd3b247e45c74d1a761962da2a902",
+      "buildReceipt": "artifacts/dada-touch-build-audio1/build.json",
+      "signedReceipt": "artifacts/dada-touch-signed-audio1/verification.json",
+      "unsignedDriverSha256": "37f9a4d7bec5482190efeb8f98bfea46c73895f253122ceb64591dd9b4757912",
+      "signedDriverSha256": "d61f80b17d860113539bd5c7080844fbef3c48c00a0a6984ef437f66d5283259",
+      "catalogSha256": "093befbb8a8b2d17fadb3ccbd415c835f121ce442f09b8f8513fe3d81ba37575",
+      "infSha256": "d06a25b11c53062b68610332cd0d80b99f3708eb85d8ed2561fbe54dbbceb343"
+    }
+  },
+  "hardwareValidation": {
+    "hardwareTested": true,
+    "stableBootLabel": "r49",
+    "windowsKernelVersion": "10.0.26100.9974",
+    "espModified": false,
+    "windowsPartitionsRewritten": false,
+    "hiddenAndroidDisks1To5Preserved": true,
+    "deviceRebootedByAgent": false,
+    "diagSnapshotDuringLoopback": {
+      "hardwareStatus": "0x00000000",
+      "rpmhStatus": "0x00000000",
+      "smmuStatus": "0x00000000",
+      "smmuSlots": [
+        124,
+        125
+      ],
+      "glinkStatus": "0x00000000",
+      "glinkAcked": 1,
+      "glinkRemoteIntents": 116,
+      "amp0x40": {
+        "devId": "0x00035a42",
+        "rev": "0xa1",
+        "sts1": "0x00028000",
+        "sts2": "0x00345027",
+        "eint1": "0x00028000",
+        "gsts": "0x00000001",
+        "dacInput": "0x08"
+      },
+      "amp0x42": {
+        "devId": "0x00035a42",
+        "rev": "0xa1",
+        "sts1": "0x00028000",
+        "sts2": "0x00345027",
+        "eint1": "0x00028000",
+        "gsts": "0x00000001",
+        "dacInput": "0x09"
+      },
+      "ampsActive": 1,
+      "micStatus": "0x00000000",
+      "micSdwId": "0x23",
+      "firstFailStep": 0,
+      "userConfirmedSpeakerAudio": true
+    },
+    "captureAndAcousticLoopbackRounds": [
+      {
+        "round": 1,
+        "mode": "quiet-capture-before",
+        "durationMs": 1500,
+        "recordedBytes": 288000,
+        "peakL": 971,
+        "peakR": 971,
+        "rmsL": 73.2,
+        "rmsR": 73.9,
+        "rmsDbfsL": -53.0,
+        "dft440HzL": 0.58,
+        "dft660HzL": 0.31,
+        "dft440HzR": 0.59,
+        "dft660HzR": 0.32
+      },
+      {
+        "round": 2,
+        "mode": "stereo-speaker-to-mic-loopback-440HzL-660HzR",
+        "durationMs": 2500,
+        "recordedBytes": 480000,
+        "peakL": 32768,
+        "peakR": 32768,
+        "rmsL": 13058.7,
+        "rmsR": 13058.7,
+        "rmsDbfsL": -8.1,
+        "dft440HzL": 13619.67,
+        "dft660HzL": 65.66,
+        "dft440HzR": 13619.67,
+        "dft660HzR": 65.66
+      },
+      {
+        "round": 3,
+        "mode": "quiet-capture-after",
+        "durationMs": 1500,
+        "recordedBytes": 288000,
+        "peakL": 3176,
+        "peakR": 3176,
+        "rmsL": 211.0,
+        "rmsR": 211.0,
+        "rmsDbfsL": -43.9,
+        "dft440HzL": 6.97,
+        "dft660HzL": 1.74,
+        "dft440HzR": 6.96,
+        "dft660HzR": 1.75
+      }
+    ],
+    "regressionChecks": {
+      "hidSensorChildrenOk": 11,
+      "touchDriverStatus": "OK (26.11.26.1)",
+      "displayDriverStatus": "OK (26.11.24.20)",
+      "batteryDriverStatus": "OK (26.11.24.1)",
+      "keysDriverStatus": "OK (26.11.24.3)",
+      "bluetoothDriverStatus": "OK (26.11.24.2)",
+      "wlanConnectedOverSsh": true,
+      "visibleDisks": [
+        0
+      ]
+    }
+  },
+  "proprietaryBlobsInGit": false,
+  "privateKeysInGit": false,
+  "remotePushed": false
+}

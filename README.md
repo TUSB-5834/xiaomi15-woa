@@ -3,7 +3,7 @@
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
 可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）以及亮度和 60/90/120 Hz 显示。
+蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频以及亮度和 60/90/120 Hz 显示。
 
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
@@ -30,7 +30,8 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 稳定版 26.11.26.5 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
+| 传感器 | 稳定版 26.11.26.7 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
+| 双扬声器与麦克风 | 稳定版 26.11.26.9 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，人耳与声学回环实机验证通过 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -58,8 +59,8 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 - `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
-  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display` 和 `src/dada-sensors`
-  提供已验证或待实机验证的其他适配。
+  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`
+  和 `src/dada-audio` 提供已验证或待实机验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -364,3 +365,42 @@ python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output 
 `install-sensors.ps1`、`read-sensors.ps1` 即可完成安装与实机核验（需要回退时运行
 `rollback-sensors.ps1`），无需改动 ESP 分区。详细记录见
 [sensors-validation.json](sensors-validation.json)。
+
+## 双扬声器与内置麦克风（R49 + AudioReach WaveRT，已实机验证）
+
+音频驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-audio`（稳定版 `26.11.26.9`），
+参考 `dada_linux`（`Xiaomi-dada-tplg.bin`、`cs35l43.c`、`wcd939x.c`、`lpass-tx-macro.c`）
+与同仓库一加 Ace 5 Pro `src/qcom-audio` 实现标准 Windows PortCls WaveRT 立体声扬声器
+与麦克风端点（48 kHz / 16-bit LE / 双声道）。由 `dada_touch`（`26.11.26.1`）提供
+`DADA_SMMU_AUDIO_IOCTL` 为 `cb@1`（SID `0x1001/0x1041`，槽位 124/125）建立共享内存
+映射，由 `dada_sensors`（`26.11.26.7`）提供 `adsp_apps` GLINK 内核态 GPR 收发代理。
+
+- **双扬声器立体声播放**：投票 RPMh 供电轨（`smpg3`/`ldob15` 1.8V、`smpi7`/`ldoi2`
+  1.2V、`bobb1` 3.3V）与 GCC `i2chub0_se0`（`0x00980000`，`gpio64/gpio65`），释放
+  `gpio107`（底部左声道 `0x40`）与 `gpio108`（顶部右声道 `0x42`）的 `EGPIO_ENABLE`
+  锁存后拉高复位，识别双路 Cirrus Logic `CS35L42`（`DEVID=0x00035A42` Rev `A1`）。
+  通过内联 `APM_CMD_GRAPH_OPEN` 建立 `stream0 (0x4001) -> Secondary MI2S SD1 (0x4002)`
+  （`gpio121/123/124`，1.536 MHz BCLK，不动 `gpio122`），先启动 I2S 位时钟再锁定功放
+  PLL，并在 `GLOBAL_ENABLES + PWRMGT_CTL` 上电完成后重申易失路由 `DACPCM1_INPUT`
+  （`0x08` ASPRX1 / `0x09` ASPRX2）与 `ASP_ENABLES1`。在无 Halo 扬声器保护固件下，
+  硬件模拟增益固定为保守安全值 `10 dB`（代码硬上限 `14 dB`，数字增益 `0 dB` / `-1 dB`）。
+- **内置麦克风录音**：对照本机 `sm8750-xiaomi-dada-mainline.dts` 的
+  `qcom,tx-port-mapping = <2 2 3 4>` 与 `sm8750.dtsi` 的 `swr2` Port 2 配置，将
+  `WCD9395`（`gpio101` 复位，`SDW_SCP_DEVID_0 = 0x23`）底部主麦 `AMIC4`（`MICB4`
+  供电）路由至 `ADC2`（`0x3127 = 0x20`，严格保持会振荡的 `ADC1` `0x300E = 0x00` 与
+  `TXD0` 关闭），经 `swr2` Master Port 2（`0x1224`，`si=1`，`lane_control=2` / LPI
+  `gpio14`）送入 `TX_MACRO` `SWR_MIC1`（`0x02`）双抽取器 `DEC0/DEC1`，并在每次复位后
+  对齐并广播 `Bank 0 -> Bank 1` 同步切换，经 `TX_CODEC_DMA_TX_3 (0x4009) -> stream1 (0x4003)`
+  输出立体声 PCM。实机安静底噪约 `-53.0 dBFS`，440 Hz/660 Hz 扬声器至麦克风回环拾音
+  SNR 达 `+87.4 dB`，用户已确认扬声器正常。详细证据见
+  [audio-validation.json](audio-validation.json)。
+
+```bash
+python3 tools/test-dada-audio.py --output artifacts/audio-host-tests-new
+python3 tools/build-dada-audio.py --kit '/mnt/d/Windows Kits/10' --output artifacts/audio-build-new
+environment/venv/bin/python3 tools/sign-dada-audio.py --build artifacts/audio-build-new --output artifacts/audio-signed-new
+```
+
+在现有 R49 Windows 11 中使用 `tools/windows11/install-audio.ps1`、`read-audio.ps1`、
+`test-audio-io.ps1` 和 `rollback-audio.ps1` 即可完成热安装、诊断快照、录放测试与回退，
+无需修改 ESP 或重启手机。每次远程推送仍需先取得用户明确同意。

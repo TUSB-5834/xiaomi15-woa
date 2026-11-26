@@ -21,15 +21,16 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "d1633279a79539ce9efad22ee6f038bfce99175d",
+      "commit": "0c619c21650d190817aa5247590342a2afa0d5d0",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, Xiaomi 15 ADSP/QSH HID Sensor Hub and SMMU FastRPC cb@3 broker; board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
+        "src/dada-audio",
         "src/qcom-sensors",
         "src/dada-sensors",
         "src/ti-batt",
@@ -181,8 +182,8 @@
   "sensorsHardware": {
     "validationSummary": "sensors-validation.json",
     "stableBootLabel": "r49",
-    "stableSensorsDriverVersion": "26.11.26.5",
-    "stableTouchBrokerVersion": "26.11.25.1",
+    "stableSensorsDriverVersion": "26.11.26.7",
+    "stableTouchBrokerVersion": "26.11.26.1",
     "fastrpcContextBank": 3,
     "fastrpcSids": [
       "0x80801003",
@@ -190,11 +191,32 @@
     ],
     "windowsPassiveLevelAdspPasVerified": true,
     "smmuFastrpcCb3Verified": true,
+    "adspAppsAudioGlinkBrokerVerified": true,
     "qshLiveSensorsVerified": true,
     "ambientLightHardwareVerified": true,
     "ambientLightBoledCompensationVerified": true,
     "windowsLightSensorApiVerified": true,
     "windowsAutoRotationSensorPresentVerified": true,
+    "hardwareTested": true
+  },
+  "audioHardware": {
+    "validationSummary": "audio-validation.json",
+    "stableBootLabel": "r49",
+    "stableAudioDriverVersion": "26.11.26.9",
+    "audioSmmuContextBank": 1,
+    "audioSmmuSids": [
+      "0x80801001",
+      "0x80201041"
+    ],
+    "speakerAmplifiers": [
+      "CS35L42 0x40 (Bottom/Left, DEVID=0x00035A42)",
+      "CS35L42 0x42 (Top/Right, DEVID=0x00035A42)"
+    ],
+    "conservativeSafeAnalogGainDb": 10,
+    "captureCodecPath": "WCD9395 AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 (gpio14) -> TX_MACRO SWR_MIC1 (ADC1 disabled)",
+    "stereoSpeakerPlaybackHardwareVerified": true,
+    "builtInMicrophoneCaptureHardwareVerified": true,
+    "acousticLoopbackHardwareVerified": true,
     "hardwareTested": true
   },
   "development": {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-26T17:55:30+08:00",
+  "recordedAt": "2026-11-26T23:14:00+08:00",
   "device": "Xiaomi 15 dada",
   "branch": "night/dada-fix",
   "basis": {
@@ -10,7 +10,7 @@
   },
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "d1633279a79539ce9efad22ee6f038bfce99175d"
+    "woa-oneplus-ace5-pro": "0c619c21650d190817aa5247590342a2afa0d5d0"
   },
   "componentValidation": {
     "touch": "touch-validation.json",
@@ -21,7 +21,8 @@
     "cpuPower": "cpupwr-validation.json",
     "kernelCompatibility": "kernel-compatibility-validation.json",
     "display": "display-validation.json",
-    "sensors": "sensors-validation.json"
+    "sensors": "sensors-validation.json",
+    "audio": "audio-validation.json"
   },
   "stableDeviceConfiguration": {
     "bootLabel": "r49",
@@ -54,9 +55,10 @@
       "spi_fifo",
       "trace_path"
     ],
-    "touchHostEvidence": "artifacts/dada-touch-host-tests9",
-    "sensorsHostEvidence": "artifacts/dada-sensors-host-tests9",
-    "phoneModifiedInThisTask": false,
+    "touchHostEvidence": "artifacts/dada-touch-host-tests-audio-merge1",
+    "sensorsHostEvidence": "artifacts/dada-sensors-host-tests-audio-merge1",
+    "audioHostEvidence": "artifacts/dada-audio-host-tests9",
+    "phoneModifiedInThisTask": true,
     "firmwareRebuiltInThisTask": false,
     "cliImportsAndHelpPassed": 19,
     "cliEvidence": "artifacts/dada-night-fix-integration-validation1/cli-checks.json"
