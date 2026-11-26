@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-26T00:45:00+08:00",
+  "recordedAt": "2026-11-26T09:31:24+08:00",
   "device": "Xiaomi 15 dada",
   "soc": "SM8750-AB",
   "branch": "night/dada-fix",
-  "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, reverse FastRPC VFS, 11 HID sensor devices, live IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
+  "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, reverse FastRPC VFS, 11 HID sensor devices, live TCS3720 Ambient Light (WinRT LightSensor) + IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "932b8377ab9bddef173805c298d437a323098a96"
+    "woa-oneplus-ace5-pro": "dfd813a8867720df02cdce29023fe5bae65f184d"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
@@ -57,28 +57,28 @@
     }
   },
   "hostValidation": {
-    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests4/verification.json",
-    "touchAsanUbsanReceipt": "artifacts/dada-sensors-touch-regression4/verification.json",
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests6/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests6/verification.json",
     "allHostAsanUbsanPassed": true
   },
   "windowsPackages": {
     "sensors": {
-      "version": "26.11.25.3",
-      "publishedInf": "oem36.inf",
+      "version": "26.11.26.2",
+      "publishedInf": "oem38.inf",
       "hardwareId": "ROOT\\DADASENSORS",
       "instanceId": "ROOT\\DEVGEN\\DADASENSORS",
       "kmdfVersion": "1.33",
       "sourceCleanWhenBuilt": true,
-      "buildReceipt": "artifacts/dada-sensors-build4/build.json",
-      "signedReceipt": "artifacts/dada-sensors-signed4/verification.json",
-      "unsignedDriverSha256": "3a15ca3e773022b5860be4e6ef53f6271fc25e1c47a2b35a8f77d42c57ae36e7",
-      "signedDriverSha256": "5c839b1e3f0f67d4fcf7c9c97e78423a0d4a55dbc17ea5e0a2e62b27b0e2ec7d",
-      "driverAuthenticodeSha256": "2563a81c95bd319eb6a2c4238bfe0de535558f90e94aa4c2168d2a9fe44847cc",
-      "signedServiceSha256": "f305a506bd8e6c0f1e133fc6ded84088338fea4c49c85a25df14473a8704926d",
+      "buildReceipt": "artifacts/dada-sensors-build6/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed6/verification.json",
+      "unsignedDriverSha256": "cc0490d0170969f9bc77bb698b9aec6be8048de105b9811ac2e63ce415901f3c",
+      "signedDriverSha256": "a8f4d866dfded8d9625078d8ebb278bf5f265c9ce8ff17e61cf63285e9bd6e5b",
+      "driverAuthenticodeSha256": "ddfaccfddd8caaa7c60c7ca0aed04f13cc17cd01cefe2d5877e20f0f3bff785f",
+      "signedServiceSha256": "029160a4a94a9c0b97c34a1f3f8a4b075289b22719941e041951711cb7bb04a0",
       "serviceAuthenticodeSha256": "a210eb43ae7eb684a4e64419599470d1f6986397c4b663f03d968e6bc14fffc0",
-      "signedCollectorSha256": "acddc95cd065a77dd343326455019d0cdb56fb1d28052fd1b6c018bc68ac72ea",
-      "catalogSha256": "134a87b064cf44468d5484f9184550bb325a6fbdb27847d83366e52b82ef36fa",
-      "infSha256": "640d8af4aa8d93b54337206d5a1d8d5f8a56a5edc06360b18505fcf2e8bed39e",
+      "signedCollectorSha256": "69b1891cf9ef2f22b3e7dac214110da3c3ec7b3fb2e14f2330882ec204e64c43",
+      "catalogSha256": "6470b7c31190cd565a746f412ebb92e34b49d11e6963c57fcf7de83630a20bee",
+      "infSha256": "2dd29a300c41adeddc800a33afb27c654c7353c9f0657b89910ba3ee0c598997",
       "nativeTsAwareFlagAbsentVerified": true,
       "signatureAndCatalogMembershipVerified": true
     },
@@ -205,9 +205,14 @@
       },
       "ambientLight": {
         "suid": "0x0f4f43fa1c39c89f:0xc2d1027d4ce4a28d",
+        "oemConfigTargetDataType": "ambient_light_raw",
+        "oemConfigTargetSuid": "0xef39dfb92c177798:0x57a69afc48dd16bd",
         "suidDiscovered": true,
-        "eventsObserved": 0,
-        "note": "TCS3720 ALS requires DSI OEM_CONFIG (0x800) vsync timebase; proximity on same TCS3720 chip already active"
+        "eventsObserved": 4,
+        "observedMillilux": 466315,
+        "winRtIlluminanceInLux": 823.623,
+        "streaming": true,
+        "note": "Unlocked TCS3720 internal VSync (reg 0xb1[3]) via OEM_CONFIG (0x800 BACKLIGHT=0) on ambient_light_raw prior to ALS/proximity activation and decoded 64-byte ALS events"
       },
       "pedometer": {
         "suid": "0x57f249b272e1d985:0xf67eb04f0c5bdaf7",
@@ -219,6 +224,7 @@
     "windowsIntegration": {
       "hidSensorChildrenOk": 11,
       "sensorServiceRunning": true,
+      "winRtLightSensorPresent": true,
       "autoRotationEnable": 1,
       "autoRotationSlateEnable": 1,
       "autoRotationSensorPresent": 1,
@@ -226,7 +232,7 @@
       "displayDeviceProblem": 0,
       "wlanConnectedOverSsh": true
     },
-    "evidenceDirectory": "artifacts/dada-sensors-runtime-evidence1"
+    "evidenceDirectory": "artifacts/dada-sensors-runtime-evidence2"
   },
   "proprietaryBlobsInGit": false,
   "perDeviceCalibrationInGit": false,

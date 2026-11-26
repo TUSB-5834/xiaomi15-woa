@@ -3,7 +3,7 @@
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
 可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频、传感器（含自动旋转）以及亮度和 60/90/120 Hz 显示。
+蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）以及亮度和 60/90/120 Hz 显示。
 
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
@@ -30,7 +30,7 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 稳定版 26.11.25.3 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过（TCS3720 光感待面板 0x800 帧同步） |
+| 传感器 | 稳定版 26.11.26.2 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、逆向 FastRPC VFS、TCS3720 环境光（含系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -338,32 +338,26 @@ SMMU 接口不变。
 `QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
 独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
-`26.11.25.3`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS 并
-提供受限逆向 FastRPC VFS（已完成 890+ 次 `apps_std`/`sns_registry` 调用），
-`dada_sensors.sys` 通过 GLINK/QRTR 采集并上报 11 个 Windows HID 传感器设备。
-实机已验证加速度计、陀螺仪、磁力计、四元数方向、重力、线性加速度、距离、活动状态及
-Windows 自动旋转（`AutoRotation\SensorPresent=1`）；TCS3720 环境光 SUID 已就绪，
-在未开启面板 `OEM_CONFIG`（`0x800`）帧同步时基前保持待命。详细证据见
+`26.11.26.2`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS 并
+提供受限逆向 FastRPC VFS，`dada_sensors.sys` 通过 GLINK/QRTR 采集并上报 11 个
+Windows HID 传感器设备。针对本机 `sns_tcs3720_fb` 默认 `current_bk=255` 会在首次
+中断关闭 TCS3720 内部 VSync（`0xb1[3]`）且 `msg_id=1025` 输出 64 字节（16 float）
+帧的特性，驱动在启用环境光或距离前先向 `ambient_light_raw` 下发 `OEM_CONFIG`
+（`0x800`，`BACKLIGHT=0`）并等待 150 ms 电源轨稳定。实机已验证环境光（采集器与
+`Windows.Devices.Sensors.LightSensor` 实时照度更新）、加速度计、陀螺仪、磁力计、
+四元数方向、重力、线性加速度、距离、活动状态及 Windows 自动旋转
+（`AutoRotation\SensorPresent=1`）。详细证据见
 [sensors-validation.json](sensors-validation.json)。
 
 ```bash
 python3 tools/test-dada-touch.py --output artifacts/touch-host-tests-sensors
 python3 tools/test-dada-sensors.py --output artifacts/sensors-host-tests-new
 python3 tools/build-dada-sensors.py --kit '/mnt/d/Windows Kits/10' --output artifacts/sensors-build-new
-environment/venv/bin/python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output artifacts/sensors-signed-new
-environment/venv/bin/python3 tools/stage-dada-sensors-deployment.py \
-  --sensors-signed artifacts/sensors-signed-new \
-  --touch-signed artifacts/dada-touch-signed-sensors1 \
-  --adsp-dir /path/to/local/sm8750/adsp \
-  --hexagonrpc-tar /path/to/local/hexagonrpc.tar.zst \
-  --output artifacts/sensors-deploy-new
+python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output artifacts/sensors-signed-new
 ```
 
-原机 `adsp*` 固件和单机 `hexagonrpc.tar.zst` 校准包仅暂存于被忽略的
-`artifacts/`，严禁提交到仓库。实机分阶段验证先将 `esp-adsp/*` 拷入 ESP
-`\EFI\DADA\ADSP\`，先用 `fastboot boot artifacts/dada-woa-r52/boot.img` 临时启动
-确认 `ADSP PAS initialize=Success` 且现有桌面正常，再在 Windows 中执行
-`install-sensors.ps1`、`read-sensors.ps1`（需要回退时运行
-`rollback-sensors.ps1`）。注意 TCS3720 环境光在未开启面板 `OEM_CONFIG`（`0x800`）
-帧同步时基前可能保持 0 lux，不影响 IMU、磁力计与自动旋转验证。详细记录见
+原机 `adsp*` 固件和单机 `hexagonrpc.tar.zst` 校准包仅保存在本地被忽略目录或设备
+`C:\ProgramData\Dada\Sensors\`，严禁提交到仓库。在现有 R49 Windows 11 中直接执行
+`install-sensors.ps1`、`read-sensors.ps1` 即可完成安装与实机核验（需要回退时运行
+`rollback-sensors.ps1`），无需改动 ESP 分区。详细记录见
 [sensors-validation.json](sensors-validation.json)。

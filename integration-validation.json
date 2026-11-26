@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-25T08:39:20.024925+08:00",
+  "recordedAt": "2026-11-26T09:31:24+08:00",
   "device": "Xiaomi 15 dada",
   "branch": "night/dada-fix",
   "basis": {
@@ -10,7 +10,7 @@
   },
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "932b8377ab9bddef173805c298d437a323098a96"
+    "woa-oneplus-ace5-pro": "dfd813a8867720df02cdce29023fe5bae65f184d"
   },
   "componentValidation": {
     "touch": "touch-validation.json",
@@ -54,8 +54,8 @@
       "spi_fifo",
       "trace_path"
     ],
-    "touchHostEvidence": "artifacts/dada-sensors-touch-regression4",
-    "sensorsHostEvidence": "artifacts/dada-sensors-host-tests4",
+    "touchHostEvidence": "artifacts/dada-touch-host-tests6",
+    "sensorsHostEvidence": "artifacts/dada-sensors-host-tests6",
     "phoneModifiedInThisTask": false,
     "firmwareRebuiltInThisTask": false,
     "cliImportsAndHelpPassed": 19,
