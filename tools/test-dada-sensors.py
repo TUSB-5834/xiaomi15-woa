@@ -34,6 +34,7 @@ def main():
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
         str(source / 'proto.c'),
         str(source / 'vfs_core.c'),
+        str(source / 'audio_glink.c'),
         str(source / 'tests/dada_sensors_test.c'),
         '-o', str(binary),
     ]
