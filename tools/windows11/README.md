@@ -86,6 +86,14 @@ validation. The accepted installation package was checksum-verified and archived
 at `/mnt/d/AI/xiaomi15-woa-win11-wlan-20261124`; obsolete image/build outputs were
 removed while retaining R43, current driver packages, PE14, sources, and evidence.
 
-Windows also assigned phone drive `D:` to Android `modem_a` on UFS Disk4,
-Partition7. Keep its firmware contents and GPT identity intact; hiding the Windows
-drive letter is recommended. The SSH inspection did not change drive mappings.
+Windows enumerates all six UFS LUNs (Linux `sda`..`sdf` = Disk 0..5) and
+auto-assigned `D:` to Android `modem_a` (Disk 4 partition 7, basic-data GPT type,
+FAT). `hide-android-firmware-drive.ps1` (dry run by default, `-Apply` to change)
+verifies Disk 0 is the C: system LUN and Disk 4 partition 7 is `modem_a`, then
+removes the letter, sets Windows read-only on Disk 1..5 and disables their disk
+devices (`ConfigFlags=1`, effective after the next manual restart). Only Windows
+registry state changes; no GPT or partition content is written. Applied on
+2026-11-26 to R49 Windows (log `C:\Dada\logs\hide-android-luns.json`).
+`restore-android-firmware-drive.ps1 [-ClearReadOnly]` re-enables the devices.
+Disk 0 (`sda`, also holding Android partitions) stays writable: never run
+partition tools on it and avoid in-place feature upgrades.
