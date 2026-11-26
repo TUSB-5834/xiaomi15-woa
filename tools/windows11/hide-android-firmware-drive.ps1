@@ -76,17 +76,25 @@ if ($Apply) {
         }
     }
     foreach ($r in $rows) {
-        if (-not (Get-Disk -Number $r.Disk).IsReadOnly) {
+        $diskObj = Get-Disk -Number $r.Disk
+        if (-not $diskObj.IsReadOnly) {
             Set-Disk -Number $r.Disk -IsReadOnly $true
             $steps += "disk $($r.Disk): read-only"
+        }
+        if (-not $diskObj.IsOffline) {
+            Set-Disk -Number $r.Disk -IsOffline $true
+            $steps += "disk $($r.Disk): offline"
         }
     }
     $rebootRequired = $false
     foreach ($r in $rows) {
         $out = & pnputil.exe /disable-device $r.InstanceId 2>&1
-        if ($LASTEXITCODE -eq 3010) { $rebootRequired = $true }
-        elseif ($LASTEXITCODE -ne 0) { throw "Disable failed for $($r.InstanceId): $LASTEXITCODE $out" }
-        $steps += "disabled $($r.InstanceId)"
+        if ($LASTEXITCODE -in @(0, 3010, 50)) {
+            if ($LASTEXITCODE -in @(3010, 50)) { $rebootRequired = $true }
+            $steps += "disabled $($r.InstanceId)"
+        } else {
+            throw "Disable failed for $($r.InstanceId): $LASTEXITCODE $out"
+        }
     }
     $report.Steps = $steps
     $report.RebootRequired = $rebootRequired

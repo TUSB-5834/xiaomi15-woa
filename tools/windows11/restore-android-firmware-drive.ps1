@@ -17,7 +17,10 @@ Start-Sleep -Seconds 3
 if ($ClearReadOnly) {
     foreach ($t in $record.Targets) {
         $n = (Get-CimInstance Win32_DiskDrive | Where-Object PNPDeviceID -eq $t.InstanceId).Index
-        if ($null -ne $n) { Set-Disk -Number $n -IsReadOnly $false }
+        if ($null -ne $n) {
+            Set-Disk -Number $n -IsOffline $false
+            Set-Disk -Number $n -IsReadOnly $false
+        }
     }
 }
 Get-Disk | Select-Object Number, Size, IsReadOnly, IsOffline | ConvertTo-Json
