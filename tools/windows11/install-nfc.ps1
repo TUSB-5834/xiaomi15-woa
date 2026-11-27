@@ -1,5 +1,6 @@
 ﻿param(
     [Parameter(Mandatory=$true)][string]$Incoming,
+    [switch]$OnlyTransport,
     [switch]$SkipSelfTest
 )
 $ErrorActionPreference = 'Stop'
@@ -55,7 +56,7 @@ foreach ($line in (& pnputil.exe /enum-drivers)) {
     }
 }
 
-# 1. Stage & instantiate ROOT\DADANFCHW (KMDF 1.33 ST54L transport)
+# 1. Stage & instantiate ROOT\DADANFCHW (KMDF 1.33 ST54L transport, zero MMIO access in D0Entry)
 & pnputil.exe /add-driver "$Incoming\package-hw\dada_nfc_hw.inf"
 if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_nfc_hw stage failed: $LASTEXITCODE" }
 
@@ -67,7 +68,14 @@ if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_nfc_hw install failed: $
 Write-Host "dada_nfc_hw pnputil exit code: $LASTEXITCODE"
 Start-Sleep -Milliseconds 500
 
-# Optional pre-flight ST54L NCI hardware self-test before UMDF NfcCx opens the session
+if ($OnlyTransport) {
+    if (Test-Path "$PSScriptRoot\read-nfc.ps1") {
+        & "$PSScriptRoot\read-nfc.ps1"
+    }
+    return
+}
+
+# Pre-flight ST54L NCI hardware self-test before UMDF NfcCx opens the session
 if (!$SkipSelfTest -and (Test-Path "$PSScriptRoot\test-nfc.ps1")) {
     Write-Host "Running ST54L hardware transport self-test..."
     & "$PSScriptRoot\test-nfc.ps1" -HardwareSelfTest
@@ -84,11 +92,11 @@ if ($LASTEXITCODE -ne 0) { throw "devgen DADANFC failed: $LASTEXITCODE" }
 if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_nfc install failed: $LASTEXITCODE" }
 Write-Host "dada_nfc pnputil exit code: $LASTEXITCODE"
 
-# Ensure Smart Card service (SCardSvr) is enabled for PC/SC reader enumeration
+# Ensure Smart Card service (SCardSvr) is automatic and running for PC/SC reader enumeration across reboots
 $scard = Get-Service -Name SCardSvr -ErrorAction SilentlyContinue
 if ($scard) {
-    if ($scard.StartType -eq 'Disabled') {
-        Set-Service -Name SCardSvr -StartupType Manual -ErrorAction SilentlyContinue
+    if ($scard.StartType -ne 'Automatic') {
+        Set-Service -Name SCardSvr -StartupType Automatic -ErrorAction SilentlyContinue
     }
     if ($scard.Status -ne 'Running') {
         Start-Service -Name SCardSvr -ErrorAction SilentlyContinue

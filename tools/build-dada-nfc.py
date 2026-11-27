@@ -33,6 +33,11 @@ def check_arm64_pe(path, expected_subsystem, forbid_tsaware):
     if not (dll_chars & 0x0080):
         raise ValueError(f'{path} lacks IMAGE_DLLCHARACTERISTICS_FORCE_INTEGRITY')
     sections = opt + struct.unpack_from('<H', data, pe + 20)[0]
+    # Windows loader rejects unaligned export/import directories with ERROR_BAD_EXE_FORMAT.
+    for index, name in ((0, 'export'), (1, 'import'), (12, 'IAT')):
+        rva = struct.unpack_from('<I', data, opt + 112 + 8 * index)[0]
+        if rva % 4:
+            raise ValueError(f'{path} has unaligned {name} directory RVA 0x{rva:x}')
     for i in range(struct.unpack_from('<H', data, pe + 6)[0]):
         off = sections + 40 * i
         if data[off:off + 8].rstrip(b'\0') == b'.impcall':
@@ -324,7 +329,10 @@ def main():
     run([
         linker, *um_link_inputs, *um_import_libs,
         '/dll', '/entry:_DllMainCRTStartup', '/export:FxDriverEntryUm',
-        '/machine:ARM64', '/subsystem:windows,10.0',
+        '/merge:.edata=.edat',
+        # An explicit ",10.0" subsystem version makes the ARM64 user-mode loader
+        # reject the DLL with STATUS_INVALID_IMAGE_FORMAT (verified on device).
+        '/machine:ARM64', '/subsystem:windows',
         *interlocked_alts,
         '/nodefaultlib', '/dynamicbase', '/nxcompat', '/integritycheck', '/release',
         '/opt:ref', '/timestamp:0',
@@ -348,19 +356,19 @@ def main():
         'kmdfVersion': '1.33',
         'umdfVersion': '2.33.0',
         'nfcCxVersion': '1.2 (NfcCx0102)',
-        'driverModel': 'Two-tier ROOT\\DADANFCHW (KMDF 1.33 ST54L GENI I2C + PDC CLKREQ) + ROOT\\DADANFC (UMDF 2.33 NfcCx0102)',
+        'driverModel': 'Two-tier ROOT\\DADANFCHW (KMDF 1.33 ST54L open-drain I2C + TLMM CLKREQ) + ROOT\\DADANFC (UMDF 2.33 NfcCx0102)',
         'sourceCommit': subprocess.check_output(['git', '-C', repository, 'rev-parse', 'HEAD'], text=True).strip(),
         'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain'], text=True).strip()),
         'hardwareIds': ['ROOT\\DADANFCHW', 'ROOT\\DADANFC'],
         'resourceContract': {
             'controller': 'STMicroelectronics ST54L (raw NCI 2.0)',
-            'qupSe': 'QUPv3 Wrapper 1 SE0 @ 0x00a80000 (100 kHz I2C, slave 0x08)',
-            'gccClocks': 'RCG 0x18014 (19.2 MHz TCXO) + GCC_APCS_CLOCK_BRANCH_ENA_VOTE_1 0x52008 bits 18..22',
+            'mmioPages': ['0x0f120000/0x4000 (GPIO 32..35)', '0x0f14b000/0x1000 (GPIO 75)'],
+            'i2cBus': '100 kHz open-drain on TLMM GPIO_32 (SDA) / GPIO_33 (SCL), slave 0x08',
             'gpios': {
-                'sda': 'GPIO_32 (func 1 qup1_se0, pull-up, eGPIO Apps claim)',
-                'scl': 'GPIO_33 (func 1 qup1_se0, pull-up, eGPIO Apps claim)',
+                'sda': 'GPIO_32 (open-drain pull-up, Apps eGPIO claim)',
+                'scl': 'GPIO_33 (open-drain pull-up, Apps eGPIO claim)',
                 'reset': 'GPIO_34 (output high, 20ms/10ms/20ms/80ms pulse, kept high on close)',
-                'clkreq': 'GPIO_35 -> PDC wakeup pin 68 dual-edge XO forwarding',
+                'clkreq': 'GPIO_35 TLMM INTR_CFG WAKEUP_ENABLE (BIT(7)) forwarding to MPM/PDC XO',
                 'irq': 'GPIO_75 (input, pull-down, active-high NCI frame ready)',
             },
             'controlDevices': ['\\Device\\DadaNfcHw', '\\DosDevices\\DadaNfcHw'],

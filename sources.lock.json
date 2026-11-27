@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "checkedAt": "2026-11-27",
+  "checkedAt": "2026-11-28",
   "device": "xiaomi-dada",
   "soc": "SM8750-AB",
   "sources": [
@@ -21,13 +21,13 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "78d4bae9fca6d6d07e0a32474b96ab6094d6ce33",
+      "commit": "8dffbc1052a902799c70544eb21e0f6bb5c55886",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), ST54L NFC (KMDF 1.33 GENI SE0 I2C + PDC CLKREQ transport and UMDF 2.33 NfcCx0102 Proximity/SmartCard client), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), ST54L NFC (KMDF 1.33 TLMM GPIO32/33 open-drain I2C + GPIO35 CLKREQ wakeup transport and UMDF 2.33 NfcCx0102 Proximity/SmartCard client), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
         "src/dada-audio",
@@ -237,14 +237,19 @@
   },
   "nfcHardware": {
     "validationSummary": "nfc-validation.json",
-    "targetBootLabel": "r49",
-    "controller": "STMicroelectronics ST54L @ QUP1 SE0 0x00a80000 slave 0x08 (100 kHz)",
-    "clkreqWakeup": "TLMM GPIO_35 -> PDC pin 68 dual-edge",
-    "transportDriverVersion": "26.11.27.1",
-    "umdfNfcCxDriverVersion": "26.11.27.1",
+    "stableBootLabel": "r49",
+    "controller": "STMicroelectronics ST54L (hw_rev=0x03, fw_ver=0x02041188, NCI 2.0) @ TLMM GPIO_32/33 100 kHz open-drain I2C slave 0x08",
+    "clkreqWakeup": "TLMM GPIO_35 INTR_CFG WAKEUP_ENABLE (0x000007de) -> PDC pin 68 (0x00001803)",
+    "stableTransportDriverVersion": "26.11.28.2",
+    "stableUmdfNfcCxDriverVersion": "26.11.28.2",
     "hostAsanUbsanVerified": true,
     "arm64SignedPackagesVerified": true,
-    "hardwareTested": false
+    "st54lHardwareSelfTestVerified": true,
+    "bootPersistenceAndZeroRegressionVerified": true,
+    "pcscSmartCardReaderEnumerated": "Microsoft IFD 0",
+    "liveMifareClassicCardAtrAndUidVerified": true,
+    "liveMifareClassicNdefCrypto1ReadVerified": true,
+    "hardwareTested": true
   },
   "development": {
     "branch": "night/dada-fix",

@@ -57,7 +57,7 @@ git -C sources/uefi-sm8750-woa switch night/dada-fix
 
 ## 2. 开发主机环境、工具链与精确版本清单
 
-本项目实现**全流程纯 Linux 主机交叉构建**——无论是 UEFI 固件、全部 9 个 Windows ARM64 内核驱动（`.sys`）与用户态服务（`.exe`）、离线 `.cat` 安全目录与 Authenticode 签名，还是 4Kn NTFS Windows 11 系统镜像制作，均在 Linux 下完成，**无需安装沉重的 Visual Studio**。
+本项目实现**全流程纯 Linux 主机交叉构建**——无论是 UEFI 固件、全部 Windows ARM64 内核驱动（`.sys`）、UMDF 扩展驱动（`.dll`）与用户态服务（`.exe`）、离线 `.cat` 安全目录与 Authenticode 签名，还是 4Kn NTFS Windows 11 系统镜像制作，均在 Linux 下完成，**无需安装沉重的 Visual Studio**。
 
 ### 2.1 宿主操作系统要求
 
@@ -259,7 +259,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 | **8 (底座)** | **传感器 + ADSP 宿主** (`dada_sensors`) | `src/dada-sensors` | `ROOT\DADASENSORS` + `dada_sensors_service.exe` (需 `dada_touch` + 本机 `adsp*` 固件与校准 JSON) | `test-dada-sensors.py` | `build-dada-sensors.py`<br/>`sign-dada-sensors.py` | `install-sensors.ps1`<br/>`read-sensors.ps1`<br/>回退：`rollback-sensors.ps1` |
 | **9** | **双扬声器 + 麦克风** (`dada_audio`) | `src/dada-audio` | `ROOT\DADAAUDIO` (PortCls WaveRT，需 `dada_touch` + `dada_sensors`) | `test-dada-audio.py` | `build-dada-audio.py`<br/>`sign-dada-audio.py` | `install-audio.ps1`<br/>`read-audio.ps1` / `test-audio-io.ps1`<br/>回退：`rollback-audio.ps1` |
 | **10** | **线性马达震动** (`dada_haptics`) | `src/dada-haptics` | `ROOT\DADAHAPTICS` (`mshidkmdf` HID `SimpleHapticsController` Page `0x0E` + `\Device\QcomHaptics` / `DadaHaptics`) | `test-dada-haptics.py` | `build-dada-haptics.py`<br/>`sign-dada-haptics.py` | `install-haptics.ps1`<br/>`read-haptics.ps1` / `test-haptics.ps1` / `set-haptics.ps1`<br/>回退：`rollback-haptics.ps1` |
-| **11** | **NFC 近场通信** (`dada_nfc_hw` + `dada_nfc`) | `src/dada-nfc` | 双层：`ROOT\DADANFCHW` (KMDF 1.33 ST54L GENI I2C + PDC 68 CLKREQ) + `ROOT\DADANFC` (UMDF 2.33 `NfcCx0102` Proximity / PC-SC 读卡器) | `test-dada-nfc.py` | `build-dada-nfc.py`<br/>`sign-dada-nfc.py` | `install-nfc.ps1`<br/>`read-nfc.ps1` / `test-nfc.ps1`<br/>回退：`rollback-nfc.ps1` |
+| **11** | **NFC 近场通信** (`dada_nfc_hw` + `dada_nfc`) | `src/dada-nfc` | 双层：`ROOT\DADANFCHW` (KMDF 1.33 ST54L TLMM 开漏 I2C + GPIO_35 CLKREQ 唤醒) + `ROOT\DADANFC` (UMDF 2.33 `NfcCx0102` Proximity / PC-SC 读卡器) | `test-dada-nfc.py` | `build-dada-nfc.py`<br/>`sign-dada-nfc.py` | `install-nfc.ps1`<br/>`read-nfc.ps1` / `test-nfc.ps1` / `trace-nfc.ps1`<br/>回退：`rollback-nfc.ps1` |
 
 ### 5.3 单个驱动的标准开发构建命令示例（以音频驱动 `dada_audio` 为例）
 
@@ -579,9 +579,11 @@ scp -r artifacts/audio-signed-dev1/package \
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\install-nfc.ps1 -Incoming C:\Dada\incoming\nfc
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\read-nfc.ps1
 
-  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区）
+  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区），并可导出 NCI 帧跟踪
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -WaitCardSeconds 20
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\trace-nfc.ps1
   ```
+  核验判据：`ROOT\DEVGEN\DADANFCHW` 与 `ROOT\DEVGEN\DADANFC` 均为 `Status=OK`、`PcscReaders` 列出 `Microsoft IFD 0`、`test-nfc.ps1` 输出 `CARD_OK reader=Microsoft IFD 0 ... ATR=... UID_APDU=...-90-00` 且快照 `ErrorCount=0`、`PllErrorCount=0`。
 
 ---
 
