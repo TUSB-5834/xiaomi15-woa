@@ -28,7 +28,7 @@
 | --- | --- | --- | --- |
 | `.`（主仓库 `xiaomi15-woa`） | 构建/签名/校验/系统打包/Windows 运维脚本与验证回执 | `night/dada-fix` | 存放 `tools/`、`tools/windows11/`、`docs/` 及各模块 `*-validation.json` |
 | `sources/uefi-sm8750-woa` | 小米 15 独立 EDK2/Project Mu UEFI 固件 | `night/dada-fix` | 平台代码位于 `Platforms/Xiaomi/dadaPkg`（当前稳定启动镜像为 **R49**） |
-| `sources/woa-oneplus-ace5-pro` | Windows ARM64 原生内核驱动与用户态服务源码 | `night/dada-fix` | 包含 `dada-touch`、`qcom-wlan`、`dada-bluetooth`、`dada-battery`、`dada-keys`、`dada-cpupwr`、`dada-display`、`dada-sensors`、`dada-audio` 等模块 |
+| `sources/woa-oneplus-ace5-pro` | Windows ARM64 原生内核驱动、UMDF 扩展驱动与用户态服务源码 | `night/dada-fix` | 包含 `dada-touch`、`qcom-wlan`、`dada-bluetooth`、`dada-battery`、`dada-keys`、`dada-cpupwr`、`dada-display`、`dada-sensors`、`dada-audio`、`dada-haptics`、`dada-nfc` 等模块 |
 
 新成员首次克隆并对齐开发分支命令：
 
@@ -81,7 +81,7 @@ git -C sources/uefi-sm8750-woa switch night/dada-fix
 | **PE / 密码学 Python 包** | `pefile` / `cryptography` / `asn1crypto` / `uefi_firmware` | **`2024.8.26`** / **`41.0.7`** / **`1.5.1`** / **`1.16`** | `environment/venv` + `tools/fetch-diag-packaging-deps.py` | 解析校验 ARM64 PE 头、导入导出表、构造 Windows `.cat` 目录及解包 UEFI FV |
 | **注册表离线编辑库** | `python3-hivex` (`libhivex`) | Ubuntu 24.04 系统版 (`1.3.23`) | Ubuntu APT (`python3-hivex`) 或 `environment/tools` | 在 Linux 下离线读写校验 BCD 存储与 Windows `SYSTEM`/`SOFTWARE` 注册表配置单元 |
 | **Windows SDK（便携头）** | `microsoft.windows.sdk.cpp` (+ `.arm64`) | **`10.0.26100.9457`** | `python3 tools/fetch-windows-driver-kit.py sdk sdk-arm64` | 提供共享头文件与用户态 ARM64 库，免安装 Visual Studio |
-| **Windows WDK & KMDF** | Windows 11 24H2 WDK ARM64 + **KMDF** | **`10.0.26100.0`** (NuGet `10.0.26100.6584`) / **KMDF `1.33`** | `--kit '/path/to/Windows Kits/10'` + `fetch-windows-driver-kit.py wdk` | 提供 `km` 内核头文件、`ntoskrnl.lib`/`hal.lib`/`portcls.lib`/`ksguid.lib` 及 KMDF `1.33` 静态库 |
+| **Windows WDK & KMDF/UMDF** | Windows 11 24H2 WDK ARM64 + **KMDF `1.33`** + **UMDF `2.33`** (`NfcCx0102`) | **`10.0.26100.0`** (NuGet `10.0.26100.6584`) | `--kit '/path/to/Windows Kits/10'` + `fetch-windows-driver-kit.py wdk` | 提供 `km`/`um/nfc/1.0` 头文件、`ntoskrnl.lib`/`hal.lib`/`portcls.lib`/`ksguid.lib`、KMDF `1.33` 及 UMDF `2.33` + `nfccxstub.lib` 库 |
 | **导出符号基准内核** | ARM64 `ntoskrnl.exe` | **`10.0.26100.9457`**（或目标机当前内核） | 从官方 26300.9457 介质或 WinPE 提取到本地 | **仅提取导出函数符号名**生成原生 ARM64 导入库 `ntoskrnl-native.lib` |
 | **Authenticode 签名** | `osslsigncode` | **`2.8`**（OpenSSL `3.0.13`） | Ubuntu APT (`osslsigncode`) 或解压至 `environment/native-signing/usr/bin/osslsigncode` | 在 Linux 下对 `.sys`、`.exe`、`.cat` 执行 SHA256 代码签名与验签 |
 | **WIM 与 NTFS 镜像工具** | `wimlib-imagex` / `ntfs-3g` (`mkntfs`, `ntfscat`, `ntfsls`) / `pigz` | **`1.14.4`**（Linux）/ **`1.14.5`**（Win 原生） | Ubuntu APT (`wimlib-tools ntfs-3g pigz`) 或 `environment/tools` | 离线导出修改 `install.wim`/`boot.wim`、格式化并校验 4Kn NTFS 分区镜像 |
@@ -241,7 +241,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 3. **必须保留 `/tsaware:no` 链接参数**：实机验证确认 Windows 11 ARM64 内核加载器会**直接拒绝加载带有 `IMAGE_DLLCHARACTERISTICS_TERMINAL_SERVER_AWARE` (`0x8000`) 标志的 `/subsystem:native` `.sys` 驱动**！所有内核驱动必须传 `/tsaware:no`。
 4. **先做 Linux 主机 ASan + UBSan 单元测试，再提交子模块构建**：协议编解码、状态机、寄存器序列、SMMU 页表/槽位保护与边界条件均抽离为纯 C 核心模块，在主机上用 `clang-18 -fsanitize=address,undefined` 先跑通 `tools/test-dada-*.py`；随后在 `sources/woa-oneplus-ace5-pro` 提交（保证 `sourceDirty: false`）再执行正式 ARM64 编译与签名。
 
-### 5.2 全量 9 大驱动模块与依赖速查表
+### 5.2 全量 11 大驱动模块与依赖速查表
 
 > **两大核心底座依赖（安装顺序切勿颠倒！）**：
 > 1. **`dada_touch` 是全局 SMMU Broker**：独占映射 `0x15000000` Apps SMMU 全局寄存器，除了驱动触摸屏外，还通过内核态 IOCTL 向 **`dada_wlan`**（PCIe SMMU）、**`dada_sensors`**（`cb@3` FastRPC SMMU）和 **`dada_audio`**（`cb@1` AudioReach SMMU）提供受保护的 SMR/S2CR 编程接口。**任何时候必须最先安装并启动 `dada_touch`！**
@@ -259,6 +259,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 | **8 (底座)** | **传感器 + ADSP 宿主** (`dada_sensors`) | `src/dada-sensors` | `ROOT\DADASENSORS` + `dada_sensors_service.exe` (需 `dada_touch` + 本机 `adsp*` 固件与校准 JSON) | `test-dada-sensors.py` | `build-dada-sensors.py`<br/>`sign-dada-sensors.py` | `install-sensors.ps1`<br/>`read-sensors.ps1`<br/>回退：`rollback-sensors.ps1` |
 | **9** | **双扬声器 + 麦克风** (`dada_audio`) | `src/dada-audio` | `ROOT\DADAAUDIO` (PortCls WaveRT，需 `dada_touch` + `dada_sensors`) | `test-dada-audio.py` | `build-dada-audio.py`<br/>`sign-dada-audio.py` | `install-audio.ps1`<br/>`read-audio.ps1` / `test-audio-io.ps1`<br/>回退：`rollback-audio.ps1` |
 | **10** | **线性马达震动** (`dada_haptics`) | `src/dada-haptics` | `ROOT\DADAHAPTICS` (`mshidkmdf` HID `SimpleHapticsController` Page `0x0E` + `\Device\QcomHaptics` / `DadaHaptics`) | `test-dada-haptics.py` | `build-dada-haptics.py`<br/>`sign-dada-haptics.py` | `install-haptics.ps1`<br/>`read-haptics.ps1` / `test-haptics.ps1` / `set-haptics.ps1`<br/>回退：`rollback-haptics.ps1` |
+| **11** | **NFC 近场通信** (`dada_nfc_hw` + `dada_nfc`) | `src/dada-nfc` | 双层：`ROOT\DADANFCHW` (KMDF 1.33 ST54L GENI I2C + PDC 68 CLKREQ) + `ROOT\DADANFC` (UMDF 2.33 `NfcCx0102` Proximity / PC-SC 读卡器) | `test-dada-nfc.py` | `build-dada-nfc.py`<br/>`sign-dada-nfc.py` | `install-nfc.ps1`<br/>`read-nfc.ps1` / `test-nfc.ps1`<br/>回退：`rollback-nfc.ps1` |
 
 ### 5.3 单个驱动的标准开发构建命令示例（以音频驱动 `dada_audio` 为例）
 
@@ -565,6 +566,23 @@ scp -r artifacts/audio-signed-dev1/package \
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\cpupwr\test-cpupwr-load.ps1
   ```
 
+- **线性马达震动（`dada_haptics` 及可选触屏/按键/音量边界联动）**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\haptics\install-haptics.ps1 -Incoming C:\Dada\incoming\haptics
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\haptics\read-haptics.ps1
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\haptics\test-haptics.ps1
+  ```
+
+- **NFC 近场通信与 PC/SC 智能卡读卡器（`dada_nfc_hw` + `dada_nfc`）**：
+  ```powershell
+  # 安装双层驱动并自动执行 ST54L 硬件传输自检（Identified=1, RfModeArmed=1, PllErrorCount=0）
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\install-nfc.ps1 -Incoming C:\Dada\incoming\nfc
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\read-nfc.ps1
+
+  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区）
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -WaitCardSeconds 20
+  ```
+
 ---
 
 ## 9. 四级回滚与故障自救手册
@@ -575,6 +593,8 @@ scp -r artifacts/audio-signed-dev1/package \
 
 | 故障模块 | 在线一键回滚命令（管理员 PowerShell） | 效果说明 |
 | --- | --- | --- |
+| **NFC 驱动 (`dada_nfc` + `dada_nfc_hw`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\rollback-nfc.ps1` | 依次移除 `ROOT\DEVGEN\DADANFC` 与 `ROOT\DEVGEN\DADANFCHW` 并卸载两个驱动包，恢复 GPIO/PDC 状态 |
+| **震动驱动 (`dada_haptics`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\haptics\rollback-haptics.ps1` | 停止马达输出、移除 `ROOT\DEVGEN\DADAHAPTICS` 节点并卸载驱动包 |
 | **音频驱动 (`dada_audio`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\audio\rollback-audio.ps1` | 移除 `ROOT\DADAAUDIO` 设备并卸载驱动包，不影响传感器与触摸 |
 | **传感器驱动 (`dada_sensors`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\sensors\rollback-sensors.ps1` | 停止并删除 `dada_sensors_service`、移除 `ROOT\DADASENSORS` 节点与驱动包 |
 | **显示驱动 (`dada_display`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\display\rollback-display.ps1 -Force`<br/>或 `restore-display-adapter.ps1 -Force` | 将 `ACPI\DADG8750` 切回微软内置 `BasicDisplay` 基础显示驱动（此外安装后若黑屏不操作，**等待 5 分钟看门狗也会自动回退**！） |
@@ -625,4 +645,4 @@ scp -r artifacts/audio-signed-dev1/package \
 - 分支、子模块提交与代码审查规范：[`CONTRIBUTING.md`](../CONTRIBUTING.md)
 - Windows 11 离线镜像准备与首启排障细节：[`tools/windows11/README.md`](../tools/windows11/README.md)
 - 源码版本与锁定指针：[`sources.lock.json`](../sources.lock.json)、[`windows-media.lock.json`](../windows-media.lock.json)、[`tools/dependencies.lock.json`](../tools/dependencies.lock.json)
-- 实机硬件验证回执：[`touch-validation.json`](../touch-validation.json)、[`wlan-validation.json`](../wlan-validation.json)、[`battery-validation.json`](../battery-validation.json)、[`cpupwr-validation.json`](../cpupwr-validation.json)、[`kernel-compatibility-validation.json`](../kernel-compatibility-validation.json)、[`display-validation.json`](../display-validation.json)、[`sensors-validation.json`](../sensors-validation.json)、[`audio-validation.json`](../audio-validation.json)
+- 实机硬件验证回执：[`touch-validation.json`](../touch-validation.json)、[`wlan-validation.json`](../wlan-validation.json)、[`battery-validation.json`](../battery-validation.json)、[`cpupwr-validation.json`](../cpupwr-validation.json)、[`kernel-compatibility-validation.json`](../kernel-compatibility-validation.json)、[`display-validation.json`](../display-validation.json)、[`sensors-validation.json`](../sensors-validation.json)、[`audio-validation.json`](../audio-validation.json)、[`haptics-validation.json`](../haptics-validation.json)、[`nfc-validation.json`](../nfc-validation.json)

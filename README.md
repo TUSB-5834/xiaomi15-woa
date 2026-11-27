@@ -33,6 +33,7 @@
 | 传感器 | 稳定版 26.11.26.7 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
 | 双扬声器与麦克风 | 稳定版 26.11.26.9 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，人耳与声学回环实机验证通过 |
 | 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
+| NFC 近场通信 | 候选版 26.11.27.1 针对原机 STMicroelectronics `ST54L`（`QUPv3 Wrapper 1 SE0` `0x00a80000` 从机 `0x08` 100 kHz、`GPIO34` 复位、`GPIO35 -> PDC pin 68` `CLKREQ` 唤醒、`GPIO75` IRQ、原始 NCI 2.0 + `2F 02` RF 模式激活与 MIFARE Classic `0x90` 转换）已完成双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102` Proximity/PC-SC 读卡器）主机 ASan/UBSan 测试、干净 ARM64 构建与测试签名打包，待手机联网后上机实测 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -60,8 +61,8 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 - `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
-  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`
-  和 `src/dada-audio` 提供已验证或待实机验证的其他适配。
+  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、
+  `src/dada-audio`、`src/dada-haptics` 和 `src/dada-nfc` 提供已验证或待实机验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -405,3 +406,45 @@ environment/venv/bin/python3 tools/sign-dada-audio.py --build artifacts/audio-bu
 在现有 R49 Windows 11 中使用 `tools/windows11/install-audio.ps1`、`read-audio.ps1`、
 `test-audio-io.ps1` 和 `rollback-audio.ps1` 即可完成热安装、诊断快照、录放测试与回退，
 无需修改 ESP 或重启手机。每次远程推送仍需先取得用户明确同意。
+
+## 线性马达震动（R49 + PMIH0108 HAP530，已实机验证）
+
+震动驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-haptics`（稳定版 `26.11.27.2`），
+参考 `dada_linux/drivers/input/misc/qcom-pmih0108-haptics.c` 与一加 Ace 5 Pro
+`src/qcom-keys/haptics.inc`，通过 SPMI v7.2（`0x0c42d000`，SID 7 `0xf000` APID 648 /
+`0xf100` APID 649）驱动原机 X 轴线性马达（2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动
+回退 5880 us / 170 Hz、闭环正弦刹车 `{0xff, 0x3f, 0x1f}`），并通过 `mshidkmdf` 暴露
+Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）及内核控制接口
+`\Device\QcomHaptics` / `\DosDevices\DadaHaptics`，联动 `dada_touch`、`dada_keys` 与
+`dada_audio` 实机 100 次触发 `ErrorCount=0`。详见 [haptics-validation.json](haptics-validation.json)。
+
+## NFC 近场通信（R49 + ST54L GENI I2C + UMDF NfcCx，离线就绪待上机验证）
+
+小米 15 使用与 eSE 合封的 **STMicroelectronics `ST54L`**（片内已含出厂校准固件，使用原始
+NCI 2.0 协议，不同于一加 Ace 5 Pro 的 `NXP SN220T`）：挂在 **`QUPv3 Wrapper 1 SE0`
+（`0x00a80000`，从机地址 `0x08`，100 kHz）**，引脚为 `GPIO_32/33`（SDA/SCL，需置位
+Apps `EGPIO_ENABLE`）、`GPIO_34`（RESET，关闭时须保持高电平以免复位合封安全单元）、
+`GPIO_35`（`CLKREQ`，必须开启 TLMM `WAKEUP_ENABLE` 与 **PDC wakeup pin `68`** 双沿转发以向
+射频 PLL 供给 XO 时钟，避免 `0xE6 ST54L_PLL_ERROR`）以及 `GPIO_75`（IRQ，高电平代表整帧就绪）。
+
+为在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下接入 Windows 11 原生近场通信与智能卡栈，
+`sources/woa-oneplus-ace5-pro/src/dada-nfc`（`26.11.27.1`）采用双层架构：
+1. **`ROOT\DADANFCHW`（`dada_nfc_hw.sys`，KMDF 1.33）**：通过 `PlatformLock` 安全投票
+   `QUP1 SE0` 时钟、配置 `GPIO_35 -> PDC 68` `CLKREQ` 唤醒与 100 kHz GENI I2C（含开漏
+   GPIO 回退），实现前导 `0x7e` 同步字节剥离、纯地址 NACK 5 次重试、首个 `CORE_INIT` 前透明下发
+   `ST54L_PROP_CONFIG`（`2F 02 02 02 01`）切换标准 RF 模式，以及 ST 私有 MIFARE Classic
+   `0x90` 协议/裸 16B `READ` 状态转换，向 `LocalService`（`WUDFHost.exe`）与管理员暴露
+   `\Device\DadaNfcHw`；
+2. **`ROOT\DADANFC`（`dada_nfc.dll`，UMDF 2.33 + `NfcCx0102`）**：采用双句柄异步 Overlapped
+   收发桥接微软内置 `NfcCx.dll`，自动枚举 Windows `Proximity` 近场设备与 `PC/SC` 智能卡读卡器
+   （支持 NFC-A / NFC-B / NFC-F 212&424 / ISO15693 及 MIFARE Classic 标签读卡）。
+
+```bash
+python3 tools/test-dada-nfc.py --output artifacts/dada-nfc-host-tests-new
+python3 tools/build-dada-nfc.py --kit '/mnt/d/Windows Kits/10' --output artifacts/dada-nfc-build-new
+environment/venv/bin/python3 tools/sign-dada-nfc.py --build artifacts/dada-nfc-build-new --output artifacts/dada-nfc-signed-new
+```
+
+待传部署包已组装于 `artifacts/dada-nfc-deploy1/`（含 `install-nfc.ps1`、`read-nfc.ps1`、
+`test-nfc.ps1`、`rollback-nfc.ps1`），待手机开机联网后直接上传热安装与贴卡验证。记录见
+[nfc-validation.json](nfc-validation.json)。

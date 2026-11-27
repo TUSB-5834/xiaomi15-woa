@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-27T20:25:30+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Offline host development, Clang 18 ASan/UBSan unit tests, clean ARM64 KMDF 1.33 + UMDF 2.33 NfcCx0102 cross-compilation, and SHA256 Authenticode/catalog verification completed; staged in artifacts/dada-nfc-deploy1 awaiting phone network connection for live hardware validation",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "78d4bae9fca6d6d07e0a32474b96ab6094d6ce33"
+  },
+  "references": {
+    "dadaMainlineLinuxSt54l": "reference/dada_linux/drivers/nfc/st54l_i2c.c",
+    "dadaMainlineLinuxDts": "reference/dada_linux/arch/arm64/boot/dts/qcom/sm8750-xiaomi-dada-mainline.dts (lines 434-465)",
+    "ace5ProNfcCxClient": "reference/woa_oneplus_ace5_pro/src/nxp-nfc/nfc.cpp"
+  },
+  "hardwareArchitecture": {
+    "driverModel": "Two-tier ROOT\\DADANFCHW (KMDF 1.33 ST54L raw NCI 2.0 hardware transport) + ROOT\\DADANFC (UMDF 2.33 NfcCx0102 Proximity & PC/SC SmartCardReader)",
+    "controller": "STMicroelectronics ST54L (co-packaged with eSE, factory-calibrated NVM, raw NCI 2.0)",
+    "qupBus": "QUPv3 Wrapper 1 SE0 @ 0x00a80000 (100 kHz I2C, 7-bit slave 0x08, with GPIO32/33 open-drain fallback)",
+    "gccClocks": "GCC_QUPV3_WRAP1_S0_CLK_SRC RCG 0x18014 (19.2 MHz TCXO) + GCC_APCS_CLOCK_BRANCH_ENA_VOTE_1 0x52008 bits 18..22 under PlatformLock",
+    "pinsAndWakeup": {
+      "sda": "TLMM GPIO_32 (func 1 qup1_se0, pull-up, 2 mA, Apps eGPIO claim)",
+      "scl": "TLMM GPIO_33 (func 1 qup1_se0, pull-up, 2 mA, Apps eGPIO claim)",
+      "reset": "TLMM GPIO_34 (output, no-pull, 0[20ms]->1[10ms]->0[20ms]->1[80ms], kept high on close)",
+      "clkreq": "TLMM GPIO_35 WAKEUP_ENABLE -> PDC wakeup pin 68 dual-edge XO forwarding (prevents 0xE6 ST54L_PLL_ERROR)",
+      "irq": "TLMM GPIO_75 (input, pull-down, active-high full NCI frame ready)"
+    },
+    "protocolAdaptations": [
+      "Leading 0x7e sync-byte stripping on ST54L raw NCI RX frames",
+      "5x 2-4 ms retry on pure I2C address NACK (-ENXIO) while never retrying partial frames",
+      "Transparent ST54L_PROP_CONFIG (2F 02 02 02 01) RF-mode arming + 0xA0 reset synchronization before NfcCx's first CORE_INIT",
+      "ST proprietary MIFARE Classic 0x90 RF protocol/interface translation to/from T2T/FRAME plus 0x00 status append on bare 16-byte READ responses",
+      "LocalService (LS) SDDL grant on \\Device\\DadaNfcHw for WUDFHost.exe dual-handle overlapped transport"
+    ]
+  },
+  "hostValidation": {
+    "nfcAsanUbsanReceipt": "artifacts/dada-nfc-host-tests1/verification.json",
+    "allHostAsanUbsanPassed": true
+  },
+  "windowsPackages": {
+    "stagedDeploymentDirectory": "artifacts/dada-nfc-deploy1",
+    "stagedDeploymentArchive": "artifacts/dada-nfc-deploy1.tar.gz",
+    "sourceCleanWhenBuilt": true,
+    "buildReceipt": "artifacts/dada-nfc-build1/build.json",
+    "signedReceipt": "artifacts/dada-nfc-signed1/verification.json",
+    "transportKm": {
+      "version": "26.11.27.1",
+      "hardwareId": "ROOT\\DADANFCHW",
+      "instanceId": "ROOT\\DEVGEN\\DADANFCHW",
+      "unsignedDriverSha256": "af84d676541db45f8af2a76bc44b6dcd3c4b1a7f63a3e192eb496ab200d19e8e",
+      "signedDriverSha256": "ce00d646c6873aa1e3fe5c34fda76299c276992583eb047136cd2620dea10c6a",
+      "driverAuthenticodeSha256": "f3892274627f2a7360fd502c91f5ea53e8a1be6934ea72d811647fced5985bbc",
+      "catalogSha256": "84d90d162898e60a05f89667d68d03160f258bd98ba6d8dc2b40cfd836f31e04",
+      "infSha256": "acd3fefc8d98c0459d3627ff3e9f731bafcfddeb3f941f420eb533db1431e8ae",
+      "nativeTsAwareFlagAbsentVerified": true
+    },
+    "clientUmdf": {
+      "version": "26.11.27.1",
+      "hardwareId": "ROOT\\DADANFC",
+      "instanceId": "ROOT\\DEVGEN\\DADANFC",
+      "umdfExtension": "NfcCx0102",
+      "unsignedDllSha256": "39b988d3e41bb66f30fc963899d65fe8366e5cfaddea4a1747129845a75dee93",
+      "signedDllSha256": "29aaf69b6528cac4e9dac525089c8bf714c639e0b4491f02acd1e996d9add0ff",
+      "dllAuthenticodeSha256": "26c4605bf64072b54dc9c4f13b820faa96aac1c91f75faef6165483cb6d85418",
+      "catalogSha256": "370923a949914d092e8f4bc1662b00f7215d20e3acc170105b5c1de963ef72ab",
+      "infSha256": "6b5b0591fc742bce29a95ae04a52447f8ab4ac3edf37b442fed757f44c20d347",
+      "exportFxDriverEntryUmVerified": true
+    },
+    "signatureAndCatalogMembershipVerified": true
+  },
+  "hardwareValidation": {
+    "hardwareTested": false,
+    "targetBootLabel": "r49",
+    "espModified": false,
+    "windowsPartitionsRewritten": false,
+    "androidModified": false,
+    "pendingChecksWhenOnline": [
+      "install-nfc.ps1 pre-flight ST54L_HardwareSelfTest (Identified=1, RfModeArmed=1, PllErrorCount=0)",
+      "ROOT\\DEVGEN\\DADANFCHW and ROOT\\DEVGEN\\DADANFC PnP Status=OK",
+      "SmartCardReader / PC/SC SCardListReadersW enumeration",
+      "test-nfc.ps1 physical NFC tag/card ATR + UID readback"
+    ]
+  },
+  "proprietaryBlobsInGit": false,
+  "privateKeysInGit": false,
+  "remotePushed": false
+}

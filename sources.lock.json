@@ -21,17 +21,18 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "607b34634baea32233fcee4c70eef6046b6a4825",
+      "commit": "78d4bae9fca6d6d07e0a32474b96ab6094d6ce33",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
+      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), ST54L NFC (KMDF 1.33 GENI SE0 I2C + PDC CLKREQ transport and UMDF 2.33 NfcCx0102 Proximity/SmartCard client), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
         "src/dada-audio",
         "src/dada-haptics",
+        "src/dada-nfc",
         "src/qcom-sensors",
         "src/dada-sensors",
         "src/ti-batt",
@@ -233,6 +234,17 @@
     "touchTapAndHoldFeedbackVerified": true,
     "physicalKeyAndVolumeBoundaryFeedbackVerified": true,
     "hardwareTested": true
+  },
+  "nfcHardware": {
+    "validationSummary": "nfc-validation.json",
+    "targetBootLabel": "r49",
+    "controller": "STMicroelectronics ST54L @ QUP1 SE0 0x00a80000 slave 0x08 (100 kHz)",
+    "clkreqWakeup": "TLMM GPIO_35 -> PDC pin 68 dual-edge",
+    "transportDriverVersion": "26.11.27.1",
+    "umdfNfcCxDriverVersion": "26.11.27.1",
+    "hostAsanUbsanVerified": true,
+    "arm64SignedPackagesVerified": true,
+    "hardwareTested": false
   },
   "development": {
     "branch": "night/dada-fix",
