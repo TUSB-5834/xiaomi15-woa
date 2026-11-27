@@ -121,13 +121,12 @@ def main():
         import_library,
         kernel / 'hal.lib',
         kernel / 'BufferOverflowFastFailK.lib',
-        kernel / 'vhfkm.lib',
         wdf_lib / 'wdfdriverentry.lib',
         wdf_lib / 'wdfldr.lib',
     ]
     original_libraries = list(libraries) + [kernel / 'ntoskrnl.lib', kernel / 'libcntpr.lib']
     for index, library in enumerate(libraries):
-        if library.name not in ('wdfdriverentry.lib', 'BufferOverflowFastFailK.lib', 'vhfkm.lib'):
+        if library.name not in ('wdfdriverentry.lib', 'BufferOverflowFastFailK.lib'):
             continue
         filtered = output / library.name
         run(['/usr/bin/llvm-objcopy-18', '--remove-section=.impcall', library, filtered])
@@ -168,7 +167,7 @@ def main():
         'builtAt': datetime.datetime.now().astimezone().isoformat(),
         'target': 'ARM64',
         'kmdfVersion': '1.33',
-        'driverModel': 'KMDF 1.33 + VHF SimpleHapticsController',
+        'driverModel': 'KMDF 1.33 + mshidkmdf SimpleHapticsController',
         'sourceCommit': subprocess.check_output(['git', '-C', repository, 'rev-parse', 'HEAD'], text=True).strip(),
         'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain'], text=True).strip()),
         'entrySymbol': 'DadaHapticsEntry -> FxDriverEntry',
@@ -186,7 +185,7 @@ def main():
         'sourceFiles': {str(p.relative_to(source)): sha(p) for p in sorted(source.rglob('*')) if p.is_file()},
         'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, inf_out)},
         'toolHashes': {p: sha(p) for p in (clang, linker)},
-        'headers': {str(p): sha(p) for p in (include / 'km/ntddk.h', sdk / 'shared/vhf.h', wdf_include / 'wdf.h')},
+        'headers': {str(p): sha(p) for p in (include / 'km/ntddk.h', include / 'km/hidport.h', wdf_include / 'wdf.h')},
         'libraryHashes': {str(p): sha(p) for p in libraries},
         'originalLibraryHashes': {str(p): sha(p) for p in original_libraries},
         'kernelExportSourceSha256': sha(export_source),

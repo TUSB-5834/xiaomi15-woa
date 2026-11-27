@@ -21,6 +21,14 @@ public static class DadaHapticsTester {
         public IntPtr Reserved;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct HIDD_ATTRIBUTES {
+        public int Size;
+        public ushort VendorID;
+        public ushort ProductID;
+        public ushort VersionNumber;
+    }
+
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint creation, uint flags, IntPtr tmpl);
     [DllImport("kernel32.dll", SetLastError=true)]
@@ -31,6 +39,8 @@ public static class DadaHapticsTester {
     static extern bool CloseHandle(IntPtr file);
     [DllImport("hid.dll", SetLastError=true)]
     static extern void HidD_GetHidGuid(out Guid hidGuid);
+    [DllImport("hid.dll", SetLastError=true)]
+    static extern bool HidD_GetAttributes(IntPtr hid, ref HIDD_ATTRIBUTES attr);
     [DllImport("hid.dll", SetLastError=true)]
     static extern bool HidD_GetFeature(IntPtr hid, byte[] buf, uint len);
     [DllImport("hid.dll", SetLastError=true)]
@@ -57,7 +67,7 @@ public static class DadaHapticsTester {
             Buffer.BlockCopy(BitConverter.GetBytes(gap), 0, req, 16, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(flags), 0, req, 20, 4);
             uint ret;
-            if (!DeviceIoControl(h, 0x002280d4u, req, 24u, null, 0u, out ret, IntPtr.Zero))
+            if (!DeviceIoControl(h, 0x0022a0d4u, req, 24u, null, 0u, out ret, IntPtr.Zero))
                 throw new Exception("DADA_HAPTICS_PLAY_IOCTL failed: " + Marshal.GetLastWin32Error());
         } finally {
             CloseHandle(h);
@@ -82,8 +92,21 @@ public static class DadaHapticsTester {
                     Marshal.WriteInt32(mem, IntPtr.Size == 8 ? 8 : 6);
                     if (SetupDiGetDeviceInterfaceDetailW(set, ref ifc, mem, req, out req, IntPtr.Zero)) {
                         string path = Marshal.PtrToStringUni(IntPtr.Add(mem, 4));
-                        if (path != null && path.IndexOf("vid_17cb&pid_8755", StringComparison.OrdinalIgnoreCase) >= 0)
-                            return path;
+                        if (path != null) {
+                            if (path.IndexOf("vid_17cb&pid_8755", StringComparison.OrdinalIgnoreCase) >= 0)
+                                return path;
+                            IntPtr h = CreateFileW(path, 0u, 3u, IntPtr.Zero, 3u, 0u, IntPtr.Zero);
+                            if (h != new IntPtr(-1)) {
+                                try {
+                                    HIDD_ATTRIBUTES attr = new HIDD_ATTRIBUTES();
+                                    attr.Size = Marshal.SizeOf(typeof(HIDD_ATTRIBUTES));
+                                    if (HidD_GetAttributes(h, ref attr) && attr.VendorID == 0x17cbu && attr.ProductID == 0x8755u)
+                                        return path;
+                                } finally {
+                                    CloseHandle(h);
+                                }
+                            }
+                        }
                     }
                 } finally {
                     Marshal.FreeHGlobal(mem);
@@ -137,19 +160,19 @@ public static class DadaHapticsTester {
 }
 '@
 
-$flags = if ($AllowDisplayOff) { 1u } else { 0u }
+$flags = if ($AllowDisplayOff) { [uint32]1 } else { [uint32]0 }
 $before = (& "$PSScriptRoot\read-haptics.ps1" | ConvertFrom-Json)
 
 # 1. Crisp short click (18 ms)
-[DadaHapticsTester]::PlayIoctl(155u, 18u, 0u, 27u, $flags)
+[DadaHapticsTester]::PlayIoctl([uint32]155, [uint32]18, [uint32]0, [uint32]27, $flags)
 Start-Sleep -Milliseconds 180
 
 # 2. Double click (2x 18 ms)
-[DadaHapticsTester]::PlayIoctl(165u, 18u, 1u, 35u, $flags)
+[DadaHapticsTester]::PlayIoctl([uint32]165, [uint32]18, [uint32]1, [uint32]35, $flags)
 Start-Sleep -Milliseconds 260
 
 # 3. Custom buzz/rumble pulse
-[DadaHapticsTester]::PlayIoctl([uint32]$Amplitude, [uint32]$DurationMs, 0u, 27u, $flags)
+[DadaHapticsTester]::PlayIoctl([uint32]$Amplitude, [uint32]$DurationMs, [uint32]0, [uint32]27, $flags)
 Start-Sleep -Milliseconds ($DurationMs + 180)
 
 # 4. Windows 11 HID SimpleHapticsController (Page 0x0E, Usage 0x01) verification

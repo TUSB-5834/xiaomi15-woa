@@ -22,7 +22,7 @@ public static class DadaHapticsNative {
         try {
             byte[] buf = new byte[160];
             uint ret;
-            if (!DeviceIoControl(h, 0x002240d0u, null, 0u, buf, 160u, out ret, IntPtr.Zero) || ret != 160u)
+            if (!DeviceIoControl(h, 0x002260d0u, null, 0u, buf, 160u, out ret, IntPtr.Zero) || ret != 160u)
                 throw new Exception("DADA_HAPTICS_SNAPSHOT_IOCTL failed: win32=" + Marshal.GetLastWin32Error() + " bytes=" + ret);
             return buf;
         } finally {
@@ -68,7 +68,20 @@ if ($reg -and $null -ne $reg.InitStatus) {
 }
 $out.Controller = Get-PnpDevice -InstanceId 'ROOT\DEVGEN\DADAHAPTICS' -ErrorAction SilentlyContinue |
     Select-Object Status, Class, FriendlyName, InstanceId, Problem
-$out.HidHapticsChildren = @(Get-PnpDevice -Class HIDClass -PresentOnly -ErrorAction SilentlyContinue |
-    Where-Object { $_.InstanceId -match 'VID_17CB&PID_8755' } |
-    Select-Object Status, FriendlyName, InstanceId, Problem)
+$vhfChildren = @()
+if ($out.Controller) {
+    $childrenProp = Get-PnpDeviceProperty -InstanceId 'ROOT\DEVGEN\DADAHAPTICS' -KeyName DEVPKEY_Device_Children -ErrorAction SilentlyContinue
+    foreach ($vhfId in @($childrenProp.Data)) {
+        if (!$vhfId) { continue }
+        $vhfChildren += Get-PnpDevice -InstanceId $vhfId -ErrorAction SilentlyContinue |
+            Select-Object Status, FriendlyName, InstanceId, Problem
+        $hidProp = Get-PnpDeviceProperty -InstanceId $vhfId -KeyName DEVPKEY_Device_Children -ErrorAction SilentlyContinue
+        foreach ($hidId in @($hidProp.Data)) {
+            if (!$hidId) { continue }
+            $vhfChildren += Get-PnpDevice -InstanceId $hidId -ErrorAction SilentlyContinue |
+                Select-Object Status, FriendlyName, InstanceId, Problem
+        }
+    }
+}
+$out.HidHapticsChildren = $vhfChildren
 $out | ConvertTo-Json -Depth 6

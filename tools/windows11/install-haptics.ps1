@@ -63,6 +63,9 @@ if ($KeysIncoming -ne "") {
     & pnputil.exe /add-driver "$KeysIncoming\package\dada_keys.inf" /install
     if ($LASTEXITCODE -notin @(0, 259, 3010)) { throw "dada_keys update failed: $LASTEXITCODE" }
     Write-Host "dada_keys pnputil exit code: $LASTEXITCODE"
+    if (Test-Path "$PSScriptRoot\read-keys.ps1") {
+        & "$PSScriptRoot\read-keys.ps1" -InputMask 7 | Out-Null
+    }
 }
 
 if ($TouchIncoming -ne "") {

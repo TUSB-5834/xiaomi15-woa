@@ -27,7 +27,7 @@ public static class DadaHapticsConfig {
             Buffer.BlockCopy(BitConverter.GetBytes(mask), 0, buf, 4, 4);
             Buffer.BlockCopy(BitConverter.GetBytes(pct), 0, buf, 8, 4);
             uint ret;
-            if (!DeviceIoControl(h, 0x002280dcu, buf, 12u, null, 0u, out ret, IntPtr.Zero))
+            if (!DeviceIoControl(h, 0x0022a0dcu, buf, 12u, null, 0u, out ret, IntPtr.Zero))
                 throw new Exception("DADA_HAPTICS_CONFIG_IOCTL failed: win32=" + Marshal.GetLastWin32Error());
         } finally {
             CloseHandle(h);

@@ -22,7 +22,7 @@ public static class DadaHapticsStop {
         IntPtr h = CreateFileW(@"\\.\DadaHaptics", 0xc0000000u, 3u, IntPtr.Zero, 3u, 0u, IntPtr.Zero);
         if (h != new IntPtr(-1)) {
             uint r;
-            DeviceIoControl(h, 0x002280d8u, IntPtr.Zero, 0u, IntPtr.Zero, 0u, out r, IntPtr.Zero);
+            DeviceIoControl(h, 0x0022a0d8u, IntPtr.Zero, 0u, IntPtr.Zero, 0u, out r, IntPtr.Zero);
             CloseHandle(h);
         }
     }

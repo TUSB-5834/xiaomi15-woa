@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "0ff44bc6baafb387d739d52e1fcb2772212980f3",
+      "commit": "607b34634baea32233fcee4c70eef6046b6a4825",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -218,6 +218,20 @@
     "stereoSpeakerPlaybackHardwareVerified": true,
     "builtInMicrophoneCaptureHardwareVerified": true,
     "acousticLoopbackHardwareVerified": true,
+    "hardwareTested": true
+  },
+  "hapticsHardware": {
+    "validationSummary": "haptics-validation.json",
+    "stableBootLabel": "r49",
+    "stableHapticsDriverVersion": "26.11.27.2",
+    "spmiController": "qcom,spmi@c42d000 (v7.2, 0x70020000)",
+    "pmic": "PMIH0108 @ SID 7 (cfg=0xf000 APID 648, ptn=0xf100 APID 649)",
+    "stockVmaxMv": 2050,
+    "nominalLraPeriodUs": 5880,
+    "directPlayHardwareVerified": true,
+    "hidSimpleHapticsControllerVerified": true,
+    "touchTapAndHoldFeedbackVerified": true,
+    "physicalKeyAndVolumeBoundaryFeedbackVerified": true,
     "hardwareTested": true
   },
   "development": {
