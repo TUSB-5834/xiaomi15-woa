@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-27T14:23:00+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Offline candidate prepared and verified on host (Clang 18 ASan/UBSan + clean ARM64 KMDF 1.33/VHF build + Authenticode/catalog verification); live Android SPMI SID 7 (0xf000/0xf100) register baseline captured via read-only ADB; awaiting Windows 11 on-device acceptance",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "0ff44bc6baafb387d739d52e1fcb2772212980f3"
+  },
+  "references": {
+    "dadaMainlineLinuxHaptics": "reference/dada_linux/drivers/input/misc/qcom-pmih0108-haptics.c (commit 5bb1bb570e9b98b4443b3b00183e826c147c709e)",
+    "ace5ProHapticsAndFeedback": "reference/woa_oneplus_ace5_pro/src/qcom-keys/haptics.inc (commit 3dc9be9448839203a92a72f05432e6f2aa8bbc3e)",
+    "androidLiveBaselineReceipt": "artifacts/dada-haptics-android-reference/live-android-haptics.json"
+  },
+  "hardwareArchitecture": {
+    "driverModel": "KMDF 1.33 + VHF SimpleHapticsController (ROOT\\DADAHAPTICS)",
+    "spmiController": "qcom,spmi@c42d000 (PMIC Arbiter v7, bus 0, EE 0)",
+    "pmic": "PMIH0108 @ SID 7",
+    "peripherals": {
+      "cfg": "0xf000 (PPID 0x7f0, rev 5.1, type 0x15, subtype 0x0a, HW_CONFIG=0x03 HV)",
+      "ptn": "0xf100 (PPID 0x7f1, rev 5.1, type 0x15, subtype 0x0b, CL_VDRIVE=0x85)"
+    },
+    "directPlayParameters": {
+      "stockVmaxMv": 2050,
+      "vmaxHeadroomMv": 500,
+      "liveFactoryCalibratedTlraUs": 5930,
+      "liveFactoryCalibratedFreqHz": 168.6,
+      "nominalFallbackTlraUs": 5880,
+      "waveform": "Sinusoidal DIRECT_PLAY with hardware auto-resonance (0x63=0xb9)",
+      "closedLoopBrakePattern": [
+        "0xff",
+        "0x3f",
+        "0x1f",
+        "0x00",
+        "0x00",
+        "0x00",
+        "0x00",
+        "0x00"
+      ]
+    },
+    "interfaces": {
+      "hidSimpleHapticsController": "VID_17CB&PID_8755, Usage Page 0x000E Usage 0x0001 (Waveforms: Click 0x1003, Buzz 0x1004, Rumble 0x1005, Press 0x1006, Release 0x1007)",
+      "controlDevices": [
+        "\\Device\\QcomHaptics",
+        "\\DosDevices\\QcomHaptics",
+        "\\DosDevices\\DadaHaptics"
+      ],
+      "optionalSystemFeedback": [
+        "dada_keys (26.11.27.1): power/volume button press, hold repeat, and 2x 1200 mV volume min/max boundary feedback",
+        "dada_touch (26.11.27.1): 800 mV finger down tap and 1200 mV 495 ms stationary hold feedback",
+        "dada_audio (26.11.27.1): QH_VOLUME kernel query for speaker min/max volume boundaries"
+      ]
+    }
+  },
+  "hostValidation": {
+    "hapticsAsanUbsanReceipt": "artifacts/dada-haptics-host-tests2/verification.json",
+    "keysAsanUbsanReceipt": "artifacts/dada-keys-host-tests-haptics1/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests-haptics1/verification.json",
+    "audioAsanUbsanReceipt": "artifacts/dada-audio-host-tests-haptics1/verification.json",
+    "allHostAsanUbsanPassed": true
+  },
+  "windowsPackages": {
+    "stagedDeploymentDirectory": "artifacts/dada-haptics-deploy1",
+    "haptics": {
+      "version": "26.11.27.1",
+      "hardwareId": "ROOT\\DADAHAPTICS",
+      "instanceId": "ROOT\\DEVGEN\\DADAHAPTICS",
+      "sourceCleanWhenBuilt": true,
+      "buildReceipt": "artifacts/dada-haptics-build1/build.json",
+      "signedReceipt": "artifacts/dada-haptics-signed1/verification.json",
+      "unsignedDriverSha256": "7ab7f7980d50031aea7e57fb7af345e25691093a3267b1089738acd00177ffeb",
+      "signedDriverSha256": "7afa5b182e04b596eb3252afd41992ecd3dd3a2d630bc969a83f398470ae13c6",
+      "driverAuthenticodeSha256": "26b5c9f51ee2a4f6093abe221a93c91f3fbaf4e52d81bcbf62240cc5f839bd7a",
+      "catalogSha256": "c7ee7c152a9fafb15635616b43b9cdb214a1979fa825f6dcd207260d032cf35b",
+      "infSha256": "0a6c772111c1aa65c26ad19d8158da49a1a12ed66353feb3d73da72b72f64556",
+      "nativeTsAwareFlagAbsentVerified": true,
+      "signatureAndCatalogMembershipVerified": true
+    },
+    "keysFeedbackUpdate": {
+      "version": "26.11.27.1",
+      "hardwareId": "ROOT\\DADAKEYS",
+      "buildReceipt": "artifacts/dada-keys-build-haptics1/build.json",
+      "signedReceipt": "artifacts/dada-keys-signed-haptics1/verification.json",
+      "signedDriverSha256": "0b9de85fb9e31c34e93d377824256ceaca46c07fbb8241ec9c452006b9afa0e2",
+      "catalogSha256": "83a456a3d274c20e505ccc7e5b89f6130a715a553866e7d3582d7807e31084dc",
+      "infSha256": "d98024a21bf76557c85039d4ed7f4dfc084fe49cb4184b82ad73d0c4838cdeca"
+    },
+    "touchFeedbackUpdate": {
+      "version": "26.11.27.1",
+      "hardwareId": "ACPI\\DAD3910",
+      "buildReceipt": "artifacts/dada-touch-build-haptics1/build.json",
+      "signedReceipt": "artifacts/dada-touch-signed-haptics1/verification.json",
+      "signedDriverSha256": "cce638aed1abbfe677bfad80fa614b1ecf73c995b17a816b66b1350fc5659103",
+      "catalogSha256": "f16d74d84916a36c339c53f3678a067adf9ad5b9e809736ca14f4d438922dfdb",
+      "infSha256": "eb3f29b8e849decef5aea3136eee0999e652fc8285e66ae3e802ead8c808b1c5"
+    },
+    "audioVolumeLimitUpdate": {
+      "version": "26.11.27.1",
+      "hardwareId": "ROOT\\DADAAUDIO",
+      "buildReceipt": "artifacts/dada-audio-build-haptics1/build.json",
+      "signedReceipt": "artifacts/dada-audio-signed-haptics1/verification.json",
+      "signedDriverSha256": "b368359293cbf4379489d0ff3d0b11d5ba9f8129223748861070102a03634c07",
+      "catalogSha256": "9e472f51cac8da0900b78fd9a5e0335bb990fb76f4e0ae4f5a137a9ccd5f53f7",
+      "infSha256": "8e626d93ec622bcc5e085ff701a99e7990c5a5dc25eca773fe00dd1275086a34"
+    }
+  },
+  "hardwareValidation": {
+    "hardwareTested": false,
+    "stableBootLabel": "r49",
+    "espModified": false,
+    "windowsPartitionsRewritten": false,
+    "androidModified": false
+  },
+  "proprietaryBlobsInGit": false,
+  "privateKeysInGit": false,
+  "remotePushed": false
+}

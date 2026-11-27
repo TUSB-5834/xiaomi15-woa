@@ -32,6 +32,7 @@
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
 | 传感器 | 稳定版 26.11.26.7 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
 | 双扬声器与麦克风 | 稳定版 26.11.26.9 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，人耳与声学回环实机验证通过 |
+| 线性马达震动 | 候选包 26.11.27.1 基于 SPMI v7 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000`/`0xf100`，原机 2050 mV 上限、保留出厂校准 LRA 周期如 5930 us/168.6 Hz 或回退 5880 us/170 Hz、闭环刹车 `{0xff,0x3f,0x1f}`），同时暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）与触控/物理按键/音量极值触感反馈接口；主机 ASan/UBSan、ARM64 编译与签名校验已通过，待进入 Windows 实机验证 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。

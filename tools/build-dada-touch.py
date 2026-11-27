@@ -70,7 +70,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'smmu_broker', 'report_format', 'tcm'):
+    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'smmu_broker', 'report_format', 'tcm', 'tap_haptics'):
         obj = output / (unit + '.obj')
         run(common + ['-c', source / 'drv' / (unit + '.c'), '-o', obj])
         objects.append(obj)
@@ -137,7 +137,10 @@ def main():
                'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain'], text=True).strip()),
                'entrySymbol': 'DadaImageEntry -> FxDriverEntry', 'hardwareId': 'ACPI\\DAD3910',
                'sourceFiles': {str(p.relative_to(source)): sha(p) for p in source.rglob('*') if p.is_file()},
-               'sharedSourceFiles': {'src/platform/lock.h': sha(source.parent / 'platform/lock.h')},
+               'sharedSourceFiles': {
+                   'src/platform/lock.h': sha(source.parent / 'platform/lock.h'),
+                   'src/dada-haptics/abi.h': sha(source.parent / 'dada-haptics/abi.h'),
+               },
                'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, loader_probe, output / 'dada_touch.inf')},
                'toolHashes': {p: sha(p) for p in (clang, linker)},
                'headers': {str(p): sha(p) for p in (include / 'km/ntddk.h', include / 'km/hidport.h', wdf_include / 'wdf.h')},

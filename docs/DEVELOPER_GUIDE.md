@@ -258,6 +258,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 | **7** | **显示/亮度/高刷** (`dada_display`) | `src/dada-display/dod` | `ACPI\DADG8750` (WDDM DOD 帧缓冲 + 60/90/120Hz + 亮度) | `test-dada-display-target-mode.py` | `build-dada-display-probe.py --display-only`<br/>`sign-dada-display-probe.py --display-only` | `install-display.ps1` -> **`read-display.ps1 -Accept`** -> `enable-display-controls.ps1`<br/>`read-display-console.ps1`<br/>回退：`rollback-display.ps1 -Force` / `restore-display-adapter.ps1 -Force` |
 | **8 (底座)** | **传感器 + ADSP 宿主** (`dada_sensors`) | `src/dada-sensors` | `ROOT\DADASENSORS` + `dada_sensors_service.exe` (需 `dada_touch` + 本机 `adsp*` 固件与校准 JSON) | `test-dada-sensors.py` | `build-dada-sensors.py`<br/>`sign-dada-sensors.py` | `install-sensors.ps1`<br/>`read-sensors.ps1`<br/>回退：`rollback-sensors.ps1` |
 | **9** | **双扬声器 + 麦克风** (`dada_audio`) | `src/dada-audio` | `ROOT\DADAAUDIO` (PortCls WaveRT，需 `dada_touch` + `dada_sensors`) | `test-dada-audio.py` | `build-dada-audio.py`<br/>`sign-dada-audio.py` | `install-audio.ps1`<br/>`read-audio.ps1` / `test-audio-io.ps1`<br/>回退：`rollback-audio.ps1` |
+| **10** | **线性马达震动** (`dada_haptics`) | `src/dada-haptics` | `ROOT\DADAHAPTICS` (`vhf` HID `SimpleHapticsController` Page `0x0E` + `\Device\QcomHaptics` / `DadaHaptics`) | `test-dada-haptics.py` | `build-dada-haptics.py`<br/>`sign-dada-haptics.py` | `install-haptics.ps1`<br/>`read-haptics.ps1` / `test-haptics.ps1` / `set-haptics.ps1`<br/>回退：`rollback-haptics.ps1` |
 
 ### 5.3 单个驱动的标准开发构建命令示例（以音频驱动 `dada_audio` 为例）
 

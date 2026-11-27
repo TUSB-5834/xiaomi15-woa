@@ -193,6 +193,7 @@ def main():
         'sharedSourceFiles': {
             'src/dada-touch/drv/smmu_broker.h': sha(source.parent / 'dada-touch/drv/smmu_broker.h'),
             'src/dada-sensors/abi.h': sha(source.parent / 'dada-sensors/abi.h'),
+            'src/dada-haptics/abi.h': sha(source.parent / 'dada-haptics/abi.h'),
             'src/platform/lock.h': sha(source.parent / 'platform/lock.h'),
         },
         'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in binaries},

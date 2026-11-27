@@ -70,7 +70,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    for unit in ('driver', 'hardware', 'core', 'compat'):
+    for unit in ('driver', 'hardware', 'core', 'feedback', 'compat'):
         obj = output / (unit + '.obj')
         run(common + ['-c', source / (unit + '.c'), '-o', obj])
         objects.append(obj)
@@ -154,6 +154,7 @@ def main():
                'entrySymbol': 'DadaKeysEntry -> FxDriverEntry', 'hardwareId': 'ROOT\\DADAKEYS',
                'hardwareIds': ['ROOT\\DADAKEYS'],
                'sourceFiles': {str(p.relative_to(source)): sha(p) for p in source.rglob('*') if p.is_file()},
+               'sharedSourceFiles': {'src/dada-haptics/abi.h': sha(source.parent / 'dada-haptics/abi.h')},
                'resourceContract': {'spmiVersion': 'v7', 'keyPpids': ['0x013', '0x18d'], 'interruptsModified': False},
                'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, output / 'dada_keys.inf')},
                'toolHashes': {p: sha(p) for p in (clang, linker)},

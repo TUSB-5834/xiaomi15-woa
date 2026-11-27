@@ -1,0 +1,74 @@
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class DadaHapticsNative {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sa, uint creation, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool DeviceIoControl(IntPtr file, uint code, byte[] input, uint inSize, byte[] output, uint outSize, out uint returned, IntPtr ovl);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr file);
+
+    public static byte[] ReadSnapshot() {
+        IntPtr h = CreateFileW(@"\\.\DadaHaptics", 0x80000000u, 3u, IntPtr.Zero, 3u, 0u, IntPtr.Zero);
+        if (h == new IntPtr(-1))
+            h = CreateFileW(@"\\.\QcomHaptics", 0x80000000u, 3u, IntPtr.Zero, 3u, 0u, IntPtr.Zero);
+        if (h == new IntPtr(-1))
+            throw new Exception("Open DadaHaptics failed: win32=" + Marshal.GetLastWin32Error());
+        try {
+            byte[] buf = new byte[160];
+            uint ret;
+            if (!DeviceIoControl(h, 0x002240d0u, null, 0u, buf, 160u, out ret, IntPtr.Zero) || ret != 160u)
+                throw new Exception("DADA_HAPTICS_SNAPSHOT_IOCTL failed: win32=" + Marshal.GetLastWin32Error() + " bytes=" + ret);
+            return buf;
+        } finally {
+            CloseHandle(h);
+        }
+    }
+}
+'@
+
+$fields = @(
+    'Size', 'Version', 'Status', 'Online', 'DisplayOn', 'Running', 'Phase',
+    'SpmiVersion', 'CfgApid', 'PtnApid', 'CfgIrqOwner', 'PtnIrqOwner',
+    'CfgRevMinor', 'CfgRevMajor', 'CfgType', 'CfgSubtype', 'CfgHwConfig',
+    'PtnRevMinor', 'PtnRevMajor', 'PtnType', 'PtnSubtype',
+    'VmaxMv', 'LraPeriodUs', 'InitialTlraUs', 'FeedbackMask', 'IntensityPercent',
+    'LastAmplitude', 'LastDurationMs', 'LastHpwrStatus', 'LastFaultStatus',
+    'PlayCount', 'StopCount', 'PulseRequests', 'TouchPulses', 'KeyPulses',
+    'HidTriggers', 'BusyDrops', 'SuppressedOff', 'ErrorCount', 'Reserved'
+)
+
+$out = [ordered]@{ Time = (Get-Date).ToString('o') }
+try {
+    $raw = [DadaHapticsNative]::ReadSnapshot()
+    $snap = [ordered]@{}
+    for ($i = 0; $i -lt $fields.Count; $i++) {
+        $snap[$fields[$i]] = [BitConverter]::ToUInt32($raw, $i * 4)
+    }
+    $snap.Status = '0x{0:x8}' -f $snap.Status
+    $snap.SpmiVersion = '0x{0:x8}' -f $snap.SpmiVersion
+    $snap.CfgType = '0x{0:x2}' -f $snap.CfgType
+    $snap.CfgSubtype = '0x{0:x2}' -f $snap.CfgSubtype
+    $snap.PtnType = '0x{0:x2}' -f $snap.PtnType
+    $snap.PtnSubtype = '0x{0:x2}' -f $snap.PtnSubtype
+    $snap.FeedbackMaskHex = '0x{0:x2}' -f $snap.FeedbackMask
+    $out.Snapshot = $snap
+} catch {
+    $out.Error = $_.Exception.Message
+}
+
+$reg = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\dada_haptics\Parameters' -ErrorAction SilentlyContinue
+if ($reg -and $null -ne $reg.InitStatus) {
+    $out.InitStatus = '0x{0:x8}' -f ([uint32]$reg.InitStatus)
+}
+$out.Controller = Get-PnpDevice -InstanceId 'ROOT\DEVGEN\DADAHAPTICS' -ErrorAction SilentlyContinue |
+    Select-Object Status, Class, FriendlyName, InstanceId, Problem
+$out.HidHapticsChildren = @(Get-PnpDevice -Class HIDClass -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object { $_.InstanceId -match 'VID_17CB&PID_8755' } |
+    Select-Object Status, FriendlyName, InstanceId, Problem)
+$out | ConvertTo-Json -Depth 6
