@@ -259,7 +259,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 | **8 (底座)** | **传感器 + ADSP 宿主** (`dada_sensors`) | `src/dada-sensors` | `ROOT\DADASENSORS` + `dada_sensors_service.exe` (需 `dada_touch` + 本机 `adsp*` 固件与校准 JSON) | `test-dada-sensors.py` | `build-dada-sensors.py`<br/>`sign-dada-sensors.py` | `install-sensors.ps1`<br/>`read-sensors.ps1`<br/>回退：`rollback-sensors.ps1` |
 | **9** | **双扬声器 + 麦克风** (`dada_audio`) | `src/dada-audio` | `ROOT\DADAAUDIO` (PortCls WaveRT，需 `dada_touch` + `dada_sensors`) | `test-dada-audio.py` | `build-dada-audio.py`<br/>`sign-dada-audio.py` | `install-audio.ps1`<br/>`read-audio.ps1` / `test-audio-io.ps1`<br/>回退：`rollback-audio.ps1` |
 | **10** | **线性马达震动** (`dada_haptics`) | `src/dada-haptics` | `ROOT\DADAHAPTICS` (`mshidkmdf` HID `SimpleHapticsController` Page `0x0E` + `\Device\QcomHaptics` / `DadaHaptics`) | `test-dada-haptics.py` | `build-dada-haptics.py`<br/>`sign-dada-haptics.py` | `install-haptics.ps1`<br/>`read-haptics.ps1` / `test-haptics.ps1` / `set-haptics.ps1`<br/>回退：`rollback-haptics.ps1` |
-| **11** | **NFC 近场通信** (`dada_nfc_hw` + `dada_nfc`) | `src/dada-nfc` | 双层：`ROOT\DADANFCHW` (KMDF 1.33 ST54L TLMM 开漏 I2C + GPIO_35 CLKREQ 唤醒) + `ROOT\DADANFC` (UMDF 2.33 `NfcCx0102` Proximity / PC-SC 读卡器) | `test-dada-nfc.py` | `build-dada-nfc.py`<br/>`sign-dada-nfc.py` | `install-nfc.ps1`<br/>`read-nfc.ps1` / `test-nfc.ps1` / `trace-nfc.ps1`<br/>回退：`rollback-nfc.ps1` |
+| **11** | **NFC 近场通信** (`dada_nfc_hw` + `dada_nfc`) | `src/dada-nfc` | 双层：`ROOT\DADANFCHW` (KMDF 1.33 ST54L TLMM 开漏 I2C + GPIO_35 CLKREQ 唤醒 + Type-4A HCE) + `ROOT\DADANFC` (UMDF 2.33 `NfcCx0102` Proximity / P2P / HCE / PC-SC 读卡器) | `test-dada-nfc.py` | `build-dada-nfc.py`<br/>`sign-dada-nfc.py` | `install-nfc.ps1`<br/>`read-nfc.ps1` / `test-nfc.ps1` / `emulate-nfc.ps1` / `trace-nfc.ps1`<br/>回退：`rollback-nfc.ps1` |
 
 ### 5.3 单个驱动的标准开发构建命令示例（以音频驱动 `dada_audio` 为例）
 
@@ -579,12 +579,14 @@ scp -r artifacts/audio-signed-dev1/package \
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\install-nfc.ps1 -Incoming C:\Dada\incoming\nfc
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\read-nfc.ps1
 
-  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区），或对全零空闲非尾块做无损写入+回读+恢复校验，并可导出 NCI 帧跟踪
+  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区），或对全零空闲非尾块做无损写入+回读+恢复校验，以及开启 Type-4A HCE 卡片模拟
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -WaitCardSeconds 20
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -TestWrite -TestBlock 8 -WaitCardSeconds 20
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\emulate-nfc.ps1 -WaitTapSeconds 20
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\emulate-nfc.ps1 -Disable
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\trace-nfc.ps1
   ```
-  核验判据：`ROOT\DEVGEN\DADANFCHW` 与 `ROOT\DEVGEN\DADANFC` 均为 `Status=OK`、`PcscReaders` 列出 `Microsoft IFD 0`、`test-nfc.ps1` 输出 `CARD_OK reader=Microsoft IFD 0 ... ATR=... UID_APDU=...-90-00`（加 `-TestWrite` 时额外输出 `WRITE_OK=1 ... restored=00-...-00`）且快照 `ErrorCount=0`、`PllErrorCount=0`。
+  核验判据：`ROOT\DEVGEN\DADANFCHW` 与 `ROOT\DEVGEN\DADANFC` 均为 `Status=OK`、`PcscReaders` 列出 `Microsoft IFD 0`、`test-nfc.ps1` 输出 `CARD_OK ...`（加 `-TestWrite` 额外输出 `WRITE_OK=1`）、`emulate-nfc.ps1` 显示 `WindowsHceEmulator=Ready` 且外部手机贴靠后 `NdefReads >= 1`，快照 `ErrorCount=0`、`PllErrorCount=0`。
 
 ---
 

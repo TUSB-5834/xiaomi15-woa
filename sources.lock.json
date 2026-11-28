@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "ee3e38dd121b5344db3e8af5d3567d755254ae05",
+      "commit": "1ea8f869154d22b8cdab758010b9aa02f3ada7e2",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -240,8 +240,8 @@
     "stableBootLabel": "r49",
     "controller": "STMicroelectronics ST54L (hw_rev=0x03, fw_ver=0x02041188, NCI 2.0) @ TLMM GPIO_32/33 100 kHz open-drain I2C slave 0x08",
     "clkreqWakeup": "TLMM GPIO_35 INTR_CFG WAKEUP_ENABLE (0x000007de) -> PDC pin 68 (0x00001803)",
-    "stableTransportDriverVersion": "26.11.28.3",
-    "stableUmdfNfcCxDriverVersion": "26.11.28.3",
+    "stableTransportDriverVersion": "26.11.28.4",
+    "stableUmdfNfcCxDriverVersion": "26.11.28.4",
     "hostAsanUbsanVerified": true,
     "arm64SignedPackagesVerified": true,
     "st54lHardwareSelfTestVerified": true,
@@ -250,6 +250,8 @@
     "liveMifareClassicCardAtrAndUidVerified": true,
     "liveMifareClassicNdefCrypto1ReadVerified": true,
     "liveMifareClassicBlockWriteAndRestoreVerified": true,
+    "windowsHceAndP2pEnabledVerified": true,
+    "liveBidirectionalHceCardEmulationVerified": true,
     "hardwareTested": true
   },
   "development": {
