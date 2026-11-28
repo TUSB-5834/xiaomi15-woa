@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-28T19:20:30+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): standalone Apps SMMU routing service dada_smmu (ROOT\\DADASMMU, \\Device\\DadaSmmu, 26.11.28.2) handles both generic 1..4 stream bypass mapping (DADA_SMMU_MAP_STREAMS_IOCTL) and legacy named profiles (WLAN/FastRPC/Audio/IR) under cross-driver PlatformLock serialization; dada_touch (26.11.28.2) is cleanly frozen to pure touch with all third-party SMMU broker code removed; live Windows verification confirmed DDIR (slots 120/121 via generic API), AUDO (slots 124/125), and WLAN (slot 126, Wi-Fi live reconnect on 26.11.28.1) all routed through dada_smmu with ErrorCount=0 while Touch, Sensors, Haptics, and NFC remain OK",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "f48ea210e52227bfcf297d78340778c0ac3f3090"
+  },
+  "architecture": {
+    "driver": "ROOT\\DADASMMU (ROOT\\DEVGEN\\DADASMMU, KMDF 1.33, \\Device\\DadaSmmu, \\\\.\\DadaSmmu)",
+    "mmio": "Apps SMMU 0x15000000 (0x1000 RW global page + 0xFF000 RO context window = 1 MiB)",
+    "serialization": "Internal WdfWaitLock + cross-driver PlatformLockAcquire(\\Device\\AnyLaySys.AppsSmmu.Serialization.v1)",
+    "ioctls": {
+      "snapshot": "DADA_SMMU_SNAPSHOT_IOCTL (0x00222600, read-only Admin/System/Kernel)",
+      "genericMap": "DADA_SMMU_MAP_STREAMS_IOCTL (0x00222604, KernelMode-only, 1..4 (id, mask) streams + 4-byte audit tag)",
+      "legacyNamed": [
+        "DADA_SMMU_WLAN_IOCTL (0x00222008)",
+        "DADA_SMMU_FASTRPC_IOCTL (0x0022200C)",
+        "DADA_SMMU_AUDIO_IOCTL (0x00222010)",
+        "DADA_SMMU_IR_IOCTL (0x00222014)"
+      ]
+    },
+    "safetyInvariants": [
+      "Strictly rejects UserMode calls to any mapping IOCTL (STATUS_ACCESS_DENIED)",
+      "Protects UFS (0x60) and Touch (0xB6/0xA3) reserved SIDs from aliasing",
+      "Reserves free SMR slots for uninitialized Touch streams so boot order is independent",
+      "Validates UFS physical bypass route via DssRead before any SMR/S2CR write",
+      "Rejects overlapping SMRs and rolls back all newly written slots on partial I/O failure",
+      "Copies METHOD_BUFFERED input before zeroing reply buffer to avoid SystemBuffer aliasing",
+      "Never invalidates active client SMRs on driver unload/release"
+    ],
+    "touchDecoupling": "dada_touch (26.11.28.2) removed smmu_broker.h/.c and all third-party broker IOCTLs; touch now owns only ACPI\\DAD3910 touch SPI + its own 0xB6/0xA3 slots under shared PlatformLock"
+  },
+  "hostValidation": {
+    "smmuAsanUbsanReceipt": "artifacts/dada-smmu-host-tests-261128-1/verification.json",
+    "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests-261128-2/verification.json",
+    "irAsanUbsanReceipt": "artifacts/dada-ir-host-tests-261128-3/verification.json",
+    "audioAsanUbsanReceipt": "artifacts/dada-audio-host-tests-261128-2/verification.json",
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-261128-2/verification.json",
+    "allHostAsanUbsanPassed": true
+  },
+  "windowsPackages": {
+    "dadaSmmu": {
+      "version": "26.11.28.2",
+      "signedReceipt": "artifacts/dada-smmu-signed-261128-2/verification.json",
+      "signedDriverSha256": "cf93e2d587933d187072e01ab40fda04c3b2adf919d3281dda642203bba38f4c",
+      "catalogSha256": "7231f8935f422ad875b0a3e1f4ccce4deda61900dfdbfd9654aed3af1a86322a"
+    },
+    "dadaTouchFrozen": {
+      "version": "26.11.28.2",
+      "signedReceipt": "artifacts/dada-touch-signed-261128-2/verification.json",
+      "signedDriverSha256": "b378fc7d8a6cef8be14e98062f15e5e8890ba95489f66b15fe2da695e9aeede7"
+    },
+    "dadaWlan": {
+      "version": "26.11.28.1",
+      "signedReceipt": "artifacts/dada-wlan-signed-261128-1/verification.json",
+      "signedDriverSha256": "ad90aeb5d5123adff27b4f5cdf6cd6eb68c2dbb1ffd2fd6189bc0a198b22d38b"
+    },
+    "dadaIr": {
+      "version": "26.11.28.3",
+      "signedReceipt": "artifacts/dada-ir-signed-261128-3/verification.json",
+      "signedDriverSha256": "93105de711dd8a92f34c96ccf20c09bc5d472b662775fd0251619b79ef08062c"
+    },
+    "dadaAudio": {
+      "version": "26.11.28.2",
+      "signedReceipt": "artifacts/dada-audio-signed-261128-2/verification.json"
+    },
+    "dadaSensors": {
+      "version": "26.11.28.2",
+      "signedReceipt": "artifacts/dada-sensors-signed-261128-2/verification.json"
+    }
+  },
+  "hardwareValidation": {
+    "hardwareTested": true,
+    "stableBootLabel": "r49",
+    "windowsKernelVersion": "10.0.26100.9974",
+    "espModified": false,
+    "smmuSnapshot": {
+      "ready": 1,
+      "hardwareStatus": "0x00000000",
+      "dmaGuardReason": 0,
+      "freeSlots": 114,
+      "scannedGroups": 127,
+      "ufsSlot": 0,
+      "ufsSmr": "0x80000060",
+      "ufsS2cr": "0x00000000",
+      "touchGpiSlot": 4,
+      "touchQupSlot": 5,
+      "errorCount": 0,
+      "verifiedLiveClients": [
+        { "tag": "DDIR", "api": "DADA_SMMU_MAP_STREAMS_IOCTL", "slots": [120, 121], "smrs": ["0x80000436", "0x80000423"] },
+        { "tag": "AUDO", "api": "DADA_SMMU_AUDIO_IOCTL", "slots": [124, 125], "smrs": ["0x80801001", "0x80201041"] },
+        { "tag": "WLAN", "api": "DADA_SMMU_WLAN_IOCTL", "slots": [126], "smrs": ["0x80011400"] }
+      ]
+    },
+    "frozenTouchVerified": "ACPI\\DAD3910\\0 26.11.28.2 OK (Ready=1, LastStatus=0x00000000, InvalidFrames=0)",
+    "wlanLiveReconnectVerified": "ACPI\\DADW7861\\0 26.11.28.1 (oem58.inf) OK via \\Device\\DadaSmmu",
+    "allSubsystemsOk": true
+  },
+  "proprietaryBlobsInGit": false,
+  "privateKeysInGit": false,
+  "remotePushed": false
+}

@@ -183,7 +183,7 @@ def main():
                'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain'], text=True).strip()),
                'entrySymbol': 'DadaWlanImageEntry -> FxDriverEntry', 'hardwareId': 'ACPI\\DADW7861',
                'sourceFiles': {str(p.relative_to(repository)): sha(p) for folder in (source, source.parent / 'dada-wlan') for p in folder.rglob('*') if p.is_file()},
-               'sharedSourceFiles': {str(p.relative_to(repository)): sha(p) for p in [source.parent / 'platform/lock.h', *[source.parent / 'dada-touch/drv' / n for n in ('entry_trace.c', 'entry_trace.h', 'trace_path.h', 'smmu_snapshot.c', 'smmu_snapshot.h', 'smmu_broker.h')]]},
+               'sharedSourceFiles': {str(p.relative_to(repository)): sha(p) for p in [source.parent / 'platform/lock.h', source.parent / 'dada-smmu/abi.h', *[source.parent / 'dada-touch/drv' / n for n in ('entry_trace.c', 'entry_trace.h', 'trace_path.h', 'smmu_snapshot.c', 'smmu_snapshot.h')]]},
                'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, output / 'dada_wlan.inf')},
                'toolHashes': {p: sha(p) for p in (clang, linker)},
                'headers': {str(p): sha(p) for p in (include / 'km/ntddk.h', include / 'km/hidport.h', wdf_include / 'wdf.h')},

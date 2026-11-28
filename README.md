@@ -34,7 +34,8 @@
 | 双扬声器与麦克风 | 稳定版 26.11.28.1 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与实时优先级 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益，4×20 ms ADSP 队列防欠载 + PAUSE/RUN 指针同步）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，高负载（Priority 13–15）压测零欠载与声学回环实机验证通过 |
 | 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
 | NFC 近场通信 | 稳定版 26.11.28.4 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）开启 Poll 读写、HCE 主机卡模拟（`SmartCardEmulator`）与 P2P 点对点（`NFC-DEP`/`LLCP`），完成 ST `0x90` <-> NXP `TAG_CMD` `0x80` 双向扇区读写转换与 Type-4A NDEF HCE 卡模拟（支持自定义 `LA_NFCID1`），`Microsoft IFD 0` 读卡、无损扇区写卡恢复、双手机双向模拟卡互刷识别与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
-| 红外遥控发射 | 稳定版 26.11.28.2（搭配 `dada_touch` `26.11.28.1`）基于 QUPv3 Wrapper 2 SE7（`0x0089C000`）纯 GPI-DMA 模式（`gpi_dma2@0x00800000` GPII 1 事件环轮询、SMMU SID `0x436/0x423` 旁路、8 级 DFS 表精确 `1.92 MHz`/`3.20 MHz` SPI 载波调制、`GPIO_29` 空闲强制输出低电平保护），完成 NEC/Samsung/Sony/100 KB 空调长帧 GPI-DMA 定时精度校验、PnP 禁用重启循环以及用户手机相机目测顶部红外灯紫白闪烁实机验证（`ErrorCount=0`） |
+| 红外遥控发射 | 稳定版 26.11.28.3（通过独立 `dada_smmu` 路由服务）基于 QUPv3 Wrapper 2 SE7（`0x0089C000`）纯 GPI-DMA 模式（`gpi_dma2@0x00800000` GPII 1 事件环轮询、SMMU SID `0x436/0x423` 旁路、8 级 DFS 表精确 `1.92 MHz`/`3.20 MHz` SPI 载波调制、`GPIO_29` 空闲强制输出低电平保护），完成 NEC/Samsung/Sony/100 KB 空调长帧 GPI-DMA 定时精度校验、PnP 禁用重启循环以及用户手机相机目测顶部红外灯紫白闪烁实机验证（`ErrorCount=0`） |
+| 独立 SMMU 路由服务 | 稳定版 26.11.28.2（`ROOT\DADASMMU` / `\Device\DadaSmmu`）将 Apps SMMU（`0x15000000`）路由服务从 `dada_touch` 彻底抽离，提供内核态通用 1..4 流映射接口（`DADA_SMMU_MAP_STREAMS_IOCTL`）与全部既有外设（WLAN `26.11.28.1`、Sensors `26.11.28.2`、Audio `26.11.28.2`、IR `26.11.28.3`）托管；`dada_touch`（`26.11.28.2`）已完全清除第三方 SMMU Broker 代码并冻结为纯触摸驱动 |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -63,7 +64,7 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
   `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、
-  `src/dada-audio`、`src/dada-haptics`、`src/dada-nfc` 和 `src/dada-ir` 提供已验证或待实机验证的其他适配。
+  `src/dada-audio`、`src/dada-haptics`、`src/dada-nfc`、`src/dada-ir` 和 `src/dada-smmu` 提供已验证或待实机验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -476,3 +477,18 @@ python3 tools/sign-dada-ir.py --build artifacts/dada-ir-build-new --output artif
 ```
 
 在现有 R49 Windows 11 中使用 `tools/windows11/install-ir.ps1`、`read-ir.ps1`、`send-ir.ps1`（支持 `nec` / `samsung` / `sony12` / `sony15` / `sony20` / `pattern` / `beacon`）与 `rollback-ir.ps1` 即可完成热安装、诊断、红外发射与一键回退。
+
+## 独立 Apps SMMU 路由服务与纯触摸解耦（`dada_smmu`，已实机验证）
+
+为避免新增任何 DMA 外设都需要修改并热重装触摸驱动，`sources/woa-oneplus-ace5-pro/src/dada-smmu`（稳定版 `26.11.28.2`，`ROOT\DADASMMU` / `\Device\DadaSmmu` / `\\.\DadaSmmu`）将 Apps SMMU（`0x15000000`，1 MiB）全局流表管理抽离为独立基础驱动：
+
+- **通用免改驱动接口**：内核态驱动可通过 `DADA_SMMU_MAP_STREAMS_IOCTL`（`0x00222604`）动态申请 1..4 组 `(id, mask)` 物理旁路映射并登记审计标签；驱动自动校验 UFS 路线健康、拒绝触碰 UFS（`0x60`）与 Touch（`0xB6`/`0xA3`）保留 SID、为尚未启动的触摸预留空闲槽、拒绝位掩码重叠冲突并在部分失败时自动回滚，**后续新增任何 DMA 外设既无需修改 `dada_touch`，也无需修改或重装 `dada_smmu`**。
+- **全面迁移与冻结触摸**：`dada_wlan`（`26.11.28.1`）、`dada_sensors`（`26.11.28.2`）、`dada_audio`（`26.11.28.2`）与 `dada_ir`（`26.11.28.3`）已全部迁移至 `\Device\DadaSmmu`；`dada_touch`（`26.11.28.2`）已删除 `smmu_broker` 与所有第三方 Broker IOCTL，冻结为纯触摸驱动（仅在全局 `PlatformLock` 下管理自身 `0xB6`/`0xA3`）。详细实机证据见 [smmu-validation.json](smmu-validation.json)。
+
+```bash
+python3 tools/test-dada-smmu.py --output artifacts/dada-smmu-host-tests-new
+python3 tools/build-dada-smmu.py --kit '/mnt/d/Windows Kits/10' --output artifacts/dada-smmu-build-new
+python3 tools/sign-dada-smmu.py --build artifacts/dada-smmu-build-new --output artifacts/dada-smmu-signed-new
+```
+
+在现有 R49 Windows 11 中使用 `tools/windows11/install-smmu.ps1`、`read-smmu.ps1` 与 `rollback-smmu.ps1` 即可管理并查看所有客户端的实时 SMMU 槽位映射。

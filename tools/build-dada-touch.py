@@ -70,7 +70,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'smmu_broker', 'report_format', 'tcm', 'tap_haptics'):
+    for unit in ('driver', 'entry_trace', 'hummer_spi', 'hummer_rpmh', 'smmu_snapshot', 'report_format', 'tcm', 'tap_haptics'):
         obj = output / (unit + '.obj')
         run(common + ['-c', source / 'drv' / (unit + '.c'), '-o', obj])
         objects.append(obj)

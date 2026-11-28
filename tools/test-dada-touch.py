@@ -28,7 +28,6 @@ def main():
         'report_format': ['report_format'],
         'tap_haptics': ['tap_haptics'],
         'smmu_snapshot': ['smmu_snapshot'],
-        'smmu_broker': ['smmu_broker', 'smmu_snapshot'],
         'spi_fifo': ['spi_fifo'],
         'trace_path': [],
     }

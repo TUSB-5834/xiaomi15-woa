@@ -21,19 +21,20 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "night/dada-fix",
-      "commit": "cac11cf9f3f0e1b1bc78e7ae6beffe916f525702",
+      "commit": "f48ea210e52227bfcf297d78340778c0ac3f3090",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
-      "buildScope": "Dada USB diagnostics, S3910 touch, WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), ST54L NFC (KMDF 1.33 TLMM GPIO32/33 open-drain I2C + GPIO35 CLKREQ wakeup transport and UMDF 2.33 NfcCx0102 Proximity/SmartCard client), QUPv3_2 SE7 GPI-DMA IR blaster (dada_ir + dada_touch SMMU SID 0x436/0x423 broker), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
+      "buildScope": "Dada USB diagnostics, standalone Apps SMMU routing service (dada_smmu), frozen pure S3910 touch (dada_touch), WCN7861 WLAN and Bluetooth, BQ27Z561 battery, physical power/volume keys, PMIH0108 HAP530 haptics (HID SimpleHapticsController + QcomHaptics/DadaHaptics tactile feedback), ST54L NFC (KMDF 1.33 TLMM GPIO32/33 open-drain I2C + GPIO35 CLKREQ wakeup transport and UMDF 2.33 NfcCx0102 Proximity/SmartCard client), QUPv3_2 SE7 GPI-DMA IR blaster (dada_ir via dada_smmu), Xiaomi 15 ADSP/QSH HID Sensor Hub (SMMU cb@3 via dada_smmu + adsp_apps GLINK broker), Xiaomi 15 AudioReach PortCls WaveRT dual CS35L42 stereo speakers and WCD9395 AMIC4 microphone (SMMU cb@1 via dada_smmu); board-specific inputs are validated separately; SCMI CPU frequency discovery and boot-start PEP governor; stock DCS panel brightness/refresh and display-only WDDM miniport",
       "sparsePaths": [
         "src/qcom-audio",
         "src/dada-audio",
         "src/dada-haptics",
         "src/dada-ir",
         "src/dada-nfc",
+        "src/dada-smmu",
         "src/qcom-sensors",
         "src/dada-sensors",
         "src/ti-batt",
@@ -264,8 +265,8 @@
       "0x80000436",
       "0x80000423"
     ],
-    "stableTouchBrokerVersion": "26.11.28.1",
-    "stableIrDriverVersion": "26.11.28.2",
+    "stableTouchBrokerVersion": "26.11.28.2",
+    "stableIrDriverVersion": "26.11.28.3",
     "hostAsanUbsanVerified": true,
     "arm64SignedPackagesVerified": true,
     "exactSpiBitClockTimingVerified": true,
@@ -273,6 +274,22 @@
     "gpio29IdleLowSafetyVerified": true,
     "pnpDisableEnableCycleVerified": true,
     "opticalIrFlashUserVerified": true,
+    "hardwareTested": true
+  },
+  "smmuHardware": {
+    "validationSummary": "smmu-validation.json",
+    "stableBootLabel": "r49",
+    "devicePath": "\\Device\\DadaSmmu",
+    "stableSmmuDriverVersion": "26.11.28.2",
+    "frozenPureTouchVersion": "26.11.28.2",
+    "migratedClients": {
+      "dadaWlan": "26.11.28.1",
+      "dadaSensors": "26.11.28.2",
+      "dadaAudio": "26.11.28.2",
+      "dadaIr": "26.11.28.3"
+    },
+    "genericMapStreamsIoctlVerified": true,
+    "touchDecoupledAndFrozenVerified": true,
     "hardwareTested": true
   },
   "development": {

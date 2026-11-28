@@ -239,7 +239,7 @@ def main():
             'smmuBrokerTarget': '\\Device\\DadaTouchDiag',
         },
         'sourceFiles': {str(p.relative_to(source)): sha(p) for p in sorted(source.rglob('*')) if p.is_file()},
-        'sharedSourceFiles': {'src/dada-touch/drv/smmu_broker.h': sha(source.parent / 'dada-touch/drv/smmu_broker.h')},
+        'sharedSourceFiles': {'src/dada-smmu/abi.h': sha(source.parent / 'dada-smmu/abi.h')},
         'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in binaries},
         'toolHashes': {p: sha(p) for p in (clang, linker)},
         'headers': {str(p): sha(p) for p in (include / 'km/ntddk.h', include / 'km/hidport.h', wdf_include / 'wdf.h')},

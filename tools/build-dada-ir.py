@@ -150,7 +150,7 @@ def main():
         'hardwareId': 'ROOT\\DADAIR',
         'sourceFiles': {str(p.relative_to(source)): sha(p) for p in sorted(source.rglob('*')) if p.is_file()},
         'sharedSourceFiles': {
-            'src/dada-touch/drv/smmu_broker.h': sha(source.parent / 'dada-touch/drv/smmu_broker.h'),
+            'src/dada-smmu/abi.h': sha(source.parent / 'dada-smmu/abi.h'),
             'src/dada-touch/drv/smmu_snapshot.h': sha(source.parent / 'dada-touch/drv/smmu_snapshot.h'),
         },
         'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in (driver, output / 'dada_ir.inf')},
