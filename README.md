@@ -24,7 +24,7 @@
 | 测试签名与 PE 助手 | SYS/CAT 签名及目录成员校验通过；PE 公用证书助手已构建并验证拒绝桌面主机，实际 PE 路径未测试 |
 | ACPI 诊断入口 | 100 字节候选 SSDT 已编译；DSDT 生成脚本要求高于固件的 OEM revision 2，该修订版尚未重新编译或加载 |
 | 完整系统部署 | 官方 26300.9457 ARM64 专业版安装、OOBE、桌面及联网已验证；ESP 测试 PE 保留 |
-| WLAN | WCN7861 驱动和 WlanSvc 在完整 Windows 中运行，扫描、连接及联网已验证 |
+| WLAN | 稳定版 `26.11.28.2`（`NumberOfNetworkInterfaces = 5` + `SecondaryStaConfig = 5`）在完整 Windows 中运行，WCN7861 扫描、连接、联网及原生 Windows 移动热点（Wi-Fi Direct GO SoftAP，2.4 GHz `688.2 Mbps` / 5 GHz `1.4 Gbps` / Auto 双频并发与 ICS `192.168.137.1/24` 启停循环零断线、零硬件错误）均已验证 |
 | 电池显示 | BQ27Z561 电量采样及重启后的系统电池图标已验证；完整充电管理尚未完成 |
 | 蓝牙 | 原机固件适配完成，用户确认搜索和配对成功 |
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
