@@ -30,8 +30,8 @@
 | 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
 | CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
 | 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 稳定版 26.11.26.7 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
-| 双扬声器与麦克风 | 稳定版 26.11.26.9 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，人耳与声学回环实机验证通过 |
+| 传感器 | 稳定版 26.11.28.1 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、音频活跃时实时优先级（Priority 22）adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
+| 双扬声器与麦克风 | 稳定版 26.11.28.1 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与实时优先级 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益，4×20 ms ADSP 队列防欠载 + PAUSE/RUN 指针同步）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，高负载（Priority 13–15）压测零欠载与声学回环实机验证通过 |
 | 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
 | NFC 近场通信 | 稳定版 26.11.28.4 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）开启 Poll 读写、HCE 主机卡模拟（`SmartCardEmulator`）与 P2P 点对点（`NFC-DEP`/`LLCP`），完成 ST `0x90` <-> NXP `TAG_CMD` `0x80` 双向扇区读写转换与 Type-4A NDEF HCE 卡模拟（支持自定义 `LA_NFCID1`），`Microsoft IFD 0` 读卡、无损扇区写卡恢复、双手机双向模拟卡互刷识别与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
 
@@ -341,7 +341,7 @@ SMMU 接口不变。
 `QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
 独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
-`26.11.26.5`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS、
+`26.11.28.1`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS、
 提供受限逆向 FastRPC VFS，并从运行目录动态加载本机 `lightSensorCali.json` 与
 `sm8750_tcs3720_fb.json` 标定参数及同步 `\\.\LCD` 当前亮度；`dada_sensors.sys`
 通过 GLINK/QRTR 采集并上报 11 个 Windows HID 传感器设备。针对本机屏下光感
@@ -370,12 +370,18 @@ python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output 
 
 ## 双扬声器与内置麦克风（R49 + AudioReach WaveRT，已实机验证）
 
-音频驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-audio`（稳定版 `26.11.26.9`），
+音频驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-audio`（稳定版 `26.11.28.1`），
 参考 `dada_linux`（`Xiaomi-dada-tplg.bin`、`cs35l43.c`、`wcd939x.c`、`lpass-tx-macro.c`）
 与同仓库一加 Ace 5 Pro `src/qcom-audio` 实现标准 Windows PortCls WaveRT 立体声扬声器
 与麦克风端点（48 kHz / 16-bit LE / 双声道）。由 `dada_touch`（`26.11.26.1`）提供
 `DADA_SMMU_AUDIO_IOCTL` 为 `cb@1`（SID `0x1001/0x1041`，槽位 124/125）建立共享内存
-映射，由 `dada_sensors`（`26.11.26.7`）提供 `adsp_apps` GLINK 内核态 GPR 收发代理。
+映射，由 `dada_sensors`（`26.11.28.1`）提供 `adsp_apps` GLINK 内核态 GPR 收发代理。
+为消除软件 WDDM 桌面高负载下 `dwm.exe`（Priority 13–15）抢占引起的欠载卡慢与滋滋破音，
+`dada_audio` 音频线程与音频活跃期的 `dada_sensors` GLINK 线程均提升至实时优先级
+`LOW_REALTIME_PRIORITY + 6`（Priority 22），并将 ADSP 在途队列扩至 `4 × 20 ms`（80 ms
+深度 / 60 ms 余量、`0x2000` SHM 步距），同时在 `PAUSE -> RUN` 切换时强制同步环缓冲游标、
+在功放 I2C 上电等待期间持续泵送 ADSP 缓冲；实机 Priority 13–15 满载压测吞吐稳定
+`99.9–100.0%`（0 欠载），DWM 同级负载下声学回环 87/87 窗口连续无断帧（`+83.6 dB` SNR）。
 
 - **双扬声器立体声播放**：投票 RPMh 供电轨（`smpg3`/`ldob15` 1.8V、`smpi7`/`ldoi2`
   1.2V、`bobb1` 3.3V）与 GCC `i2chub0_se0`（`0x00980000`，`gpio64/gpio65`），释放

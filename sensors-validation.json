@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-26T23:14:00+08:00",
+  "recordedAt": "2026-11-28T17:15:00+08:00",
   "device": "Xiaomi 15 dada",
   "soc": "SM8750-AB",
   "branch": "night/dada-fix",
-  "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, adsp_apps GLINK audio broker, reverse FastRPC VFS, 11 HID sensor devices, live TCS3720 10 Hz 4-channel Ambient Light with Behind-OLED screen self-emission compensation (WinRT LightSensor verified on black/white/RGB overlays), IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
+  "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, realtime-boosted adsp_apps GLINK audio broker (Priority 22 when audio active, prioritizing audio GPR dispatch), reverse FastRPC VFS, 11 HID sensor devices, live TCS3720 10 Hz 4-channel Ambient Light with Behind-OLED screen self-emission compensation (WinRT LightSensor verified on black/white/RGB overlays), IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "0c619c21650d190817aa5247590342a2afa0d5d0"
+    "woa-oneplus-ace5-pro": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
@@ -57,31 +57,32 @@
     }
   },
   "hostValidation": {
-    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-audio-merge1/verification.json",
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-261128-1/verification.json",
     "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests-audio-merge1/verification.json",
     "allHostAsanUbsanPassed": true
   },
   "windowsPackages": {
     "sensors": {
-      "version": "26.11.26.7",
-      "publishedInf": "oem46.inf",
+      "version": "26.11.28.1",
+      "publishedInf": "oem50.inf",
       "hardwareId": "ROOT\\DADASENSORS",
       "instanceId": "ROOT\\DEVGEN\\DADASENSORS",
       "kmdfVersion": "1.33",
       "sourceCleanWhenBuilt": true,
-      "sourceCommit": "aa66c93115dbd3b247e45c74d1a761962da2a902",
-      "buildReceipt": "artifacts/dada-sensors-build10/build.json",
-      "signedReceipt": "artifacts/dada-sensors-signed10/verification.json",
-      "unsignedDriverSha256": "ee165615d95424b18e72f5df91a95f74cda9c00dec8e9fe13f91453db1db2510",
-      "signedDriverSha256": "eaeee5afeb0b8944b584a8c8c6ea389770d570354076aace521e2639e02d115e",
-      "driverAuthenticodeSha256": "5b61156a714ae2f4899c61e3d6a3dc8b1ca1dece528eabdf1557e9c5f05a450a",
-      "signedServiceSha256": "a856a2dc56545cad34fe90a3ea7516be11850ddb387cb4564a45dcef96e9d9bd",
+      "sourceCommit": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23",
+      "buildReceipt": "artifacts/dada-sensors-build-261128-1/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed-261128-1/verification.json",
+      "unsignedDriverSha256": "2c6db13e941fe3ff8911d51d99db35cfdbfe1a49e729c14aab2878444f8ac292",
+      "signedDriverSha256": "e0a5f7f780bad2b7e5758f41517c60befd89b5c66d5ec8e934d45f23af5bb00d",
+      "driverAuthenticodeSha256": "a86dd03bda10ca98f427d3b6aa01df6bacd41bc072adc9a22d99a2145ff0116c",
+      "signedServiceSha256": "5243b97d3c0906e3c76dadee9cc1145d49a1919a7b66f2537cf092ebb1433251",
       "serviceAuthenticodeSha256": "23bf3f88a87df58550b0b62fa42f0405dac6f89144c90a6beb465915f7b0e03e",
-      "signedCollectorSha256": "ab5480401997a97b1896db08a3bcb905073fff740829369ef511f7fe677ed94b",
-      "catalogSha256": "d470848be5209540b089cfae8a9f81791f79e4510a6e9fd5f7b85dc5fa5b25d2",
-      "infSha256": "2e01b41f30ae9dd3d230685425152a4a94506e811e4ab290b76501a19ad11615",
+      "signedCollectorSha256": "80dbf1904eb4e14f3739c6e049214cb1c70075b60ff1406782be381814679c77",
+      "catalogSha256": "b2cd6868a2a970abfc033e9ceb1ea3032c30119d71b7e835611eab79c8aec9f9",
+      "infSha256": "a77d9cea9a5aeefe8c96a07eb779e34112046218ebc2e7028d5f878228bb0855",
       "adspAppsAudioGlinkBrokerEnabled": true,
-      "previousSensorsBaselineVersion": "26.11.26.5",
+      "audioActiveRealtimePriorityBoostEnabled": true,
+      "previousSensorsBaselineVersion": "26.11.26.7",
       "nativeTsAwareFlagAbsentVerified": true,
       "signatureAndCatalogMembershipVerified": true
     },

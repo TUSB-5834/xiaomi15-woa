@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-26T23:14:00+08:00",
+  "recordedAt": "2026-11-28T17:15:00+08:00",
   "device": "Xiaomi 15 dada",
   "soc": "SM8750-AB",
   "branch": "night/dada-fix",
-  "status": "Hardware validation passed on stable R49 UEFI (Windows 11 ARM64 26100.9974): PortCls WaveRT stereo playback over AudioReach Secondary MI2S SD1 to dual Cirrus Logic CS35L42 amplifiers (0x40 Bottom/Left, 0x42 Top/Right at conservative 10 dB analog gain, user-confirmed normal) and stereo capture over WCD9395 bottom primary microphone AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 (gpio14) -> TX_MACRO SWR_MIC1 (ADC1 disabled, synchronous Bank 0 -> Bank 1 switch, +87.4 dB 440 Hz acoustic loopback SNR verified)",
+  "status": "Hardware validation passed on stable R49 UEFI (Windows 11 ARM64 26100.9974): PortCls WaveRT stereo playback over AudioReach Secondary MI2S SD1 to dual Cirrus Logic CS35L42 amplifiers (0x40 Bottom/Left, 0x42 Top/Right at conservative 10 dB analog gain) and stereo capture over WCD9395 bottom primary microphone AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 (gpio14) -> TX_MACRO SWR_MIC1 (ADC1 disabled); 26.11.28.1 anti-underrun fix (realtime Priority 22 audio/GLINK worker threads, 4x20ms in-flight ADSP queue, PAUSE->RUN cursor resync, active amp-bringup pumping) verified 99.9-100.0% throughput (0 underruns) under 8-core Priority 9/13/14/15 CPU+memory saturation and +83.6 dB continuous acoustic loopback under DWM-level Priority 13 load",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "0c619c21650d190817aa5247590342a2afa0d5d0"
+    "woa-oneplus-ace5-pro": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
@@ -15,7 +15,7 @@
   },
   "hardwareArchitecture": {
     "driverModel": "PortCls WaveRT (ROOT\\DADAAUDIO)",
-    "pcmFormat": "48000 Hz, 16-bit LE, 2-channel stereo (period 960 frames / 3840 bytes)",
+    "pcmFormat": "48000 Hz, 16-bit LE, 2-channel stereo (period 960 frames / 3840 bytes, 4 in-flight ADSP buffers = 80 ms / 15360 bytes, 0x2000 SHM stride, 200 ms min WaveRT ring)",
     "smmuBroker": {
       "targetDevice": "\\Device\\DadaTouchDiag",
       "ioctl": "DADA_SMMU_AUDIO_IOCTL (0x00222010)",
@@ -96,40 +96,41 @@
     }
   },
   "hostValidation": {
-    "audioAsanUbsanReceipt": "artifacts/dada-audio-host-tests9/verification.json",
-    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-audio-merge1/verification.json",
+    "audioAsanUbsanReceipt": "artifacts/dada-audio-host-tests-261128-1/verification.json",
+    "sensorsAsanUbsanReceipt": "artifacts/dada-sensors-host-tests-261128-1/verification.json",
     "touchAsanUbsanReceipt": "artifacts/dada-touch-host-tests-audio-merge1/verification.json",
     "allHostAsanUbsanPassed": true
   },
   "windowsPackages": {
     "audio": {
-      "version": "26.11.26.9",
+      "version": "26.11.28.1",
       "publishedInf": "oem43.inf",
       "hardwareId": "ROOT\\DADAAUDIO",
       "instanceId": "ROOT\\DEVGEN\\DADAAUDIO",
       "sourceCleanWhenBuilt": true,
-      "buildReceipt": "artifacts/dada-audio-build9/build.json",
-      "signedReceipt": "artifacts/dada-audio-signed9/verification.json",
-      "unsignedDriverSha256": "96072ae664bcc799f7cfb0d272f666fe28937ca7e2c6757fd37c123ffc457740",
-      "signedDriverSha256": "0c16db69b0ae8cfc5a59d2e3c583819a01d82ef99a0b1012958f79ffffc392d1",
-      "driverAuthenticodeSha256": "2b39e3690bc018354f34bbd0de8d0e8d0015fad182d93785e8205d04f5da2e09",
-      "catalogSha256": "d88c41a6cf1469aa9a1759b579631afedb555565284e3a9cc1f287e34bd74131",
-      "infSha256": "619ad088e022c8699409f9af23390a2103e1fb0313475bdbf6879d765a76144f",
+      "sourceCommit": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23",
+      "buildReceipt": "artifacts/dada-audio-build-261128-1/build.json",
+      "signedReceipt": "artifacts/dada-audio-signed-261128-1/verification.json",
+      "unsignedDriverSha256": "c233305e1c7b704d3db5fbc973bdd82fd57ba1fd490403b2fee32c936d3f6f81",
+      "signedDriverSha256": "ddf2887806e3423eaad4a1660988064ba1737529b89873ee90769dda480b3710",
+      "driverAuthenticodeSha256": "70699ddea90a8ce4eea6780af7832c8cf8c3a4d503d76345a4bfdecaa2f34e3a",
+      "catalogSha256": "7e133139a1f937b8978c0e321039499205b0672a90322e4b369887aef9db6b4d",
+      "infSha256": "3253c3c9426bc3525f81186a129413de8f6bba7e2674441c0e097dd8fe064317",
       "nativeTsAwareFlagAbsentVerified": true,
       "signatureAndCatalogMembershipVerified": true
     },
     "sensorsGlinkBrokerUpdate": {
-      "version": "26.11.26.7",
-      "publishedInf": "oem46.inf",
+      "version": "26.11.28.1",
+      "publishedInf": "oem50.inf",
       "hardwareId": "ROOT\\DADASENSORS",
       "instanceId": "ROOT\\DEVGEN\\DADASENSORS",
-      "sourceCommit": "aa66c93115dbd3b247e45c74d1a761962da2a902",
-      "buildReceipt": "artifacts/dada-sensors-build10/build.json",
-      "signedReceipt": "artifacts/dada-sensors-signed10/verification.json",
-      "unsignedDriverSha256": "ee165615d95424b18e72f5df91a95f74cda9c00dec8e9fe13f91453db1db2510",
-      "signedDriverSha256": "eaeee5afeb0b8944b584a8c8c6ea389770d570354076aace521e2639e02d115e",
-      "catalogSha256": "d470848be5209540b089cfae8a9f81791f79e4510a6e9fd5f7b85dc5fa5b25d2",
-      "infSha256": "2e01b41f30ae9dd3d230685425152a4a94506e811e4ab290b76501a19ad11615"
+      "sourceCommit": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23",
+      "buildReceipt": "artifacts/dada-sensors-build-261128-1/build.json",
+      "signedReceipt": "artifacts/dada-sensors-signed-261128-1/verification.json",
+      "unsignedDriverSha256": "2c6db13e941fe3ff8911d51d99db35cfdbfe1a49e729c14aab2878444f8ac292",
+      "signedDriverSha256": "e0a5f7f780bad2b7e5758f41517c60befd89b5c66d5ec8e934d45f23af5bb00d",
+      "catalogSha256": "b2cd6868a2a970abfc033e9ceb1ea3032c30119d71b7e835611eab79c8aec9f9",
+      "infSha256": "a77d9cea9a5aeefe8c96a07eb779e34112046218ebc2e7028d5f878228bb0855"
     },
     "touchSmmuBrokerUpdate": {
       "version": "26.11.26.1",
@@ -235,13 +236,56 @@
         "dft660HzR": 1.75
       }
     ],
+    "antiUnderrunStressAndLoopbackValidation": {
+      "verifiedAt": "2026-11-28T17:14:18+08:00",
+      "rootCausesFixed": [
+        "Elevated dada_audio AudioWorkerMain and audio-active dada_sensors GLINK WorkerThread from default priority 8 to LOW_REALTIME_PRIORITY+6 (priority 22) with IO_SOUND_INCREMENT wake boost so software-WDDM dwm.exe (priority 13-15) cannot starve adsp_apps completions or PCM refills",
+        "Expanded ADSP in-flight DMA queue from 2x20ms (40ms total / 20ms headroom) to 4x20ms (80ms total / 60ms headroom, 0x2000 stride) with matching 15360B FifoSize and 38400B minimum WaveRT ring",
+        "Resynchronized WaveRT ring cursor Offset to TransferredBytes % PcmSize on DadaAudioStreamStart and DadaAudioStreamStop to eliminate PAUSE->RUN wrap-around desync",
+        "Pumped ADSP completions during CS35L42 I2C bring-up (DadaCs35l43StartStream callback) to eliminate startup underrun while preserving strict BCLK-before-unmute ordering and 10 dB safe gain",
+        "Consolidated hot-path PCM16 shift-based scaling and raw/scaled peak detection into one pass and eliminated per-word RtlCopyMemory in ShmWriteWords"
+      ],
+      "beforeFixRepro": {
+        "prio9MemChurnRateBytesPerSec": 165745,
+        "prio9MaxGapMs": 150.3,
+        "prio9DoubleBufferUnderruns": 17,
+        "prio13DwmEquivalentRateBytesPerSec": 6141,
+        "prio13DwmEquivalentSpeedPct": 3.2,
+        "prio14RateBytesPerSec": 133488,
+        "prio14SpeedPct": 69.5
+      },
+      "afterFixVerification": {
+        "idleRateBytesPerSec": 191784,
+        "idleMaxGapMs": 22.2,
+        "prio9MemChurnRateBytesPerSec": 191936,
+        "prio9MaxGapMs": 21.2,
+        "prio13DwmEquivalentRateBytesPerSec": 191930,
+        "prio13DwmEquivalentSpeedPct": 100.0,
+        "prio13MaxGapMs": 22.2,
+        "prio14RateBytesPerSec": 191815,
+        "prio14MaxGapMs": 21.2,
+        "prio15RateBytesPerSec": 191839,
+        "prio15SpeedPct": 99.9,
+        "underrunCountAcrossAllLevels": 0,
+        "pauseResume5xErrors": 0,
+        "dwmStressLoopback20msWindowRmsRange": [
+          2794.8,
+          2854.0
+        ],
+        "dwmStressLoopbackSilentWindows": "0/87",
+        "dwmStressLoopback440HzVs1000HzSnrDb": 83.6
+      }
+    },
     "regressionChecks": {
       "hidSensorChildrenOk": 11,
+      "sensorsDriverStatus": "OK (26.11.28.1)",
       "touchDriverStatus": "OK (26.11.26.1)",
       "displayDriverStatus": "OK (26.11.24.20)",
       "batteryDriverStatus": "OK (26.11.24.1)",
       "keysDriverStatus": "OK (26.11.24.3)",
       "bluetoothDriverStatus": "OK (26.11.24.2)",
+      "hapticsDriverStatus": "OK (26.11.27.2)",
+      "nfcDriverStatus": "OK (26.11.28.4)",
       "wlanConnectedOverSsh": true,
       "visibleDisks": [
         0
