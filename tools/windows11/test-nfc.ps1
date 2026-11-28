@@ -1,5 +1,7 @@
 param(
     [switch]$HardwareSelfTest,
+    [switch]$TestWrite,
+    [int]$TestBlock = 8,
     [int]$WaitCardSeconds = 20
 )
 $ErrorActionPreference = 'Stop'
@@ -65,7 +67,39 @@ public static class DadaNfcTestNative {
         }
     }
 
-    public static string PollCardUid(int waitSeconds) {
+    static int TransmitApdu(IntPtr card, uint proto, byte[] apdu, out byte[] data, out ushort sw) {
+        SCARD_IO_REQUEST pci;
+        pci.dwProtocol = proto;
+        pci.cbPciLength = 8u;
+        byte[] rx = new byte[64];
+        uint rxLen = 64u;
+        int rc = SCardTransmit(card, ref pci, apdu, (uint)apdu.Length, IntPtr.Zero, rx, ref rxLen);
+        if (rc != 0 || rxLen < 2u) {
+            data = new byte[0];
+            sw = 0;
+            return rc != 0 ? rc : -1;
+        }
+        int dlen = (int)rxLen - 2;
+        data = new byte[dlen];
+        if (dlen > 0)
+            Array.Copy(rx, 0, data, 0, dlen);
+        sw = (ushort)((rx[rxLen - 2u] << 8) | rx[rxLen - 1u]);
+        return 0;
+    }
+
+    static bool AuthBlockKeyA(IntPtr card, uint proto, byte block, byte[] key6, out string keyLabel) {
+        keyLabel = BitConverter.ToString(key6);
+        byte[] load = new byte[11];
+        load[0] = 0xFF; load[1] = 0x82; load[2] = 0x00; load[3] = 0x00; load[4] = 0x06;
+        Array.Copy(key6, 0, load, 5, 6);
+        byte[] d; ushort sw;
+        if (TransmitApdu(card, proto, load, out d, out sw) != 0 || sw != 0x9000)
+            return false;
+        byte[] auth = new byte[] { 0xFF, 0x86, 0x00, 0x00, 0x05, 0x01, 0x00, block, 0x60, 0x00 };
+        return TransmitApdu(card, proto, auth, out d, out sw) == 0 && sw == 0x9000;
+    }
+
+    public static string PollCardUid(int waitSeconds, bool testWrite, int testBlock) {
         IntPtr ctx;
         int rc = SCardEstablishContext(2u, IntPtr.Zero, IntPtr.Zero, out ctx);
         if (rc != 0)
@@ -124,7 +158,69 @@ public static class DadaNfcTestNative {
                 uint respLen = (uint)resp.Length;
                 rc = SCardTransmit(card, ref pci, getUid, (uint)getUid.Length, IntPtr.Zero, resp, ref respLen);
                 string uidHex = (rc == 0 && respLen > 0u) ? BitConverter.ToString(resp, 0, (int)respLen) : ("tx_rc=0x" + rc.ToString("x8"));
-                return "CARD_OK reader=" + states[hit].szReader + " proto=" + proto + " ATR=" + atrHex + " UID_APDU=" + uidHex;
+                string summary = "CARD_OK reader=" + states[hit].szReader + " proto=" + proto + " ATR=" + atrHex + " UID_APDU=" + uidHex;
+                if (!testWrite)
+                    return summary;
+
+                bool isTrailer = (testBlock < 128) ? ((testBlock % 4) == 3) : (((testBlock - 128) % 16) == 15);
+                if (testBlock <= 0 || testBlock > 254 || isTrailer)
+                    throw new Exception("Refusing unsafe MIFARE block " + testBlock + " (must be non-zero data block, never sector trailer)");
+
+                byte blk = (byte)testBlock;
+                byte[] keyNdef = new byte[] { 0xD3, 0xF7, 0xD3, 0xF7, 0xD3, 0xF7 };
+                byte[] keyDef  = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+                string keyUsed;
+                if (!AuthBlockKeyA(card, proto, blk, keyNdef, out keyUsed) &&
+                    !AuthBlockKeyA(card, proto, blk, keyDef, out keyUsed)) {
+                    return summary + " WRITE_TEST=AUTH_FAILED(block=" + blk + ")";
+                }
+
+                byte[] orig; ushort sw;
+                if (TransmitApdu(card, proto, new byte[] { 0xFF, 0xB0, 0x00, blk, 0x10 }, out orig, out sw) != 0 ||
+                    sw != 0x9000 || orig.Length != 16) {
+                    return summary + " WRITE_TEST=ORIG_READ_FAILED(sw=0x" + sw.ToString("x4") + ")";
+                }
+                for (int i = 0; i < 16; i++) {
+                    if (orig[i] != 0x00)
+                        return summary + " WRITE_TEST=REFUSED_NONEMPTY_BLOCK(block=" + blk + " orig=" + BitConverter.ToString(orig) + ")";
+                }
+
+                byte[] pattern = System.Text.Encoding.ASCII.GetBytes("DADA-NFC-WR-OK!!");
+                byte[] wrCmd = new byte[21];
+                wrCmd[0] = 0xFF; wrCmd[1] = 0xD6; wrCmd[2] = 0x00; wrCmd[3] = blk; wrCmd[4] = 0x10;
+                Array.Copy(pattern, 0, wrCmd, 5, 16);
+
+                byte[] dummy;
+                ushort wrSw = 0, rdSw = 0, rstSw = 0, rstRdSw = 0;
+                byte[] readback = new byte[0];
+                byte[] restored = new byte[0];
+                try {
+                    if (TransmitApdu(card, proto, wrCmd, out dummy, out wrSw) != 0 || wrSw != 0x9000)
+                        return summary + " WRITE_TEST=WRITE_FAILED(sw=0x" + wrSw.ToString("x4") + ")";
+                    if (TransmitApdu(card, proto, new byte[] { 0xFF, 0xB0, 0x00, blk, 0x10 }, out readback, out rdSw) != 0 ||
+                        rdSw != 0x9000 || readback.Length != 16)
+                        return summary + " WRITE_TEST=VERIFY_READ_FAILED(sw=0x" + rdSw.ToString("x4") + ")";
+                } finally {
+                    byte[] rstCmd = new byte[21];
+                    rstCmd[0] = 0xFF; rstCmd[1] = 0xD6; rstCmd[2] = 0x00; rstCmd[3] = blk; rstCmd[4] = 0x10;
+                    Array.Copy(orig, 0, rstCmd, 5, 16);
+                    TransmitApdu(card, proto, rstCmd, out dummy, out rstSw);
+                    TransmitApdu(card, proto, new byte[] { 0xFF, 0xB0, 0x00, blk, 0x10 }, out restored, out rstRdSw);
+                }
+
+                bool writeMatch = readback.Length == 16;
+                for (int i = 0; writeMatch && i < 16; i++)
+                    writeMatch = (readback[i] == pattern[i]);
+                bool restoreMatch = rstSw == 0x9000 && rstRdSw == 0x9000 && restored.Length == 16;
+                for (int i = 0; restoreMatch && i < 16; i++)
+                    restoreMatch = (restored[i] == orig[i]);
+
+                return summary +
+                    " WRITE_OK=" + (writeMatch && restoreMatch ? "1" : "0") +
+                    " block=" + blk +
+                    " keyA=" + keyUsed +
+                    " written=" + BitConverter.ToString(readback) +
+                    " restored=" + BitConverter.ToString(restored);
             } finally {
                 SCardDisconnect(card, 0u);
             }
@@ -177,7 +273,7 @@ if ($HardwareSelfTest) {
         Start-Sleep -Milliseconds 500
     }
     Write-Host "Waiting up to $WaitCardSeconds seconds for an NFC tag/card near the back camera coil..."
-    $tagResult = [DadaNfcTestNative]::PollCardUid($WaitCardSeconds)
+    $tagResult = [DadaNfcTestNative]::PollCardUid($WaitCardSeconds, [bool]$TestWrite, $TestBlock)
     Write-Host $tagResult
     if (Test-Path "$PSScriptRoot\read-nfc.ps1") {
         & "$PSScriptRoot\read-nfc.ps1"

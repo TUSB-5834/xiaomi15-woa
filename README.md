@@ -3,7 +3,7 @@
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
 可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、线性马达震动、NFC 近场读卡以及亮度和 60/90/120 Hz 显示。
+蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、线性马达震动、NFC 近场读写以及亮度和 60/90/120 Hz 显示。
 
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
@@ -33,7 +33,7 @@
 | 传感器 | 稳定版 26.11.26.7 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
 | 双扬声器与麦克风 | 稳定版 26.11.26.9 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，人耳与声学回环实机验证通过 |
 | 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
-| NFC 近场通信 | 稳定版 26.11.28.2 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）完成 NCI 1.x `0x54` 过滤及 ST `0x90` <-> NXP `TAG_CMD` `0x80`（含 Crypto1 认证与 16B 扇区读取）双向转换，`Microsoft IFD 0` PC/SC ATR+UID 读卡、NDEF 扇区读取与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
+| NFC 近场通信 | 稳定版 26.11.28.3 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）完成 NCI 1.x `0x54` 过滤及 ST `0x90` <-> NXP `TAG_CMD` `0x80`（含 Crypto1 认证、16B 扇区读取与两步 `0xA0` 原子扇区写入）双向转换，`Microsoft IFD 0` PC/SC ATR+UID 读卡、NDEF 扇区读取、无损扇区写入回读恢复与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -430,19 +430,20 @@ Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）及内核控制�
 寄存器写入。
 
 在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下，`sources/woa-oneplus-ace5-pro/src/dada-nfc`
-（稳定版 `26.11.28.2`）采用双层架构并完成实机读卡与跨重启持久性验证：
+（稳定版 `26.11.28.3`）采用双层架构并完成实机读写与跨重启持久性验证：
 1. **`ROOT\DADANFCHW`（`dada_nfc_hw.sys`，KMDF 1.33）**：在打开会话时配置 `GPIO_32/33` 100 kHz 开漏
    I2C 与 `GPIO_35` `WAKEUP_ENABLE`，实现前导 `0x7e` 同步字节剥离、纯地址 NACK 5 次重试、首个
    `CORE_INIT` 前透明下发 `ST54L_PROP_CONFIG`（`2F 02 02 02 01`）激活标准 RF 模式、自动学习并本地缓答
    ST54L 拒绝的 NCI 1.x 遗留配置项（如 `0x54`），以及 **ST 私有 MIFARE Classic `0x90/0x90` 与微软
    `NfcCx` 内置 NXP `TAG_CMD` `0x80/0x80` 的全链路管理面+数据面双向转换**（含 `CORE_INIT_RSP` 能力声明、
    `RF_DISCOVER_MAP_CMD`、`RF_INTF_ACTIVATED_NTF` 4B UID 提取、`0x40` MAD/NDEF/显式密钥 12B Crypto1
-   认证及 `0x10` 16B 扇区读取与超时状态封装）；
+   认证、`0x10` 16B 扇区读取与超时状态封装，以及 `NfcCx` 两步 PC/SC `FF D6` 块写入本地合成 Step-1
+   4-bit ACK `00 00 03 10 0A 00` 并合并为 ST54L 原子 18B `0xA0` 写入）；
 2. **`ROOT\DADANFC`（`dada_nfc.dll`，UMDF 2.33 + `NfcCx0102`）**：链接时使用 `/subsystem:windows` 与
    `/merge:.edata=.edat` 确保 ARM64 导出目录 RVA 4 字节对齐，双句柄异步 Overlapped 桥接 `NfcCx.dll`，
    自动拉起 `SCardSvr` 并枚举 `Microsoft IFD 0` PC/SC 智能卡读卡器与 `Proximity` 近场设备。实机贴放
    MIFARE Classic 1K NDEF 卡片已验证返回 `ATR=3B-8F-80-01-80-4F-0C-A0-00-00-03-06-03-00-01-00-00-00-00-6A`、
-   `UID_APDU=44-D7-3A-F8-90-00` 及完整 NDEF 扇区认证读取（`ErrorCount=0`）。
+   `UID_APDU=44-D7-3A-F8-90-00`、完整 NDEF 扇区认证读取，以及扇区 2 块 8 的 16B 写入、回读一致校验与原值全零无损恢复（`ErrorCount=0`）。
 
 ```bash
 python3 tools/test-dada-nfc.py --output artifacts/dada-nfc-host-tests-new

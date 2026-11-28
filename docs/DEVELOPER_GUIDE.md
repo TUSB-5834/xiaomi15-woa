@@ -579,11 +579,12 @@ scp -r artifacts/audio-signed-dev1/package \
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\install-nfc.ps1 -Incoming C:\Dada\incoming\nfc
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\read-nfc.ps1
 
-  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区），并可导出 NCI 帧跟踪
+  # 交互贴卡读取 ATR 与卡片 UID（将 NFC 卡/门禁卡贴近手机背部镜头右侧线圈区），或对全零空闲非尾块做无损写入+回读+恢复校验，并可导出 NCI 帧跟踪
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -WaitCardSeconds 20
+  powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\test-nfc.ps1 -TestWrite -TestBlock 8 -WaitCardSeconds 20
   powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\nfc\trace-nfc.ps1
   ```
-  核验判据：`ROOT\DEVGEN\DADANFCHW` 与 `ROOT\DEVGEN\DADANFC` 均为 `Status=OK`、`PcscReaders` 列出 `Microsoft IFD 0`、`test-nfc.ps1` 输出 `CARD_OK reader=Microsoft IFD 0 ... ATR=... UID_APDU=...-90-00` 且快照 `ErrorCount=0`、`PllErrorCount=0`。
+  核验判据：`ROOT\DEVGEN\DADANFCHW` 与 `ROOT\DEVGEN\DADANFC` 均为 `Status=OK`、`PcscReaders` 列出 `Microsoft IFD 0`、`test-nfc.ps1` 输出 `CARD_OK reader=Microsoft IFD 0 ... ATR=... UID_APDU=...-90-00`（加 `-TestWrite` 时额外输出 `WRITE_OK=1 ... restored=00-...-00`）且快照 `ErrorCount=0`、`PllErrorCount=0`。
 
 ---
 

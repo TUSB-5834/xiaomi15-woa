@@ -31,7 +31,7 @@ $tailNext = [BitConverter]::ToUInt32($raw, 12)
 "total=$total head=$headCount tailNext=$tailNext"
 function Show-Entry([int]$off) {
     $seq = [BitConverter]::ToUInt32($raw, $off)
-    $dir = if ($raw[$off + 4] -eq 1) { 'TX' } else { 'RX' }
+    $dir = switch ($raw[$off + 4]) { 1 { 'TX ' } 2 { 'RX ' } 3 { 'TX*' } 4 { 'RX*' } default { '?? ' } }
     $len = $raw[$off + 5]
     $n = [Math]::Min([int]$len, 26)
     $hex = if ($n -gt 0) { [BitConverter]::ToString($raw, $off + 6, $n) } else { '' }

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-11-28T07:45:00+08:00",
+  "recordedAt": "2026-11-28T08:19:30+08:00",
   "device": "Xiaomi 15 dada",
   "soc": "SM8750-AB",
   "branch": "night/dada-fix",
-  "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): ST54L hardware self-test, reboot persistence with zero device regression, PC/SC SmartCard reader Microsoft IFD 0 ATR + UID APDU readback (44-D7-3A-F8-90-00), and NfcCx MIFARE Classic 1K Crypto1 MAD/NDEF sector readback all passed with ErrorCount=0 and PllErrorCount=0",
+  "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): ST54L hardware self-test, reboot persistence with zero device regression, PC/SC SmartCard reader Microsoft IFD 0 ATR + UID APDU readback (44-D7-3A-F8-90-00), NfcCx MIFARE Classic 1K Crypto1 MAD/NDEF sector readback, and non-destructive 16-byte sector 2 block 8 write + readback + restore verification all passed with ErrorCount=0 and PllErrorCount=0",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "8dffbc1052a902799c70544eb21e0f6bb5c55886"
+    "woa-oneplus-ace5-pro": "ee3e38dd121b5344db3e8af5d3567d755254ae05"
   },
   "references": {
     "dadaMainlineLinuxSt54l": "reference/dada_linux/drivers/nfc/st54l_i2c.c",
@@ -32,41 +32,42 @@
       "Transparent ST54L_PROP_CONFIG (2F 02 02 02 01) RF-mode arming + 0xA0 reset synchronization before NfcCx's first CORE_INIT",
       "Dynamic learning and local caching/stripping of rejected NCI 1.x config parameters (e.g. CON_DISCOVERY_PARAM 0x54) in CORE_GET/SET_CONFIG",
       "Full bidirectional ST54L MIFARE Classic (0x90/0x90) <-> Windows NfcCx NXP TAG_CMD (0x80/0x80) translation across CORE_INIT_RSP, RF_DISCOVER_MAP_CMD, RF_DISCOVER_NTF, RF_SELECT_CMD, RF_INTF_ACTIVATED_NTF (with 4B UID capture), 0x40 Crypto1 MAD/NDEF/explicit-key auth, and 0x10 XCHG_DATA read/timeout envelopes",
+      "Two-step NfcCx PC/SC MIFARE Classic WRITE (00 00 03 10 A0 <block> + 00 00 11 10 <16B> / 0x31 raw parity) bridged via synthetic Step-1 Conn0 credit + 4-bit ACK (00 00 03 10 0A 00) to ST54L atomic 18-byte 0xA0 write (00 00 12 A0 <block> <16B>), while preserving single-packet Proximity writes",
       "ARM64 UMDF 2.33 PE linker fix (/subsystem:windows without 10.0 bump + /merge:.edata=.edat to keep Export Directory RVA 4-byte aligned for WUDFHost.exe)",
       "LocalService (LS) SDDL grant on \\Device\\DadaNfcHw for WUDFHost.exe dual-handle overlapped transport"
     ]
   },
   "hostValidation": {
-    "nfcAsanUbsanReceipt": "artifacts/dada-nfc-unit-tests9/verification.json",
+    "nfcAsanUbsanReceipt": "artifacts/dada-nfc-unit-tests11/verification.json",
     "allHostAsanUbsanPassed": true
   },
   "windowsPackages": {
-    "stagedDeploymentDirectory": "artifacts/dada-nfc-deploy8",
-    "stagedDeploymentArchive": "artifacts/dada-nfc-deploy8.tar.gz",
+    "stagedDeploymentDirectory": "artifacts/dada-nfc-deploy9",
+    "stagedDeploymentArchive": "artifacts/dada-nfc-deploy9.tar.gz",
     "sourceCleanWhenBuilt": true,
-    "buildReceipt": "artifacts/dada-nfc-build8/build.json",
-    "signedReceipt": "artifacts/dada-nfc-signed8/verification.json",
+    "buildReceipt": "artifacts/dada-nfc-build9/build.json",
+    "signedReceipt": "artifacts/dada-nfc-signed9/verification.json",
     "transportKm": {
-      "version": "26.11.28.2",
+      "version": "26.11.28.3",
       "hardwareId": "ROOT\\DADANFCHW",
       "instanceId": "ROOT\\DEVGEN\\DADANFCHW",
-      "unsignedDriverSha256": "c16025c954876e1a1c95ef5178065bee5904379133347bb8ab908084ebbe9a2d",
-      "signedDriverSha256": "4f0f84de33e3246b6dd3c948271b3a0ac08dee1cada9648c4ddb936f40d9a260",
-      "driverAuthenticodeSha256": "3160270ee075714b63ffc46e2ff4f34d6efff1deafd5bb1530ef4b3479c73282",
-      "catalogSha256": "93a2470e3c73c483ffa79c56764645081596de277ae197f747b9297f0b72408e",
-      "infSha256": "c3b1aeba613c0fcbc05a6fe332fb17d02b7473233e9e331b9d2249f42dde5124",
+      "unsignedDriverSha256": "c97a2a0604ead0713fdfe735d2a649c3ce5c59407928f32c9e0ae5c06792d1e9",
+      "signedDriverSha256": "f85a266cb2fd680d6a4c4e99d37cf29413ccd98660f9a8f3ae5fcd0b4a65b49a",
+      "driverAuthenticodeSha256": "3f28c3d0b4da32950f87788b4606ee08c5f102d0ec3a8445032ad56dc67ae358",
+      "catalogSha256": "c97a854985cd9889b80eb4d18bb7b82551376a9a91bc9b19757f7be1ecdfa76c",
+      "infSha256": "05e75b61df67b17a46c859fe1dbc5b00baab833f4eb9dd88cbd397d3118f0187",
       "nativeTsAwareFlagAbsentVerified": true
     },
     "clientUmdf": {
-      "version": "26.11.28.2",
+      "version": "26.11.28.3",
       "hardwareId": "ROOT\\DADANFC",
       "instanceId": "ROOT\\DEVGEN\\DADANFC",
       "umdfExtension": "NfcCx0102",
       "unsignedDllSha256": "a1fa23bee0659257127370d4bc1a8a21f5d8f7726ca663ea439728fb30c9ab0b",
-      "signedDllSha256": "05d985df2f92104ba629c57bda010136e290ba587ba497d74bcda5092ade84fc",
+      "signedDllSha256": "a219705f42339ba10c4480eb5f8b914bacad9544d6df95761bc409041e77989a",
       "dllAuthenticodeSha256": "59988f37a5a45284057616296558f409e34f83f420176e1c5e88c6915196b708",
-      "catalogSha256": "45519bc3807075e01bd4dfcfe9aeb58b96aff696ecc92d5f7bcdff72e8941b06",
-      "infSha256": "ee4e3116f7e8140f9c4bb30454b79e4c209714ed2d8789c19a1781bd2124cbbe",
+      "catalogSha256": "ba6393cd970002bceaab1bd85ed7dc133a67943d1e1e3df43879968126112713",
+      "infSha256": "97899cab03bfe064b75ca3bb4938bdd330fc266e93fcae7cc48a40dfc8dc7c17",
       "exportFxDriverEntryUmVerified": true
     },
     "signatureAndCatalogMembershipVerified": true
@@ -80,6 +81,7 @@
     "androidModified": false,
     "bootPersistenceReceipt": "artifacts/dada-nfc-runtime-evidence1/boot-persistence-and-regression.json",
     "liveCardValidationReceipt": "artifacts/dada-nfc-runtime-evidence1/live-card-validation.json",
+    "liveCardReadWriteValidationReceipt": "artifacts/dada-nfc-runtime-evidence1/live-card-read-write-validation.json",
     "st54lSelfTest": {
       "status": "0x00000000",
       "identified": 1,
@@ -106,6 +108,10 @@
       "atr": "3B-8F-80-01-80-4F-0C-A0-00-00-03-06-03-00-01-00-00-00-00-6A",
       "uidApdu": "44-D7-3A-F8-90-00",
       "ndefCrypto1SectorReadVerified": true,
+      "mifareClassicBlockWriteReadbackAndRestoreVerified": true,
+      "testedSectorBlock": 8,
+      "writtenPayloadHex": "44-41-44-41-2D-4E-46-43-2D-57-52-2D-4F-4B-21-21",
+      "restoredPayloadHex": "00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00",
       "pllErrorCount": 0,
       "errorCount": 0
     }
