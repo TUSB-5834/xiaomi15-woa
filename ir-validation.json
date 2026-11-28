@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-11-28T18:48:00+08:00",
+  "device": "Xiaomi 15 dada",
+  "soc": "SM8750-AB",
+  "branch": "night/dada-fix",
+  "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): QUPv3 Wrapper 2 SE7 (0x0089C000) pure GPI-DMA SPI IR blaster (gpi_dma2@0x00800000 GPII 1, Apps SMMU SIDs 0x0436/0x0423 via dada_touch broker slots 120/121, 8-level DFS table 19.2..120 MHz, exact 1.92 MHz / 3.20 MHz SPI bit-clock timing, GPIO29 idle-LOW hardware safety, PnP disable/enable cycle, 100 KB long-frame DMA, and user-verified visible purple/white IR emission in smartphone camera) all passed with ErrorCount=0",
+  "sourceCommits": {
+    "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
+    "woa-oneplus-ace5-pro": "cac11cf9f3f0e1b1bc78e7ae6beffe916f525702"
+  },
+  "references": {
+    "dadaAndroidKernelIrSpi": "reference/dada-android-kernel/drivers/media/rc/ir-spi.c",
+    "dadaAndroidKernelSpiGeni": "reference/dada-android-kernel/drivers/spi/spi-msm-geni.c",
+    "dadaAndroidKernelGpi": "reference/dada-android-kernel/drivers/dma/qcom/gpi.c",
+    "ace5ProQcomIr": "reference/woa_oneplus_ace5_pro/src/qcom-ir/driver.c"
+  },
+  "hardwareArchitecture": {
+    "driverModel": "Single-tier ROOT\\DADAIR (KMDF 1.33, \\Device\\DadaIr, \\\\.\\DadaIr) with IOCTL_SNAPSHOT (0x00222500), IOCTL_TRANSMIT_PATTERN (0x00222504), IOCTL_TRANSMIT_RAW (0x00222508), and direct WriteFile support; no R49 UEFI/ACPI/DSDT changes required",
+    "controller": "QUPv3 Wrapper 2 (0x008C0000) SE7 (0x0089C000, size 0x4000), SeProto=1 (SPI), IfDisableRo=0x00000102 (FIFO_IF_DISABLE=1, pure GPI-DMA mode)",
+    "gpiDma": "gpi_dma2@0x00800000 (ee_offset=0x10000, GPII 0..4 at 0x00810000 + 0x4000*n, GpiiEnabledMask=0x1f, selected GPII 1, SCRATCH_0=(pair<<16)|0x17, event-ring polling)",
+    "smmuBroker": "dada_touch (26.11.28.1) DADA_SMMU_IR_IOCTL (0x00222014) maps fixed QUPv3_2 SIDs 0x0436 (gpi_dma2) and 0x0423 (qupv3_2) to UFS physical bypass S2CR (0x00000000) in slots 120/121",
+    "clocks": "GCC vote 0x52010 |= 0x0002000F (wrap2 core/core_2x/m_ahb/s_ahb + s7), dynamic DFS reader at 0x1E8B8 (8 levels: 19.2, 32, 48, 61.44, 64, 96, 100, 120 MHz), default SPI 1.92 MHz (ClkIdx=0, Div=10)",
+    "pinSafety": "TLMM GPIO_29 (0x0F11D000, qup2_se7_l1 MOSI -> IR LED driver) forced to GPIO output LOW (CTL=0x00000200, OUT=0) on prepare, post-transfer, error, D0Exit, and release; switched to SPI MOSI (CTL=0x00000084) strictly during active DMA window with mandatory trailing 0x00 byte",
+    "waveformEncoder": "Active-high 8-bit MSB-first carrier modulator (20..60 kHz carrier, 10..50% duty, up to 150 KB / 600 ms air-conditioner frames) using integer Bresenham phase accumulator and single-write byte streaming into MmNonCached 32-bit DMA memory"
+  },
+  "hostValidation": {
+    "touchBrokerAsanUbsanReceipt": "artifacts/dada-touch-host-tests-261128-1/verification.json",
+    "irCoreAsanUbsanReceipt": "artifacts/dada-ir-host-tests-261128-2/verification.json",
+    "allHostAsanUbsanPassed": true
+  },
+  "windowsPackages": {
+    "sourceCleanWhenBuilt": true,
+    "touchBroker": {
+      "version": "26.11.28.1",
+      "hardwareId": "ACPI\\DAD3910",
+      "buildReceipt": "artifacts/dada-touch-build-261128-1/build.json",
+      "signedReceipt": "artifacts/dada-touch-signed-261128-1/verification.json",
+      "unsignedDriverSha256": "c222280f55ddc4213b7d7e21b7bc35a63fc55bb619135366768f4f659dd593c9",
+      "signedDriverSha256": "0db42459f1c39cac95fa3154f14e5934213b66d692b2c8676b537704909ff4c1",
+      "driverAuthenticodeSha256": "cc2b6c0abbf9a264c447514c0953b7f4a97811dfd43a242fa5a815640e7b0d63",
+      "catalogSha256": "90302703a7429c6d954ee07b98fa258c1e5f8047d51df5e056cd86781ec7fcbc",
+      "infSha256": "85082f5b21109dc95d8896c0c80baa2e89f45c09977678f31931f59441d5e578"
+    },
+    "irDriver": {
+      "version": "26.11.28.2",
+      "hardwareId": "ROOT\\DADAIR",
+      "instanceId": "ROOT\\DEVGEN\\DADAIR",
+      "buildReceipt": "artifacts/dada-ir-build-261128-2/build.json",
+      "signedReceipt": "artifacts/dada-ir-signed-261128-2/verification.json",
+      "unsignedDriverSha256": "3d87d142e0ecd6dbb47f3f8909aa555c537cb2ad0c23e372a98d557588f252e9",
+      "signedDriverSha256": "fd2ec379996b18b6a2d974969c641f207384419d68208dfb8b7b7f9095f8c026",
+      "driverAuthenticodeSha256": "41df890e6642b63c970ae7ec80613d83dd88a6f558601f72fcd5604d13e4cb54",
+      "catalogSha256": "097e8f61dfa7595ed0bf7d0732a0544837e6db2c07f9c3e3887401e29a554e5e",
+      "infSha256": "1549422df077d1b4dd470dea82a0f835e3d8c1a646cf51cd83122ff6e245da56",
+      "nativeTsAwareFlagAbsentVerified": true
+    },
+    "signatureAndCatalogMembershipVerified": true
+  },
+  "hardwareValidation": {
+    "hardwareTested": true,
+    "stableBootLabel": "r49",
+    "windowsKernelVersion": "10.0.26100.9974",
+    "espModified": false,
+    "windowsPartitionsRewritten": false,
+    "androidModified": false,
+    "snapshot": {
+      "hardwareStatus": "0x00000000",
+      "smmuStatus": "0x00000000",
+      "smmuSlots": [120, 121],
+      "smmuS2cr": "0x00000000",
+      "clockStatus": "0x00000000",
+      "gpiStatus": "0x00000000",
+      "seProto": 1,
+      "ifDisableRo": "0x00000102",
+      "gpiiIndex": 1,
+      "gpiiEnabledMask": "0x1f",
+      "dfsEnabled": 1,
+      "dfsRatesHz": [19200000, 32000000, 48000000, 61440000, 64000000, 96000000, 100000000, 120000000],
+      "gpio29IdleCtl": "0x00000200",
+      "ready": 1,
+      "pinned": 0
+    },
+    "transmitTimingBenchmarks": {
+      "raw48000BytesAt1920kHz": { "expectedMs": 200.0, "actualMs": 207.5 },
+      "raw96000BytesAt1920kHz": { "expectedMs": 400.0, "actualMs": 415.83 },
+      "raw96000BytesAt3200kHz": { "expectedMs": 240.0, "actualMs": 252.27 },
+      "beacon100801BytesAt1920kHz": { "expectedMs": 420.0, "actualMs": 426.46 },
+      "nec16317BytesAt1920kHz": { "expectedMs": 67.99, "actualMs": 75.0 },
+      "nec27193BytesAt3200kHz": { "expectedMs": 67.98, "actualMs": 82.16 }
+    },
+    "protocolsAndCycles": {
+      "nec38kHzVerified": true,
+      "sony40kHzVerified": true,
+      "samsung38kHzVerified": true,
+      "longFrame100KBVerified": true,
+      "pnpDisableEnableCycleVerified": true,
+      "tenBurstOpticalBeaconCount": 10,
+      "cumulativeTxCount": 13,
+      "cumulativeTxBytes": 1152321,
+      "errorCount": 0,
+      "opticalIrFlashUserVerifiedInCamera": true
+    }
+  },
+  "proprietaryBlobsInGit": false,
+  "privateKeysInGit": false,
+  "remotePushed": false
+}

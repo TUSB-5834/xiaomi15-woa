@@ -3,7 +3,7 @@
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
 可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、线性马达震动、NFC 近场读写与双向卡模拟以及亮度和 60/90/120 Hz 显示。
+蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、线性马达震动、NFC 近场读写与双向卡模拟、红外遥控发射以及亮度和 60/90/120 Hz 显示。
 
 主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
 `fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
@@ -34,6 +34,7 @@
 | 双扬声器与麦克风 | 稳定版 26.11.28.1 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与实时优先级 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益，4×20 ms ADSP 队列防欠载 + PAUSE/RUN 指针同步）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，高负载（Priority 13–15）压测零欠载与声学回环实机验证通过 |
 | 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
 | NFC 近场通信 | 稳定版 26.11.28.4 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）开启 Poll 读写、HCE 主机卡模拟（`SmartCardEmulator`）与 P2P 点对点（`NFC-DEP`/`LLCP`），完成 ST `0x90` <-> NXP `TAG_CMD` `0x80` 双向扇区读写转换与 Type-4A NDEF HCE 卡模拟（支持自定义 `LA_NFCID1`），`Microsoft IFD 0` 读卡、无损扇区写卡恢复、双手机双向模拟卡互刷识别与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
+| 红外遥控发射 | 稳定版 26.11.28.2（搭配 `dada_touch` `26.11.28.1`）基于 QUPv3 Wrapper 2 SE7（`0x0089C000`）纯 GPI-DMA 模式（`gpi_dma2@0x00800000` GPII 1 事件环轮询、SMMU SID `0x436/0x423` 旁路、8 级 DFS 表精确 `1.92 MHz`/`3.20 MHz` SPI 载波调制、`GPIO_29` 空闲强制输出低电平保护），完成 NEC/Samsung/Sony/100 KB 空调长帧 GPI-DMA 定时精度校验、PnP 禁用重启循环以及用户手机相机目测顶部红外灯紫白闪烁实机验证（`ErrorCount=0`） |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -62,7 +63,7 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
   `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、
-  `src/dada-audio`、`src/dada-haptics` 和 `src/dada-nfc` 提供已验证或待实机验证的其他适配。
+  `src/dada-audio`、`src/dada-haptics`、`src/dada-nfc` 和 `src/dada-ir` 提供已验证或待实机验证的其他适配。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -459,3 +460,19 @@ environment/venv/bin/python3 tools/sign-dada-nfc.py --build artifacts/dada-nfc-b
 在现有 R49 Windows 11 中使用 `tools/windows11/install-nfc.ps1`、`read-nfc.ps1`、`test-nfc.ps1`、
 `emulate-nfc.ps1`、`trace-nfc.ps1` 与 `rollback-nfc.ps1` 即可完成热安装、硬件自检、贴卡读写、HCE 卡片模拟、NCI 帧抓包诊断与一键回退。
 详细证据见 [nfc-validation.json](nfc-validation.json)。
+
+## 红外遥控发射（R49 + QUPv3_2 SE7 GPI-DMA，已实机验证）
+
+小米 15 顶部红外发射器挂在 **QUPv3 Wrapper 2 SE7（`0x0089C000`，`proto = 1` SPI）**，硬件 `FIFO_IF_DISABLE = 1`（纯 GPI-DMA 模式，无 FIFO），使用 `gpi_dma2@0x00800000`（GPII 基址 `0x00810000 + 0x4000 * n`）与 `TLMM GPIO_29`（`0x0F11D000`，`qup2_se7_l1` MOSI）直驱红外发射管。在保持稳定版 **R49** UEFI/ACPI 与 ESP 不变的前提下：
+
+- **`dada_touch`（`26.11.28.1`）** 新增内核态 `DADA_SMMU_IR_IOCTL`（`0x00222014`），在单一 SMMU MMIO 拥有者下为 `gpi_dma2`（SID `0x0436`）与 `qupv3_2`（SID `0x0423`）幂等编程与 UFS 一致的物理旁路（槽位 `120/121`）。
+- **`dada_ir`（`26.11.28.2`，`ROOT\DADAIR`，`\\.\DadaIr`）** 采用事件环轮询（无需 ACPI 中断），投票 GCC Wrapper 2 + S7 时钟（`0x52010 |= 0x0002000F`）并动态读取 `0x1E8B8` 8 级 DFS 频点表（`19.2..120 MHz`），默认以与小米原厂 `consumerir.qcom.so` 一致的 `1.92 MHz`（`ClkIdx=0 / Div=10`）无间隙输出 20–60 kHz 载波调制波形（单帧最高 `150 KB` / `600 ms`，覆盖空调长帧），采用单写流式字节编码避免 `MmNonCached` 读改写开销。为保护红外 LED，驱动在初始化、每帧发射结束、出错、D0Exit 和卸载时均强制将 `GPIO_29` 切回 GPIO 输出低电平（`CTL=0x200`）并在帧尾补零字节。
+- 实机验证：`48 KB`（`200 ms`→`207.5 ms`）、`96 KB`（`400 ms`→`415.8 ms`）、`100.8 KB` 420 ms 信标（`426.5 ms`）精确匹配 `1.92 MHz`/`3.20 MHz` 硬件位时钟，PnP 禁用重启循环与 10 轮连续红外信标（累计 `1,152,321 B`，`ErrorCount=0`）全部通过，用户通过另一部手机相机目测确认小米 15 顶部红外发射窗紫白色闪烁正常。详见 [ir-validation.json](ir-validation.json)。
+
+```bash
+python3 tools/test-dada-ir.py --output artifacts/dada-ir-host-tests-new
+python3 tools/build-dada-ir.py --kit '/mnt/d/Windows Kits/10' --output artifacts/dada-ir-build-new
+python3 tools/sign-dada-ir.py --build artifacts/dada-ir-build-new --output artifacts/dada-ir-signed-new
+```
+
+在现有 R49 Windows 11 中使用 `tools/windows11/install-ir.ps1`、`read-ir.ps1`、`send-ir.ps1`（支持 `nec` / `samsung` / `sony12` / `sony15` / `sony20` / `pattern` / `beacon`）与 `rollback-ir.ps1` 即可完成热安装、诊断、红外发射与一键回退。
