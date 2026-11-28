@@ -13,6 +13,9 @@ import uuid
 from cryptography.hazmat.primitives import serialization
 
 ROOT = Path(__file__).resolve().parent.parent
+ASN1_WHL = ROOT / 'environment/diag-packaging/asn1crypto-1.5.1-py2.py3-none-any.whl'
+if ASN1_WHL.is_file() and str(ASN1_WHL) not in sys.path:
+    sys.path.insert(0, str(ASN1_WHL))
 
 
 def load_module(name, path):
@@ -35,10 +38,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--build', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--allow-dirty', action='store_true', help='Allow signing a work-in-progress build')
     args = parser.parse_args()
     build, output = args.build.resolve(strict=True), args.output.resolve()
     manifest = json.loads((build / 'build.json').read_text())
-    if manifest['sourceDirty'] or manifest['target'] != 'ARM64' or manifest['hardwareId'] != 'ACPI\\DAD3910':
+    if (manifest['sourceDirty'] and not args.allow_dirty) or manifest['target'] != 'ARM64' or manifest['hardwareId'] != 'ACPI\\DAD3910':
         raise ValueError('Require a clean dada ARM64 build')
     for name, item in manifest['binaries'].items():
         if hashlib.sha256((build / name).read_bytes()).hexdigest() != item['sha256']:
