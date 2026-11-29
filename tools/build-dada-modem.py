@@ -165,7 +165,8 @@ def main():
             'FindFirstFileW', 'FindNextFileW', 'FindClose',
             'CreateEventW', 'SetEvent', 'WaitForSingleObject', 'GetCommandLineW', 'Sleep',
             'CreateThread', 'VirtualAlloc', 'VirtualFree',
-            'InitializeCriticalSection', 'EnterCriticalSection', 'LeaveCriticalSection',
+            'InitializeCriticalSection', 'DeleteCriticalSection', 'EnterCriticalSection', 'LeaveCriticalSection',
+            'GetTickCount',
         ],
         'advapi32': [
             'RegisterServiceCtrlHandlerW', 'SetServiceStatus', 'StartServiceCtrlDispatcherW',
@@ -190,18 +191,22 @@ def main():
     proto_obj = output / 'um_proto.obj'
     qproto_obj = output / 'um_qtee_proto.obj'
     qsvc_obj = output / 'um_qtee_svc.obj'
+    mbim_obj = output / 'um_mbim.obj'
+    mbridge_obj = output / 'um_mbim_bridge.obj'
     svc_obj = output / 'um_service.obj'
     col_obj = output / 'um_collector.obj'
     run(um_common + ['-c', source / 'proto.c', '-o', proto_obj])
     run(um_common + ['-c', source / 'qtee_proto.c', '-o', qproto_obj])
     run(um_common + ['-c', source / 'qtee_svc.c', '-o', qsvc_obj])
+    run(um_common + ['-c', source / 'mbim.c', '-o', mbim_obj])
+    run(um_common + ['-c', source / 'mbim_bridge.c', '-o', mbridge_obj])
     run(um_common + ['-c', source / 'service.c', '-o', svc_obj])
     run(um_common + ['-c', source / 'collector.c', '-o', col_obj])
 
     service_bin = output / 'dada_modem_service.exe'
     collector_bin = output / 'dada_modem_collector.exe'
     run([
-        linker, svc_obj, proto_obj, qproto_obj, qsvc_obj,
+        linker, svc_obj, proto_obj, qproto_obj, qsvc_obj, mbim_obj, mbridge_obj,
         output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),

@@ -26,11 +26,13 @@ All three repositories track branch **`night/dada-fix`**:
   - `src/dada-modem/qtee_proto.h`, `src/dada-modem/qtee_proto.c` — Pure C, OS-independent **read-only** RPMB (`8192`) dispatcher, pure in-memory **read-only** SecureFS (`10`) & GPFS (`28672`), MINK-over-QRTR (`5013` `lxcom`), and symmetric 4-TLV `QTEELS` (`1059`) codec
   - `src/dada-modem/qtee_svc.h`, `src/dada-modem/qtee_svc.c` — User-mode QTEE listener thread (`GUID_DEVINTERFACE_UNIFIED_ACCESS_RPMB` / `IOCTL_STORAGE_RPMB_COMMAND` read-only UFS RPMB + memory-loaded PFM licenses + `IPFM uid=119` warm-up)
   - `src/dada-modem/proto.h`, `src/dada-modem/proto.c` — Portable C17 QRTR, QMI TLV, RMTFS (`14`), PD-Mapper (`0x40`), TQFTP (`4096`), IPA QMI, DPM/WDA/WDS, QMAP v5, and DMS/UIM/NAS decoders
-  - `src/dada-modem/service.c` — Freestanding Win32 `dada_modem_service.exe` (QTEE RO listeners + `IPFM` warm-up → IPA-first → MPSS boot → RMTFS/PD-Mapper/TQFTP/IPA-QMI/MINK-5013/QTEELS-1059)
+  - `src/dada-modem/mbim.h`, `src/dada-modem/mbim.c` — Pure C17 MBIM 1.0 Errata + Microsoft MBIMEx 2.0 protocol engine (Basic Connect, SMS, MS Basic Connect Extensions multi-SIM/5G)
+  - `src/dada-modem/mbim_bridge.h`, `src/dada-modem/mbim_bridge.c` — User-mode MBBCx (`\\.\DadaWwan`) ↔ QRTR QMI (`\\.\DadaModem`) bridge thread inside `dada_modem_service.exe`
+  - `src/dada-modem/service.c` — Freestanding Win32 `dada_modem_service.exe` (QTEE RO listeners + `IPFM` warm-up → IPA-first → MPSS boot / live-MPSS auto-attach → RMTFS/PD-Mapper/TQFTP/IPA-QMI/MINK-5013/QTEELS-1059 + MBBCx MBIM bridge)
   - `src/dada-modem/collector.c` — Freestanding Win32 CLI `dada_modem_collector.exe` (`--snapshot`, `--probe`, `--pfm-test`, `--qtee-probe`, `--net-up`, `--net-status`, etc.)
-  - `src/dada-modem/dada_modem.inf` — Signed package INF (`DriverVer=11/29/2026,26.11.29.20`)
-  - `src/dada-wwan/` — Native `NetAdapterCx 2.5` 5G Cellular Adapter (`ROOT\DEVGEN\DADAWWAN`, `DriverVer=26.11.29.2`)
-  - `src/dada-modem/tests/dada_modem_test.c` — Host ASan/UBSan test suite
+  - `src/dada-modem/dada_modem.inf` — Signed package INF (`DriverVer=11/29/2026,26.11.29.24`)
+  - `src/dada-wwan/` — Native **MBBCx 1.0 + NetAdapterCx 2.5 Raw IP** 5G Cellular Adapter (`ROOT\DEVGEN\DADAWWAN`, `DriverVer=26.11.29.4`, `*IfType=243`, `*MediaType=9`, `*PhysicalMediaType=8`, `flpp4, flpp6` / `ppip`)
+  - `src/dada-modem/tests/dada_modem_test.c` — Host ASan/UBSan test suite (incl. MBIMEx 2.0 & SIM BCD)
 - **UEFI submodule (`sources/uefi-sm8750-woa`, commit `f5d3dfb`)**:
   - `Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c` — Signals Qualcomm vendor SCM ExitBootServices cleanup event group `{ 0xC1E2200D, 0xEF9D, 0x448B, { 0xB6, 0x46, 0xCD, 0x6E, 0x5D, 0x27, 0x83, 0xE9 } }` immediately after `gEfiEventExitBootServicesGuid`, releasing UEFI's QTEE objects & `lid=8192` RPMB listener before OS handoff (`dada-woa-r54`).
 
@@ -68,7 +70,16 @@ All three repositories track branch **`night/dada-fix`**:
     - 5G NR SA registered: `radioIf=[12], mcc=460, mnc=11, hasNr5g=1, nr5gRsrp=-89, nr5gSnr=215`
     - Default-route pure-5G (`NextHop = 10.23.114.230`, no `-S` / `--interface`): `ping 223.5.5.5` 4/4 (0% loss, 31–47ms), `https://www.baidu.com` `HTTP/1.1 200 OK`, public IP `183.9.101.114` (`Chinanet`, Guangzhou)
     - Zero regression across `dada_touch` (`ACPI\DAD3910\0`, `26.11.28.2`), `dada_smmu` (`ROOT\DEVGEN\DADASMMU`, `26.11.28.2`), `dada_wwan` (`ROOT\DEVGEN\DADAWWAN`, `26.11.29.2`), and `dada_modem` (`ROOT\DEVGEN\DADAMODEM`).
-- **`v24` (`DriverVer=26.11.29.20`)**: Refactored `QTEELS (1059)` symmetric 4-TLV (`0x01/0x02/0x03/0x04`, max 1052B = `0x41c`) into `qtee_proto.c` with host ASan/UBSan tests using the exact captured live Xiaomi 15 MPSS request frame, test-signed (4/4 verified), and staged on-device at `C:\Dada\incoming\modem-v24`.
+- **`v24` (`DriverVer=26.11.29.20`)**: Refactored `QTEELS (1059)` symmetric 4-TLV (`0x01/0x02/0x03/0x04`, max 1052B = `0x41c`) into `qtee_proto.c` with host ASan/UBSan tests using the exact captured live Xiaomi 15 MPSS request frame.
+
+### Milestone 5 — Native Windows 11 MBBCx 1.0 + MBIMEx 2.0 Cellular & SIM Management
+- **Upgraded `dada_wwan.sys` (`v4`, `26.11.29.4`) to native MBBCx 1.0 + NetAdapterCx 2.5 Raw IP**:
+  - Eliminated synthetic Ethernet headers & ARP responder (`NetPacketLayer2TypeNull`, direct Raw IPv4/IPv6 over QMAP v5).
+  - Pre-service in-kernel MBIM fallback keeps `WwanSvc` responsive during cold boot before `dada_modem_service` starts.
+- **Full MBIM 1.0 + MBIMEx 2.0 ↔ QRTR QMI bridge (`v28`, `26.11.29.24`)**:
+  - Verified live in Windows 11 `netsh mbn` & `Microsoft-Windows-WWAN-SVC-Events/Operational`:
+    - Real IMEI (`QMI DMS GET_IDS`), MPSS firmware revision (strictly capped to MBIM 1.0 30-char limit), real IMSI & ICCID (`QMI UIM READ_TRANSPARENT`), dual-SIM slot mapping/switching (`QMI UIM SWITCH_SLOT`), `LTE, 5G` (`WWAN_DATA_CLASS_5G = 0x40`), `Wwan5GFrequencyRange1`, `RegisterState = Home` (`PreferredDataClasses = 0x60`), real RSRP/SNR signal bars.
+  - **Zero-script native OS dial & Raw IP 5G internet**: Windows 11 natively activated `MBIM_CID_CONNECT (apn=ctnet)`, auto-configured IPv4 (`10.23.114.229/30`), default route (`0.0.0.0/0 -> 10.23.114.230`), and operator DNS (`202.96.128.86`, `202.96.134.133`), passing `ping 223.5.5.5` (4/4, 32–48ms), `https://www.baidu.com` (`HTTP/1.1 200 OK`), and `Chinanet` public IP (`183.9.101.114`) with `txArpReplies = 0`, `txDropped = 0`, `rxDropped = 0`.
 
 ## 4. Safety Red Lines
 

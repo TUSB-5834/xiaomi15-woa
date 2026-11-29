@@ -78,6 +78,7 @@ def main():
         '-DNTDDI_VERSION=0x0a000010', '-D_WIN32_WINNT=0x0a00',
         '-DKMDF_VERSION_MAJOR=1', '-DKMDF_VERSION_MINOR=33',
         '-DNET_VERSION_MAJOR=2', '-DNET_VERSION_MINOR=5',
+        '-DMBB_VERSION_MAJOR=1', '-DMBB_VERSION_MINOR=0',
         '-isystem', builtin,
         '-isystem', str(sdk / 'shared'),
         '-isystem', str(include / 'shared'),
@@ -87,6 +88,7 @@ def main():
         '-isystem', str(include / 'netcx/shared/1.0'),
         '-isystem', str(sdk / 'shared/netcx/shared/1.0'),
         '-isystem', str(include / 'km/netcx/kmdf/adapter/2.5'),
+        '-isystem', str(include / 'km/mbbcx/1.0'),
     ]
 
     km_objs = []
@@ -135,6 +137,7 @@ def main():
         wdf_lib / 'wdfdriverentry.lib',
         wdf_lib / 'wdfldr.lib',
         kernel / 'netcx/kmdf/adapter/2.5/netadaptercxstub.lib',
+        kernel / 'mbbcx/1.0/mbbcxstub.lib',
     ]
     for i, lib in enumerate(km_libs):
         if lib == nt_lib or b'.impcall' not in lib.read_bytes():

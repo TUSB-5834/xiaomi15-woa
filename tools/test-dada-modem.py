@@ -34,6 +34,7 @@ def main():
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
         str(source / 'proto.c'),
         str(source / 'qtee_proto.c'),
+        str(source / 'mbim.c'),
         str(source / 'tests/dada_modem_test.c'),
         '-o', str(binary),
     ]
