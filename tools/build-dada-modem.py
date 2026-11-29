@@ -102,7 +102,7 @@ def main():
         '-isystem', str(include / 'km'), '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include),
     ]
     km_objects = []
-    for unit in ('driver', 'transport', 'mpss_pas'):
+    for unit in ('driver', 'transport', 'mpss_pas', 'ipa', 'qtee'):
         obj = output / f'km_{unit}.obj'
         run(km_common + ['-c', source / f'{unit}.c', '-o', obj])
         km_objects.append(obj)
@@ -161,15 +161,17 @@ def main():
         'kernel32': [
             'ExitProcess', 'GetStdHandle', 'WriteFile', 'ReadFile', 'FlushFileBuffers',
             'CreateFileW', 'CloseHandle', 'GetLastError', 'DeviceIoControl', 'SetFilePointerEx',
-            'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW', 'CopyFileW',
+            'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW', 'CopyFileW', 'DeleteFileW',
             'FindFirstFileW', 'FindNextFileW', 'FindClose',
             'CreateEventW', 'SetEvent', 'WaitForSingleObject', 'GetCommandLineW', 'Sleep',
+            'CreateThread', 'VirtualAlloc', 'VirtualFree',
+            'InitializeCriticalSection', 'EnterCriticalSection', 'LeaveCriticalSection',
         ],
         'advapi32': [
             'RegisterServiceCtrlHandlerW', 'SetServiceStatus', 'StartServiceCtrlDispatcherW',
         ],
         'ucrtbase': [
-            'memcpy', 'memset', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',
+            'memcpy', 'memset', 'memmove', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',
         ],
     }.items():
         def_path = output / f'{dll_name}.def'
@@ -186,22 +188,26 @@ def main():
         '-isystem', str(include / 'km/crt'),
     ]
     proto_obj = output / 'um_proto.obj'
+    qproto_obj = output / 'um_qtee_proto.obj'
+    qsvc_obj = output / 'um_qtee_svc.obj'
     svc_obj = output / 'um_service.obj'
     col_obj = output / 'um_collector.obj'
     run(um_common + ['-c', source / 'proto.c', '-o', proto_obj])
+    run(um_common + ['-c', source / 'qtee_proto.c', '-o', qproto_obj])
+    run(um_common + ['-c', source / 'qtee_svc.c', '-o', qsvc_obj])
     run(um_common + ['-c', source / 'service.c', '-o', svc_obj])
     run(um_common + ['-c', source / 'collector.c', '-o', col_obj])
 
     service_bin = output / 'dada_modem_service.exe'
     collector_bin = output / 'dada_modem_collector.exe'
     run([
-        linker, svc_obj, proto_obj,
+        linker, svc_obj, proto_obj, qproto_obj, qsvc_obj,
         output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),
     ])
     run([
-        linker, col_obj, proto_obj,
+        linker, col_obj, proto_obj, qproto_obj, qsvc_obj,
         output / 'kernel32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(collector_bin),

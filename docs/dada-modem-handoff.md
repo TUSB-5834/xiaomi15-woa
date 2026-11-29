@@ -1,121 +1,121 @@
-# Xiaomi 15 (`dada`, SM8750-AB) Windows 11 ARM64 Baseband / MPSS Handoff
+# Xiaomi 15 (`dada`, SM8750-AB) Windows 11 ARM64 5G Cellular / MPSS Handoff
 
-This document summarizes the standalone **`codex/dada-modem`** branch work for bringing up the integrated **Snapdragon X80 on-SoC MPSS** baseband on **Xiaomi 15 (`dada`, SM8750-AB)** running **Windows 11 ARM64 (`26300.9457`, kernel `26100.9457`)**.
+This document summarizes the standalone **`night/dada-fix`** work that brings up **stable, long-running 5G NR SA cellular internet** on **Xiaomi 15 (`dada`, SM8750-AB / Snapdragon X80 on-SoC MPSS)** running **Windows 11 Pro ARM64 (`26300.9457`, kernel `26100.9457`)**.
 
-## 1. Branch & Code Layout
+## 1. Repository & Code Layout
 
-Both repositories use the dedicated branch **`codex/dada-modem`**:
+All three repositories track branch **`night/dada-fix`**:
 
-- **Main repository (`xiaomi15-woa`, branch `codex/dada-modem`)**:
-  - `tools/test-dada-modem.py` — Host Clang ASan + UBSan protocol unit test runner
+- **Main repository (`xiaomi15-woa`)**:
+  - `tools/test-dada-modem.py` — Host Clang ASan + UBSan protocol unit test runner (`QRTR`, `RMTFS`, `PD-Mapper`, `TQFTP`, `DMS/UIM/NAS`, `IPA/WDA/WDS/QMAP`, `QTEE-RPMB/FS/GPFS/LXCOM/QTEELS`)
   - `tools/build-dada-modem.py` — ARM64 cross-builder (`dada_modem.sys`, `dada_modem_service.exe`, `dada_modem_collector.exe`)
-  - `tools/sign-dada-modem.py` — Native `osslsigncode` Authenticode + `.cat` test-signer & verifier
-  - `tools/collect-dada-modem-android.py` — Strictly read-only Android asset/EFS extractor (supports standard `adb` or local ADB SmartSocket `--adb-server 127.0.0.1:5037`)
-  - `tools/windows11/install-modem.ps1` — Installs `ROOT\DEVGEN\DADAMODEM`, purges stale `dada_modem.inf` DriverStore packages, and verifies DriverStore `dada_modem.sys` SHA-256
-  - `tools/windows11/read-modem.ps1` — Captures snapshot / QMI probe / AT command output
-  - `tools/windows11/rollback-modem.ps1` — Cleanly stops service and removes `ROOT\DEVGEN\DADAMODEM`
+  - `tools/sign-dada-modem.py` — Native `osslsigncode` Authenticode + `.cat` test-signer & 4-way verifier
+  - `tools/build-dada-wwan.py` / `tools/sign-dada-wwan.py` — ARM64 `NetAdapterCx 2.5` 5G NIC driver (`dada_wwan.sys`) cross-builder and signer
+  - `tools/collect-dada-modem-android.py` — Strictly read-only Android asset/EFS extractor
+  - `tools/windows11/install-modem.ps1`, `rollback-modem.ps1`, `read-modem.ps1` — Modem driver & service deployment/diagnostics
+  - `tools/windows11/install-wwan.ps1`, `rollback-wwan.ps1`, `connect-5g.ps1` — 5G NIC deployment and one-click `DPM/WDA/WDS` + IP/DNS/route bringup
   - `docs/dada-modem-handoff.md` — This handoff guide
-- **Driver submodule (`sources/woa-oneplus-ace5-pro`, branch `codex/dada-modem`)**:
-  - `src/dada-modem/abi.h` — Shared IOCTL & snapshot ABI
-  - `src/dada-modem/modem.h` — Hardware constants verified against stock `live.dtb` & `sun_q6v5_pas.c`
-  - `src/dada-modem/driver.c` — KMDF 1.33 entry, `\\.\DadaModem` device & IOCTL dispatcher
-  - `src/dada-modem/mpss_pas.c` — `PASSIVE_LEVEL` MPSS PAS loader, `HYP_MEM_PROTECT_ASSIGN`, AOSS QMP & RPMh rail/BCM voting
-  - `src/dada-modem/transport.c` — SMEM private (`0/1`) & global (`0xFFFE/0xFFFE`) lookup, SMP2P (`435/428`), GLINK-SMEM (`478/479/480`), `IPCRTR` (QRTR) & `DS` (AT)
-  - `src/dada-modem/proto.h`, `src/dada-modem/proto.c` — Portable C17 QRTR v1/v2, QMI TLV, RMTFS (`14`), PD-Mapper / `SERVREG_LOC` (`0x40`), TQFTP (`4096`, RRQ + CoW WRQ), and Phase 2 DMS/UIM/NAS decoders
-  - `src/dada-modem/service.c` — Freestanding Win32 `dada_modem_service.exe` (CoW EFS RMTFS + PD-Mapper + TQFTP)
-  - `src/dada-modem/collector.c` — Freestanding Win32 CLI `dada_modem_collector.exe`
-  - `src/dada-modem/dada_modem.inf` — Signed package INF (`DriverVer=11/28/2026,26.11.28.5`)
-  - `src/dada-modem/tests/dada_modem_test.c` — Host ASan/UBSan tests
+- **Driver submodule (`sources/woa-oneplus-ace5-pro`)**:
+  - `src/dada-modem/abi.h` — Shared IOCTL, snapshot, IPA, and QTEE ABI
+  - `src/dada-modem/modem.h` — Hardware constants verified against stock `live.dtb` & Linux SM8750 drivers
+  - `src/dada-modem/driver.c` — KMDF 1.33 entry, `\\.\DadaModem` device & IOCTL dispatcher (lazy init at boot)
+  - `src/dada-modem/mpss_pas.c` — `PASSIVE_LEVEL` MPSS & IPA PAS loader, `HYP_MEM_PROTECT_ASSIGN`, AOSS QMP, RPMh votes, and waitq-aware `DadaScmCall4Ex`
+  - `src/dada-modem/transport.c` — SMEM private (`0/1`) & global (`0xFFFE/0xFFFE`), SMP2P (`435/428`), GLINK-SMEM (`478/479/480`), `IPCRTR` (QRTR) & `DS` (AT)
+  - `src/dada-modem/ipa.c` — IPA v5.5 + GSI v5.5 hardware bringup, `apps_smmu` broker (`0x4A0`/`0x4A2`), SMEM 497, QMAP v5 TX/RX rings
+  - `src/dada-modem/qtee.c` — EL1 QTEE 5.2 SMCINVOKE bridge (`SHM_BRIDGE`, persistent `KMUTEX`-serialized invoke buffers, listener slot table, clean `DadaQteeCleanup()` release on driver unload)
+  - `src/dada-modem/qtee_proto.h`, `src/dada-modem/qtee_proto.c` — Pure C, OS-independent **read-only** RPMB (`8192`) dispatcher, pure in-memory **read-only** SecureFS (`10`) & GPFS (`28672`), MINK-over-QRTR (`5013` `lxcom`), and symmetric 4-TLV `QTEELS` (`1059`) codec
+  - `src/dada-modem/qtee_svc.h`, `src/dada-modem/qtee_svc.c` — User-mode QTEE listener thread (`GUID_DEVINTERFACE_UNIFIED_ACCESS_RPMB` / `IOCTL_STORAGE_RPMB_COMMAND` read-only UFS RPMB + memory-loaded PFM licenses + `IPFM uid=119` warm-up)
+  - `src/dada-modem/proto.h`, `src/dada-modem/proto.c` — Portable C17 QRTR, QMI TLV, RMTFS (`14`), PD-Mapper (`0x40`), TQFTP (`4096`), IPA QMI, DPM/WDA/WDS, QMAP v5, and DMS/UIM/NAS decoders
+  - `src/dada-modem/service.c` — Freestanding Win32 `dada_modem_service.exe` (QTEE RO listeners + `IPFM` warm-up → IPA-first → MPSS boot → RMTFS/PD-Mapper/TQFTP/IPA-QMI/MINK-5013/QTEELS-1059)
+  - `src/dada-modem/collector.c` — Freestanding Win32 CLI `dada_modem_collector.exe` (`--snapshot`, `--probe`, `--pfm-test`, `--qtee-probe`, `--net-up`, `--net-status`, etc.)
+  - `src/dada-modem/dada_modem.inf` — Signed package INF (`DriverVer=11/29/2026,26.11.29.20`)
+  - `src/dada-wwan/` — Native `NetAdapterCx 2.5` 5G Cellular Adapter (`ROOT\DEVGEN\DADAWWAN`, `DriverVer=26.11.29.2`)
+  - `src/dada-modem/tests/dada_modem_test.c` — Host ASan/UBSan test suite
+- **UEFI submodule (`sources/uefi-sm8750-woa`, commit `f5d3dfb`)**:
+  - `Mu_Basecore/MdeModulePkg/Core/Dxe/DxeMain/DxeMain.c` — Signals Qualcomm vendor SCM ExitBootServices cleanup event group `{ 0xC1E2200D, 0xEF9D, 0x448B, { 0xB6, 0x46, 0xCD, 0x6E, 0x5D, 0x27, 0x83, 0xE9 } }` immediately after `gEfiEventExitBootServicesGuid`, releasing UEFI's QTEE objects & `lid=8192` RPMB listener before OS handoff (`dada-woa-r54`).
 
-## 2. Verified Hardware Contract (Stock `live.dtb` + Live Android `dada`)
-
-All fixed physical regions for Phases 1–2 are already reserved by UEFI (`MemoryMapLib.c` `Dada_Reserved_4` / `Dada_Reserved_5`); **zero UEFI/ESP changes are needed** for Phases 1–2.
+## 2. Verified Hardware & Protocol Contract (`dada`, SM8750-AB)
 
 | Subsystem / Resource | Verified Value on Xiaomi 15 (`dada`) |
 | --- | --- |
-| Baseband | Snapdragon X80 on-SoC MPSS (`ro.baseband=msm`, `MPSS.DE.7.0-CN-6e06ff7bad`, dual SIM) |
-| `modem_dtb.mdt` | PAS `0x26`, `0x9B000000` (512 KiB, span `0x1C000`), from `/vendor/modem_firmware/image/` |
-| `modem.mdt` + `.b00..b42` | PAS `0x04`, `0x8BA00000` (246 MiB, span `0x0E400000` = 228 MiB), from `/vendor/modem_firmware/image/` |
-| `dsm_partition_1` / `_2` | `0x84A00000` (73 MiB) & `0x89300000` (10.5 MiB) -> `HYP_MEM_PROTECT_ASSIGN (0x42000C16, 0x1117)` to `MSS_MSA (0x0F)` RW |
-| RMTFS shared memory | 4 MiB `<4GB` `MmNonCached`, assigned `{HLOS (0x03), MSS_MSA (0x0F)}` RW (3-VM w/ `NAV (0x2B)` returns TZ `0x56`, 2-VM succeeds `0x0`) |
-| Power / QMP / BCMs | AOSS QMP `{class: image, res: load_state, name: modem, val: on}`, RPMh `cx.lvl`, `mss.lvl`, BCMs `CE0`, `SN3`, `SH1`, `MC0` |
-| SMEM partitions | APSS (`0`) ↔ MPSS (`1`) private partition at `0xE7000` (496 KiB); global `0xFFFE/0xFFFE` holds crash reason item `421` |
-| SMP2P | `qcom,smem = <0x1b3 0x1ac>` -> **inbound = `435` (`0x1B3`, MPSS→APSS)**, **outbound = `428` (`0x1AC`, APSS→MPSS)**; 20-byte header; IPCC Client `2` Signal `2` |
-| GLINK-SMEM | Items `478` (desc 32B) / `479` (TX 16 KiB) / `480` (RX), IPCC Client `2` Signal `0`; channels `IPCRTR` (`intents: 0x800×5, 0x2000×3, 0x4400×2`) & `DS` |
-| QRTR Host Services | `RMTFS` (`14`, inst `1`), `SERVREG_LOC` / PD-Mapper (`64 / 0x40`, inst `0x0101`, `modemr.jsn`/`modemuo.jsn` use `qmi_instance_id: 180`), `TQFTP` (`4096`, inst `1`) |
-| Android EFS partitions | `modemst1` (`sdf3`, 8 MiB), `modemst2` (`sdf4`, 8 MiB), `fsg` (`sdf5`, 8 MiB), `fsc` (`sdf6`, 1 MiB) |
-| Phase 3 IPA v5.5+ | `qcom,ipa@3e00000` (`ipa-base=0x3E00000`, `gsi-base=0x3E040000`, `qcom,ipa-hw-ver=0x18`), `ipa_fws` PAS `0x0F` (`0x9B080000` 64 KiB + `0x9B090000` 40 KiB + `fw_ipa_gsi_5.5_p.elf`), `apps_smmu` SIDs `0x4A0`/`0x4A2` |
+| Baseband | Snapdragon X80 on-SoC MPSS (`MPSS.DE.7.0.c5-00042-PAKALA_GEN_PACK-1.119719.115`, dual SIM) |
+| `modem_dtb.mdt` / `modem.mdt` | PAS `0x26` (`0x9B000000`, 512 KiB) & PAS `0x04` (`0x8BA00000`, 246 MiB) |
+| `dsm_partition_1` / `_2` | `0x84A00000` (73 MiB) & `0x89300000` (10.5 MiB) -> `HYP_MEM_PROTECT_ASSIGN` to `MSS_MSA (0x0F)` |
+| RMTFS shared memory | 4 MiB `<4GB` `MmNonCached`, assigned `{HLOS (0x03), MSS_MSA (0x0F)}` RW |
+| SMEM / SMP2P / GLINK | SMEM `0/1` (`0xE7000`, 496 KiB), global crash item `421`; SMP2P `435/428` (IPCC `2/2`); GLINK `478/479/480` (IPCC `2/0`, `IPCRTR` & `DS`) |
+| IPA v5.5 / GSI v5.5 | `ipa@3e00000`, `gsi@3e040000`, `ipa_fws` PAS `0x0F`, `apps_smmu` broker SIDs `0x4A0`/`0x4A2`, QMAP v5 |
+| UEFI `r54` QTEE handoff | `DxeMain.c` signals `C1E2200D-EF9D-448B-B646-CD6E5D2783E9` at `ExitBootServices`, yielding clean `clientEnvId=2` in OS |
+| QTEE 5.2 Listeners (RO) | `10` (`SecureFS`, 20480B SHM), `28672` (`GPFS`, 516096B SHM), `8192` (`RPMB`, 20480B SHM); `CRegisterListenerCBO` kept alive until `DadaQteeCleanup()` |
+| Windows UFS RPMB Path | `\\?\ACPI#QCOM24A5#0#{27447c21-bcc3-4d07-a05b-a3395bb4eee7}` (`GUID_DEVINTERFACE_UNIFIED_ACCESS_RPMB`, `IOCTL_STORAGE_RPMB_COMMAND = 0x002D1C98`), double-layer read-only enforced |
+| QTEE / QRTR Licensing | `IPFM uid=119` warm-up (`op=5` 65B, `op=6` 191B, `op=2` 416B), QRTR `5013` (`MINK_MODEM_OPENER`, `uid=124`), QRTR `1059` (`QTEELS`, symmetric 4-TLV `0x01/0x02/0x03/0x04`, max 1052B = `0x41c`, invokes `IPFM op=4/7`) |
 
-## 3. Live On-Device Results & Exact Current Frontier
+## 3. Live On-Device Verification Results (Xiaomi 15, Windows 11 `26300.9457`)
 
-### Already Verified on Live Xiaomi 15 (`Windows 11 26300.9457 ARM64`)
-- **Full MPSS PAS boot passed with zero BSOD (`v1` & `v4`)**:
-  - `RMTFS` 4 MiB assign2 (`0x0`), `DSM1`/`DSM2` assign (`0x0`), `QMP load_state=modem` (`0x0`), `cx.lvl`/`mss.lvl`/BCMs (`0x0`), `modem_dtb` (`0x26`) + `modem.mdt` (`0x04`) `PAS_INIT_IMAGE` + `PAS_MEM_SETUP` + segments + `PAS_AUTH_AND_RESET` all returned `0x0`.
-- **SMP2P & GLINK verified (`v4`)**:
-  - `smp2pInValid = 1`, `smp2pInEntries = 2`, `smp2pSlaveBits = 0x107` (`ready (0x02) | handover (0x04) | err_ready (0x100) | fatal (0x01)`).
-  - `glinkVersionReady = 1`, `ipcrtrOpen = 1`.
+### Milestone 3A & 3B — 5G Data Plane & Native `NetAdapterCx 2.5` NIC
+- Full `IPA v5.5` / `GSI v5.5` bringup + `DPM`/`WDA`/`WDS` dial-up + QMAP v5 TX/RX bridged to `Xiaomi 15 5G Cellular Adapter` (`ROOT\DEVGEN\DADAWWAN`, `DriverVer=26.11.29.2`).
 
-### Fixed in `v5` (`DriverVer=26.11.28.5`) — Ready for Next Clean Cold Boot Test
-In `v4`, MPSS reached `ready + handover` and opened `IPCRTR`, then hit `fatal (0x01)` with `qrtrTxPackets = 0 / qrtrRxPackets = 0`. Three bugs were fixed in `v5` (compiled, host-tested, and test-signed cleanly, awaiting next cold Windows boot on device):
-1. `GLINK_CMD_INTENT` had been sent before `GLINK_CMD_OPEN`/`OPEN_ACK` completed -> fixed in `transport.c` (`ChanMaybeAdvertiseIntents` now posts 8 `IPCRTR` intents strictly after `OPEN + OPEN_ACK`).
-2. `GLINK_CMD_RX_DONE_REUSE` and `GLINK_CMD_INTENT_REQ_ACK` now use local `Cid` (matching working SM8750 `qcom-audio/link.c`).
-3. Global SMEM partition (`0xFFFE/0xFFFE`) scanning added for item `421` (`SMEM_SSR_REASON_MSS0`) so if MPSS ever hits `fatal`, `crashReason` immediately prints the exact Qualcomm fatal string.
+### Milestone 4 — QTEE Smart Transmit Licensing & Long-Running 5G Stability
+- **Root Cause Solved**: Without UEFI `r54`'s `C1E2200D-EF9D-448B-B646-CD6E5D2783E9` signal at `ExitBootServices`, UEFI's QTEE RPMB listener (`lid=8192`) remained registered and blocked Windows from registering `8192` (`-99`), causing MPSS to hit `rtsar_framework.c:3546:Smart Transmit License Check Failure Code (1, 1, 1)` ~3m40s after going Online.
+- **Exact Linux Parity on Windows 11 (`r54` UEFI, `--pfm-test`)**:
+  - `clientEnvId = 2`, `regRpmb = 0`, `regFs = 0`, `regGpfs = 0`
+  - `IPFM` warm-up: `op5 = (0, 65B)`, `op6 = (0, 191B)`, `op2 = (0, 416B)` (byte-for-byte identical to Linux!)
+  - `cbTotal = 207` (`rpmbReadCalls = 31`, `rpmbReadFrames = 640`, `rpmbRejectedWrites = 0`, `fsCalls = 176`, `fsReadBytes = 1290240`, `fsRejectedWrites = 0`)
+- **Live MPSS Service Bringup & 20+ Minute Stability Acceptance**:
+  - `QTEE_READY reg=(0,0,0) op5=(0,65) op6=(0,191) op2=(0,416)` → `IPA_START started=1` → `MPSS boot IOCTL succeeded` → `IPA_HANDSHAKE_COMPLETE dataEnabled=1 chTx=2 chRx=2`
+  - `MINK5013` served 3x `MODEM_OPEN uid=124` (`ok=1, res=0`); `QTEELS (1059)` served `msg=32 txn=1` via `IPFM op=4` (`ok=1, res=0, in=140, out=155`)
+  - **20+ minutes after Online (25 minutes after MPSS boot, >5x past the 3m40s Smart Transmit deadline)**:
+    - `mpssAlive = 1`, `smp2pSlaveBits = 0x6` (`ready | handover`, **zero `0x01 fatal`**, **zero `rtsar_framework` Assert**)
+    - 5G NR SA registered: `radioIf=[12], mcc=460, mnc=11, hasNr5g=1, nr5gRsrp=-89, nr5gSnr=215`
+    - Default-route pure-5G (`NextHop = 10.23.114.230`, no `-S` / `--interface`): `ping 223.5.5.5` 4/4 (0% loss, 31–47ms), `https://www.baidu.com` `HTTP/1.1 200 OK`, public IP `183.9.101.114` (`Chinanet`, Guangzhou)
+    - Zero regression across `dada_touch` (`ACPI\DAD3910\0`, `26.11.28.2`), `dada_smmu` (`ROOT\DEVGEN\DADASMMU`, `26.11.28.2`), `dada_wwan` (`ROOT\DEVGEN\DADAWWAN`, `26.11.29.2`), and `dada_modem` (`ROOT\DEVGEN\DADAMODEM`).
+- **`v24` (`DriverVer=26.11.29.20`)**: Refactored `QTEELS (1059)` symmetric 4-TLV (`0x01/0x02/0x03/0x04`, max 1052B = `0x41c`) into `qtee_proto.c` with host ASan/UBSan tests using the exact captured live Xiaomi 15 MPSS request frame, test-signed (4/4 verified), and staged on-device at `C:\Dada\incoming\modem-v24`.
 
-## 4. Build, Test, Sign, Extract, and Deploy Commands
+## 4. Safety Red Lines
 
-### Safety Red Lines
-- **NEVER write to raw Android UFS LUNs (`Disk 1..5`: `modem_a`, `modemst1`, `modemst2`, `fsg`, `fsc`)** from Windows. All EFS writes stay isolated in `C:\ProgramData\Dada\Modem\rw\efs\`.
-- **NEVER commit** private extracted firmware, EFS snapshots, `manifest.private.json`, or signing private keys to Git.
+- **NEVER write to raw Android UFS LUNs or RPMB** from Windows:
+  - RPMB writes (`0x103` and any JEDEC request outside `{0x0002, 0x0004, 0x0005}`) are hard-rejected in both `qtee_proto.c` and `qtee_svc.c`.
+  - SecureFS (`10`) and GPFS (`28672`) serve strictly from an in-memory read-only snapshot; all write/create/unlink/rename commands return `EROFS`.
+  - EFS writes stay isolated in `C:\ProgramData\Dada\Modem\rw\efs\`.
+- **NEVER modify or reinstall frozen `dada_touch` / `dada_smmu` (`26.11.28.2`)**.
+- **NEVER commit** private extracted firmware, EFS snapshots, PFM license blobs, `manifest.private.json`, or signing private keys to Git.
+- Keep `dada_modem.sys` and `dada_wwan.sys` lazy-initialized at boot and `dada_modem_service` manual-start (`StartType=3`).
 
-### Host Tests, ARM64 Build, and Test-Signing
+## 5. Build, Test, Sign, and Deploy Commands
+
 ```bash
 # 1. Host Clang ASan + UBSan protocol tests
 python3 tools/test-dada-modem.py --output artifacts/dada-modem-host-tests
 
-# 2. ARM64 driver + service + collector cross-build
+# 2. ARM64 modem driver + service + collector cross-build
 python3 tools/build-dada-modem.py \
-  --kit "<path-to-wdk-26100>/wdk/c" \
+  --kit "<path-to-wdk-26100>" \
   --output artifacts/dada-modem-build
 
-# 3. Native osslsigncode Authenticode + .cat signing & verification
+# 3. Native osslsigncode Authenticode + .cat signing & 4-way verification
 PYTHONPATH=environment/diag-packaging/asn1crypto-1.5.1-py2.py3-none-any.whl \
 python3 tools/sign-dada-modem.py \
   --build artifacts/dada-modem-build \
   --output artifacts/dada-modem-signed
+
+# 4. ARM64 NetAdapterCx 2.5 5G NIC build & sign
+python3 tools/build-dada-wwan.py --kit "<path-to-wdk-26100>" --output artifacts/dada-wwan-build
+PYTHONPATH=environment/diag-packaging/asn1crypto-1.5.1-py2.py3-none-any.whl \
+python3 tools/sign-dada-wwan.py --build artifacts/dada-wwan-build --output artifacts/dada-wwan-signed
 ```
 
-### Read-Only Asset Extraction from Rooted Android (Keep Outside Git!)
-```bash
-python3 tools/collect-dada-modem-android.py \
-  --adb-server 127.0.0.1:5037 \
-  --include-efs \
-  --output /path/outside/git/modem-assets-private
-```
-Stage the extracted `ro/` directory (`firmware/`, `pd/`, `rfs/`, `efs/`) onto the phone at `C:\ProgramData\Dada\Modem\ro\`.
-
-### On-Device Windows 11 Installation & Diagnostics (Elevated PowerShell)
+### On-Device Windows 11 Deployment (UEFI `r54`+, Elevated PowerShell)
 ```powershell
-# Install / upgrade driver & service (purges stale dada_modem.inf and verifies DriverStore SHA-256)
-.\install-modem.ps1 -Incoming C:\Dada\incoming\modem-v5 -StartService
+# Stage read-only Android assets once at C:\ProgramData\Dada\Modem\ro\{firmware,pd,rfs,efs,pfm\licenses}
 
-# Inspect MPSS/SMP2P/GLINK/QRTR state, QMI DMS/UIM/NAS, and AT channel
-.\read-modem.ps1 -ProbeQmi -At ATI
+# Install / upgrade modem driver + service & 5G NIC
+.\install-modem.ps1 -Incoming C:\Dada\incoming\modem-v24 -StartService
+.\install-wwan.ps1 -Incoming C:\Dada\incoming\wwan-v2
 
-# Check traces
-Get-Content C:\ProgramData\Dada\Modem\mpss-boot-trace.txt
-Get-Content C:\ProgramData\Dada\Modem\service-log.txt
+# Dial 5G and configure IPv4 / DNS / route
+.\connect-5g.ps1 -Apn ctnet
 
-# Rollback cleanly
-.\rollback-modem.ps1
+# Diagnostics
+C:\Dada\dada_modem_collector.exe --snapshot
+C:\Dada\dada_modem_collector.exe --probe
+C:\Dada\dada_modem_collector.exe --net-status
 ```
-
-## 5. Recommended Next Steps for Continuation
-
-1. **Test `v5` on a clean cold Windows 11 boot** (important: `PAS_SHUTDOWN` returns TZ `-3145800` after an earlier failed boot, so always test from a clean cold Windows reboot until SMP2P `stop` / `stop-ack` graceful shutdown is wired up).
-2. **Verify QRTR / RMTFS / PD-Mapper / TQFTP bringup**:
-   - Confirm `smp2pSlaveBits` stays `0x106` (no `0x01 fatal` bit), `qrtrRxPackets > 0`, `service-log.txt` logs `Served RMTFS/PD-Mapper/TQFTP`, and `servers[]` lists MPSS QMI services (`DMS=2`, `NAS=3`, `UIM=11`, `WDS=1`, `WMS=5`, `WDA=26`).
-   - If `0x01 fatal` still fires, read `crashReason` from `--snapshot` (now wired to global SMEM `421`) to see the exact MPSS subsystem complaint.
-   - If `qrtrTxPackets` is still `0`, inspect whether MPSS uses `GLINK_FEATURE_INTENTLESS` or requires a specific `GLINK_CMD_RX_INTENT_REQ` sequence on `IPCRTR`.
-3. **Phase 2 Completion**: Validate live `DMS` (`GetModel`/`GetRev`/`SetOperatingMode(0)`), `UIM` (`GetCardStatus` SIM present), `NAS` (`GetServingSystem` PLMN/4G/5G + `GetSignalInfo`), and add `WMS` SMS send/receive.
-4. **Phase 3 (4G/5G Data Plane)**: Implement `IPA v5.5+` (`0x03E00000`) + `GSI` (`0x03E04000`) + `ipa_fws` (`PAS 0x0F`, `fw_ipa_gsi_5.5_p.elf`) + `dada_touch` SMMU broker (`0x4A0`/`0x4A2`) + `QMI WDS`/`WDA` + `QMAP` + `NetAdapterCx 2.5`.
-5. **Phase 4 (Native Cellular UI & Dual-Boot Regression)**: Wrap control + data plane in `MBBCx` for native Windows 11 Cellular Settings/Taskbar UI, and verify Android dual-boot IMEI/5G/VoLTE remain untouched.

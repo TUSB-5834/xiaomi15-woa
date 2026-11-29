@@ -33,6 +33,7 @@ def main():
         compiler, '-std=c17', '-Wall', '-Wextra', '-Werror',
         '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
         str(source / 'proto.c'),
+        str(source / 'qtee_proto.c'),
         str(source / 'tests/dada_modem_test.c'),
         '-o', str(binary),
     ]
