@@ -94,6 +94,10 @@ All three repositories track branch **`night/dada-fix`**:
     - Single-stream Tencent CDN: `1.93 Mbps` -> **`24.15 Mbps`** (`12.5×`); Aliyun single: **`25.27 Mbps`**;
     - 4-stream concurrent Tencent CDN: **`96.64 Mbps` (`11.52 MB/s`, `146.96 MB` in `12.76s`)**; Aliyun 4-stream: **`86.50 Mbps`**;
     - Kernel counters across `173,192` RX packets / `33,837` TX packets: **`rxDropped = 0`**, **`txDropped = 0`**, IPA **`rxDropped = 0`**; latency `25–46 ms` (0% loss across 191 pings).
+  - **Live benchmark after cold boot onto `dada_modem v34` + `dada_wwan v6`** (50 µs NAPI poll + 128 DMA pools active):
+    - 1 / 4 / 8 / 12-stream Tencent CDN scaling: `23.49 Mbps` → `98.50 Mbps` → `200.66 Mbps` → **`238.89 Mbps` (`28.48 MB/s`, `290.91 MB` in `10.22s`)**; 4-stream Cloudflare upload: **`14.53 Mbps`**;
+    - Cumulative `737,240` RX packets / `198,858` TX packets (~1.1 GB): **`rxDropped = 0`**, **`txDropped = 0`**, IPA **`rxDropped = 0`**, `gsiErrorLog = 0x0`.
+  - **`dada_modem v35` (`26.11.29.31`)**: Fixed `IpaPollModemTxCompletions` unlocked `rp` read race in `ipa.c`, and switched `dada_modem.inf` (`ModemDaemonService`) to `StartType=2` + `DelayedAutoStart=1` so Windows SCM natively starts and manages `dada_modem_service.exe` from DriverStore on every boot (with `5s / 10s / 30s` crash auto-restart recovery).
 
 ## 4. Safety Red Lines
 
@@ -103,7 +107,7 @@ All three repositories track branch **`night/dada-fix`**:
   - EFS writes stay isolated in `C:\ProgramData\Dada\Modem\rw\efs\`.
 - **NEVER modify or reinstall frozen `dada_touch` / `dada_smmu` (`26.11.28.2`)**.
 - **NEVER commit** private extracted firmware, EFS snapshots, PFM license blobs, `manifest.private.json`, or signing private keys to Git.
-- Keep `dada_modem.sys` and `dada_wwan.sys` lazy-initialized at boot and `dada_modem_service` manual-start (`StartType=3`).
+- Keep `dada_modem.sys` and `dada_wwan.sys` lazy-initialized at boot (`dada_modem_service` runs via Windows `AUTO_START (DELAYED)` from DriverStore).
 
 ## 5. Build, Test, Sign, and Deploy Commands
 
