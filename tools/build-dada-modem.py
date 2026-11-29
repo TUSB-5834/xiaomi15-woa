@@ -170,6 +170,8 @@ def main():
         ],
         'advapi32': [
             'RegisterServiceCtrlHandlerW', 'SetServiceStatus', 'StartServiceCtrlDispatcherW',
+            'OpenSCManagerW', 'OpenServiceW', 'ControlService', 'StartServiceW',
+            'QueryServiceStatus', 'CloseServiceHandle',
         ],
         'ucrtbase': [
             'memcpy', 'memset', 'memmove', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',

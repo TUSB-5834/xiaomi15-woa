@@ -80,6 +80,13 @@ All three repositories track branch **`night/dada-fix`**:
   - Verified live in Windows 11 `netsh mbn` & `Microsoft-Windows-WWAN-SVC-Events/Operational`:
     - Real IMEI (`QMI DMS GET_IDS`), MPSS firmware revision (strictly capped to MBIM 1.0 30-char limit), real IMSI & ICCID (`QMI UIM READ_TRANSPARENT`), dual-SIM slot mapping/switching (`QMI UIM SWITCH_SLOT`), `LTE, 5G` (`WWAN_DATA_CLASS_5G = 0x40`), `Wwan5GFrequencyRange1`, `RegisterState = Home` (`PreferredDataClasses = 0x60`), real RSRP/SNR signal bars.
   - **Zero-script native OS dial & Raw IP 5G internet**: Windows 11 natively activated `MBIM_CID_CONNECT (apn=ctnet)`, auto-configured IPv4 (`10.23.114.229/30`), default route (`0.0.0.0/0 -> 10.23.114.230`), and operator DNS (`202.96.128.86`, `202.96.134.133`), passing `ping 223.5.5.5` (4/4, 32–48ms), `https://www.baidu.com` (`HTTP/1.1 200 OK`), and `Chinanet` public IP (`183.9.101.114`) with `txArpReplies = 0`, `txDropped = 0`, `rxDropped = 0`.
+- **Win11 Settings / Quick Settings "No Service" & Signal Drop Root-Cause Fixes (`dada_wwan v5` `26.11.29.5` + `dada_modem v33` `26.11.29.29`)**:
+  - Fixed `MBIM_SMS_CONFIGURATION_INFO` fixed header from `20B` to exact `24B` (USB-IF MBIM 1.0 Table 10-108, eliminating `mbbcx.sys` 2.5-minute stall on SMS config query).
+  - Fixed `MBIM_RSRP_SNR_INFO` field order (`RSRP, SNR, RsrpThreshold, SnrThreshold, SystemType` per MBIMEx 2.0, preventing signal dropping to `0% (-113 dBm)` after `CID_SIGNAL_STATE`).
+  - Eliminated 7–30s MBIM command stalls & `WwanSvc` timeouts: `mbim_bridge` now opens a dedicated `\\.\DadaModem` handle (no longer serializing behind the main thread's synchronous 100ms `QRTR_RX_IOCTL` `FileObject` lock) and answers MBIM queries in `0 ms` from cached state refreshed every 5s.
+  - Added `MBIM_CID_EMERGENCY_MODE (24)`, `MBIM_PIN_INFO` `0xFFFFFFFF` remaining attempts when unlocked, `MBIMRegistrationFlagPacketServiceAutomaticAttach (0x02)` + `LTE|5G` `AvailableDataClasses`, `5000ms` timeout for `WDS START_NET`, and automatic one-shot `WwanSvc` refresh when cold-boot kernel fallback was used.
+  - Removed runtime `NetAdapterSetLinkLayerMtuSize` call inside `DADA_WWAN_SET_LINK_IOCTL` in `dada_wwan.c` (calling it after `NetAdapterStart` tore down and rebound queues, aborting in-flight `MBIM_CID_CONNECT` with `0xC0040003`).
+  - **Live WinRT + `netsh mbn` + 5G verification**: `MobileBroadbandModem` sustained `Status=DeviceReady`, `MEID=866673074333102`, `FW=MPSS.DE.7.0.c5-00042-PAKALA_GE`, `NetRegState=Home`, `RegProviderName=China Telecom (46011)`, `RegDataClass=NewRadioNonStandalone`, `Signal=45% (-85 dBm)`, `netsh mbn show connection` = `已连接 / 主页 / 5G / ctnet`, `ping 223.5.5.5` 4/4 (30–46ms, 0% loss), `https://www.baidu.com` `HTTP/1.1 200 OK`.
 
 ## 4. Safety Red Lines
 
