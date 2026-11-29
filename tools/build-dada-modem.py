@@ -168,13 +168,14 @@ def main():
             'CreateThread', 'VirtualAlloc', 'VirtualFree', 'LocalFree',
             'CreateNamedPipeW', 'ConnectNamedPipe', 'DisconnectNamedPipe', 'GetOverlappedResult', 'CancelIoEx',
             'InitializeCriticalSection', 'DeleteCriticalSection', 'EnterCriticalSection', 'LeaveCriticalSection',
-            'GetTickCount',
+            'GetTickCount', 'GetCurrentProcess',
         ],
         'advapi32': [
             'RegisterServiceCtrlHandlerW', 'SetServiceStatus', 'StartServiceCtrlDispatcherW',
             'OpenSCManagerW', 'OpenServiceW', 'ControlService', 'StartServiceW',
             'QueryServiceStatus', 'CloseServiceHandle',
             'ConvertStringSecurityDescriptorToSecurityDescriptorW',
+            'OpenProcessToken', 'AdjustTokenPrivileges',
         ],
         'ucrtbase': [
             'memcpy', 'memset', 'memmove', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',
