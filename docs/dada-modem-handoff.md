@@ -87,6 +87,13 @@ All three repositories track branch **`night/dada-fix`**:
   - Added `MBIM_CID_EMERGENCY_MODE (24)`, `MBIM_PIN_INFO` `0xFFFFFFFF` remaining attempts when unlocked, `MBIMRegistrationFlagPacketServiceAutomaticAttach (0x02)` + `LTE|5G` `AvailableDataClasses`, `5000ms` timeout for `WDS START_NET`, and automatic one-shot `WwanSvc` refresh when cold-boot kernel fallback was used.
   - Removed runtime `NetAdapterSetLinkLayerMtuSize` call inside `DADA_WWAN_SET_LINK_IOCTL` in `dada_wwan.c` (calling it after `NetAdapterStart` tore down and rebound queues, aborting in-flight `MBIM_CID_CONNECT` with `0xC0040003`).
   - **Live WinRT + `netsh mbn` + 5G verification**: `MobileBroadbandModem` sustained `Status=DeviceReady`, `MEID=866673074333102`, `FW=MPSS.DE.7.0.c5-00042-PAKALA_GE`, `NetRegState=Home`, `RegProviderName=China Telecom (46011)`, `RegDataClass=NewRadioNonStandalone`, `Signal=45% (-85 dBm)`, `netsh mbn show connection` = `已连接 / 主页 / 5G / ctnet`, `ping 223.5.5.5` 4/4 (30–46ms, 0% loss), `https://www.baidu.com` `HTTP/1.1 200 OK`.
+- **5G High-Throughput & Zero-Drop Data-Plane Optimization (`dada_wwan v6` `26.11.29.6` + `dada_modem v34` `26.11.29.30`)**:
+  - `dada_wwan.c`: enlarged rings (`WWAN_RX_SLOTS=2048`, `WWAN_TX_SLOTS=512`), batched QMAP RX dequeue/enqueue under a single spinlock + single `NetRxQueueNotifyMoreReceivedPacketsAvailable`, `LOW_REALTIME_PRIORITY` workers, TX `STATUS_DEVICE_BUSY` retry, and `2.5 Gbps` link-speed reporting for generous TCP auto-tuning.
+  - `ipa.c` (`v34`): enlarged GSI DMA pools (`128` modem RX / `128` modem TX / `256` RX queue slots), `7KB / 200us` QMAP v5 aggregation, and NAPI-style `50 µs` adaptive active-window polling (bypassing Windows' default `15.625 ms` timer tick while keeping idle CPU at `0%`).
+  - **Live benchmark after hot-upgrading `dada_wwan v6`** (still on pre-reboot `dada_modem.sys`, hitting its `~98 Mbps` 15.6ms-tick ceiling):
+    - Single-stream Tencent CDN: `1.93 Mbps` -> **`24.15 Mbps`** (`12.5×`); Aliyun single: **`25.27 Mbps`**;
+    - 4-stream concurrent Tencent CDN: **`96.64 Mbps` (`11.52 MB/s`, `146.96 MB` in `12.76s`)**; Aliyun 4-stream: **`86.50 Mbps`**;
+    - Kernel counters across `173,192` RX packets / `33,837` TX packets: **`rxDropped = 0`**, **`txDropped = 0`**, IPA **`rxDropped = 0`**; latency `25–46 ms` (0% loss across 191 pings).
 
 ## 4. Safety Red Lines
 
