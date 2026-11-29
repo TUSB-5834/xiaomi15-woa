@@ -193,6 +193,9 @@ def main():
     proto_obj = output / 'um_proto.obj'
     qproto_obj = output / 'um_qtee_proto.obj'
     qsvc_obj = output / 'um_qtee_svc.obj'
+    ims_obj = output / 'um_ims_dcm.obj'
+    imssvc_obj = output / 'um_ims_dcm_svc.obj'
+    wms_obj = output / 'um_wms.obj'
     mbim_obj = output / 'um_mbim.obj'
     mbridge_obj = output / 'um_mbim_bridge.obj'
     svc_obj = output / 'um_service.obj'
@@ -200,6 +203,9 @@ def main():
     run(um_common + ['-c', source / 'proto.c', '-o', proto_obj])
     run(um_common + ['-c', source / 'qtee_proto.c', '-o', qproto_obj])
     run(um_common + ['-c', source / 'qtee_svc.c', '-o', qsvc_obj])
+    run(um_common + ['-c', source / 'ims_dcm.c', '-o', ims_obj])
+    run(um_common + ['-c', source / 'ims_dcm_svc.c', '-o', imssvc_obj])
+    run(um_common + ['-c', source / 'wms.c', '-o', wms_obj])
     run(um_common + ['-c', source / 'mbim.c', '-o', mbim_obj])
     run(um_common + ['-c', source / 'mbim_bridge.c', '-o', mbridge_obj])
     run(um_common + ['-c', source / 'service.c', '-o', svc_obj])
@@ -208,7 +214,7 @@ def main():
     service_bin = output / 'dada_modem_service.exe'
     collector_bin = output / 'dada_modem_collector.exe'
     run([
-        linker, svc_obj, proto_obj, qproto_obj, qsvc_obj, mbim_obj, mbridge_obj,
+        linker, svc_obj, proto_obj, qproto_obj, qsvc_obj, ims_obj, imssvc_obj, wms_obj, mbim_obj, mbridge_obj,
         output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),
