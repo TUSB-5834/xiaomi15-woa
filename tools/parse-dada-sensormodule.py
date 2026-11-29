@@ -119,8 +119,15 @@ def parse_sensormodule(path: Path, export_mode_regs: int | None = None):
     hts_reg, exp_reg = struct.unpack_from('<2I', p1, 0xc4)
     gain_reg = struct.unpack_from('<I', p1, 0xdc)[0]
 
-    # Stream on/off & group hold arrays
+    # Stream on/off & group hold arrays + initSettings wrapper
     son_cnt, son_rid, soff_cnt, soff_rid, gho_cnt, gho_rid, ghf_cnt, ghf_rid = struct.unpack_from('<8I', p1, 0x200)
+    init_set_cnt, init_set_rid = struct.unpack_from('<2I', p1, 0x248)
+    init_regs = []
+    if init_set_cnt and init_set_rid in recs:
+        is_off, is_sz, _ = recs[init_set_rid]
+        if is_sz >= 20:
+            _, _, _, init_cnt, init_rid = struct.unpack_from('<5I', p1, is_off)
+            init_regs = decode_reg_array(p1, recs, init_cnt, init_rid)
 
     # Resolution table wrapper at p1+0x15c
     res_wrap_rid = struct.unpack_from('<I', p1, 0x15c)[0]
@@ -176,7 +183,7 @@ def parse_sensormodule(path: Path, export_mode_regs: int | None = None):
                         entry['regSettings'] = decode_reg_array(p1, recs, reg_cnt, reg_rid)
                     modes.append(entry)
 
-    return {
+    out = {
         'file': path.name,
         'bytes': len(data),
         'parserVersion': parser_ver,
@@ -202,6 +209,7 @@ def parse_sensormodule(path: Path, export_mode_regs: int | None = None):
         },
         'powerUpSequence': decode_power(pu_cnt, pu_rid),
         'powerDownSequence': decode_power(pd_cnt, pd_rid),
+        'initSettingsCount': len(init_regs),
         'streamOnSettings': decode_reg_array(p1, recs, son_cnt, son_rid),
         'streamOffSettings': decode_reg_array(p1, recs, soff_cnt, soff_rid),
         'groupHoldOnCount': gho_cnt,
@@ -209,6 +217,49 @@ def parse_sensormodule(path: Path, export_mode_regs: int | None = None):
         'modeCount': len(modes),
         'modes': modes,
     }
+    if export_mode_regs is not None:
+        out['initSettings'] = init_regs
+    return out
+
+
+def export_dsrg(parsed: dict, mode_index: int, out_path: Path, settle_cnt: int = 0) -> None:
+    mode = parsed['modes'][mode_index]
+    st0 = mode['streams'][0]
+    width = int(st0['width'])
+    height = int(st0['height'])
+    bits = int(st0['bitWidth'])
+    stride = ((width * bits // 8) + 15) & ~15
+    rate_mbps = max(1, int(round(int(mode['dataRateHint']) / 1_000_000)))
+
+    init_arr = parsed.get('initSettings', [])
+    mode_arr = mode.get('regSettings', [])
+    on_arr = parsed.get('streamOnSettings', [])
+    off_arr = parsed.get('streamOffSettings', [])
+
+    buf = bytearray()
+    buf += struct.pack(
+        '<IHHIIIHHHH',
+        0x47525344,  # 'DSRG'
+        width,
+        height,
+        stride,
+        rate_mbps,
+        settle_cnt,
+        len(init_arr),
+        len(mode_arr),
+        len(on_arr),
+        len(off_arr),
+    )
+    for arr in (init_arr, mode_arr, on_arr, off_arr):
+        for entry in arr:
+            if entry['addrType'] != 2 or entry['dataType'] != 1 or len(entry['data']) != 1:
+                raise ValueError(f"Unsupported register entry for DSRG export: {entry}")
+            addr = int(entry['addr'], 16)
+            val = int(entry['data'][0], 16) & 0xFF
+            delay_ms = min(255, int(entry['delayUs']) // 1000)
+            buf += struct.pack('<HBB', addr, val, delay_ms)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(bytes(buf))
 
 
 def main():
@@ -216,9 +267,16 @@ def main():
     ap.add_argument('inputs', nargs='+', type=Path, help='One or more com.qti.sensormodule.*.bin files')
     ap.add_argument('--output', type=Path, default=None, help='Optional JSON output path')
     ap.add_argument('--export-mode-regs', type=int, default=None, help='Include decoded register table for this mode index')
+    ap.add_argument('--export-dsrg', type=Path, default=None, help='Export compact DSRG binary register table for --export-mode-regs')
+    ap.add_argument('--settle-cnt', type=int, default=0, help='Optional CSIPHY settle_cnt override in DSRG header')
     args = ap.parse_args()
 
     results = [parse_sensormodule(p, export_mode_regs=args.export_mode_regs) for p in args.inputs]
+    if args.export_dsrg is not None:
+        if args.export_mode_regs is None or len(results) != 1:
+            raise SystemExit('--export-dsrg requires exactly 1 input and --export-mode-regs <N>')
+        export_dsrg(results[0], args.export_mode_regs, args.export_dsrg, settle_cnt=args.settle_cnt)
+        print(f'Exported DSRG blob: {args.export_dsrg} ({args.export_dsrg.stat().st_size} bytes)')
     text = json.dumps(results, indent=2) + '\n'
     if args.output:
         args.output.write_text(text, encoding='utf-8')
