@@ -202,6 +202,8 @@ def main():
     voice_obj = output / 'um_voice.obj'
     pipc_proto_obj = output / 'um_phone_ipc_proto.obj'
     pipc_obj = output / 'um_phone_ipc.obj'
+    vaproto_obj = output / 'um_voice_audio_proto.obj'
+    va_obj = output / 'um_voice_audio.obj'
     mbim_obj = output / 'um_mbim.obj'
     mbridge_obj = output / 'um_mbim_bridge.obj'
     svc_obj = output / 'um_service.obj'
@@ -215,6 +217,8 @@ def main():
     run(um_common + ['-c', source / 'voice.c', '-o', voice_obj])
     run(um_common + ['-c', source / 'phone_ipc_proto.c', '-o', pipc_proto_obj])
     run(um_common + ['-c', source / 'phone_ipc.c', '-o', pipc_obj])
+    run(um_common + ['-c', source / 'voice_audio_proto.c', '-o', vaproto_obj])
+    run(um_common + ['-c', source / 'voice_audio.c', '-o', va_obj])
     run(um_common + ['-c', source / 'mbim.c', '-o', mbim_obj])
     run(um_common + ['-c', source / 'mbim_bridge.c', '-o', mbridge_obj])
     run(um_common + ['-c', source / 'service.c', '-o', svc_obj])
@@ -224,7 +228,7 @@ def main():
     collector_bin = output / 'dada_modem_collector.exe'
     run([
         linker, svc_obj, proto_obj, qproto_obj, qsvc_obj, ims_obj, imssvc_obj,
-        wms_obj, voice_obj, pipc_proto_obj, pipc_obj, mbim_obj, mbridge_obj,
+        wms_obj, voice_obj, pipc_proto_obj, pipc_obj, vaproto_obj, va_obj, mbim_obj, mbridge_obj,
         output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),
