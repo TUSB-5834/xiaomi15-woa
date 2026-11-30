@@ -102,7 +102,7 @@ def main():
         '-isystem', str(include / 'km'), '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include),
     ]
     km_objects = []
-    for unit in ('driver', 'transport', 'proto', 'als_cal', 'adsp_pas', 'audio_glink'):
+    for unit in ('driver', 'transport', 'proto', 'als_cal', 'adsp_pas', 'audio_glink', 'pmic_glink'):
         obj = output / f'km_{unit}.obj'
         run(km_common + ['-c', source / f'{unit}.c', '-o', obj])
         km_objects.append(obj)
