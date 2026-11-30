@@ -180,6 +180,11 @@ def main():
         'ucrtbase': [
             'memcpy', 'memset', 'memmove', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',
         ],
+        'winmm': [
+            'waveOutGetNumDevs', 'waveOutGetDevCapsW', 'waveOutMessage',
+            'waveOutOpen', 'waveOutPrepareHeader', 'waveOutWrite',
+            'waveOutUnprepareHeader', 'waveOutReset', 'waveOutClose',
+        ],
     }.items():
         def_path = output / f'{dll_name}.def'
         def_path.write_text(f'LIBRARY {dll_name}.dll\nEXPORTS\n' + '\n'.join(exports) + '\n')
@@ -230,7 +235,7 @@ def main():
     run([
         linker, svc_obj, proto_obj, qproto_obj, qsvc_obj, ims_obj, imssvc_obj,
         wms_obj, voice_obj, pipc_proto_obj, pipc_obj, vaproto_obj, va_obj, mbim_obj, mbridge_obj,
-        output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
+        output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib', output / 'winmm.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(service_bin),
     ])
