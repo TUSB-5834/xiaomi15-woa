@@ -52,7 +52,10 @@ $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount
 $settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
 Register-ScheduledTask -TaskName DadaUnifiedGpuRollback -Action $action -Trigger @($startup,$once) -Principal $principal -Settings $settings -Force|Out-Null
 Start-Transcript "$Incoming\install.log" -Append|Out-Null
+$sensorsWasRunning=$false
 try {
+    $svc=Get-Service -Name dada_sensors_service -ErrorAction SilentlyContinue
+    if($svc -and $svc.Status -eq 'Running'){$sensorsWasRunning=$true;Stop-Service -Name dada_sensors_service -Force -ErrorAction SilentlyContinue;Start-Sleep -Milliseconds 500}
     & pnputil.exe /add-driver $infPath
     if($LASTEXITCODE -notin @(0,3010)){throw "Stage unified GPU failed: $LASTEXITCODE"}
     $reboot=[DadaUnifiedGpuUpdate]::Update('ACPI\DADG0830',$infPath)
@@ -60,9 +63,12 @@ try {
     & powercfg.exe /setacvalueindex SCHEME_CURRENT 7516b95f-f776-4464-8c53-06167f40cc99 684c3e69-a4f7-4014-8754-d45179a56167 1 | Out-Null
     & powercfg.exe /setactive SCHEME_CURRENT | Out-Null
     if($reboot){Set-ScheduledTask -TaskName DadaUnifiedGpuRollback -Trigger $startup|Out-Null}
-    [ordered]@{Time=(Get-Date).ToString('o');InstanceId=$instance;RebootRequired=$reboot;PanelControlsEnabled=0;DpuDirectScanoutEnabled=0;RollbackTask='DadaUnifiedGpuRollback'}|ConvertTo-Json|Set-Content "$Incoming\install-result.json" -Encoding UTF8
+    [ordered]@{Time=(Get-Date).ToString('o');InstanceId=$instance;RebootRequired=$reboot;PanelControlsEnabled=1;DpuDirectScanoutEnabled=0;RollbackTask='DadaUnifiedGpuRollback'}|ConvertTo-Json|Set-Content "$Incoming\install-result.json" -Encoding UTF8
     Get-Content "$Incoming\install-result.json" -Raw
 }catch {
     & $restoreScript -Incoming $Incoming -Force
     throw
-}finally{Stop-Transcript|Out-Null}
+}finally{
+    if($sensorsWasRunning){Start-Service -Name dada_sensors_service -ErrorAction SilentlyContinue}
+    Stop-Transcript|Out-Null
+}

@@ -10,7 +10,13 @@ if($before.InstanceId -notlike 'ACPI\DADG0830\*' -or $before.InfPath -ne 'displa
 $scriptDir=if(Test-Path "$Incoming\unified-gpu-install-api.ps1"){$Incoming}else{$PSScriptRoot}
 . "$scriptDir\unified-gpu-install-api.ps1"
 Start-Transcript "$Incoming\adapter-rollback.log" -Append|Out-Null
+$sensorsWasRunning=$false
 try {
+    $svc=Get-Service -Name dada_sensors_service -ErrorAction SilentlyContinue
+    if($svc -and $svc.Status -eq 'Running'){$sensorsWasRunning=$true;Stop-Service -Name dada_sensors_service -Force -ErrorAction SilentlyContinue;Start-Sleep -Milliseconds 500}
     $reboot=[DadaUnifiedGpuUpdate]::Update('ACPI\DADG0830','C:\Windows\INF\display.inf')
     [ordered]@{Time=(Get-Date).ToString('o');RestoredInf='display.inf';RebootRequired=$reboot;InstanceId=$before.InstanceId}|ConvertTo-Json
-}finally{Stop-Transcript|Out-Null}
+}finally{
+    if($sensorsWasRunning){Start-Service -Name dada_sensors_service -ErrorAction SilentlyContinue}
+    Stop-Transcript|Out-Null
+}
