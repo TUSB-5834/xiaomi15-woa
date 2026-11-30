@@ -246,17 +246,35 @@ def validate(image_path, fd_path, shim_path, dtb_path, check_buttons=False, chec
         if table[:4] == b'PPTT':
             cursor = 36
             parents = {}
+            caches = {}
+            proc_refs = []
             processors = []
             while cursor < size:
                 kind, length = table[cursor:cursor+2]
-                assert kind == 0 and length == 20 and cursor+length <= size
-                flags, parent, uid, resources = struct.unpack_from('<IIII', table, cursor+4)
-                assert resources == 0
-                parents[cursor] = parent
-                if flags & 2:
-                    processors.append(uid)
+                assert length >= 4 and cursor+length <= size, 'Invalid PPTT node length'
+                if kind == 0:
+                    assert length >= 20
+                    flags, parent, uid, resources = struct.unpack_from('<IIII', table, cursor+4)
+                    assert length == 20 + 4 * resources, 'Invalid PPTT processor resource length'
+                    parents[cursor] = parent
+                    if resources:
+                        proc_refs.extend(struct.unpack_from(f'<{resources}I', table, cursor+20))
+                    if flags & 2:
+                        processors.append(uid)
+                elif kind == 1:
+                    assert length == 28, 'Invalid ACPI 6.4 PPTT cache node length'
+                    cache_flags, _, cache_size, _, _, _, _, cache_id = struct.unpack_from('<IIIIBBHI', table, cursor+4)
+                    assert cache_size > 0
+                    if cache_flags & 0x80:
+                        assert cache_id != 0, 'ACPI 6.4 reserves PPTT CacheId 0'
+                    caches[cursor] = cache_id
+                else:
+                    raise AssertionError(f'Unexpected PPTT node type {kind}')
                 cursor += length
             assert sorted(processors) == list(range(8))
+            assert all(ref in caches for ref in proc_refs), 'Invalid PPTT private cache reference'
+            if caches:
+                assert len(caches) == len(set(caches.values())), 'Duplicate PPTT CacheId'
             for offset, parent in parents.items():
                 chain = {offset}
                 while parent:

@@ -33,6 +33,7 @@ try {
     $s = [ordered]@{}
     for ($i=0; $i -lt $names.Count; $i++) { $s[$names[$i]] = [BitConverter]::ToUInt32($b, $i*4) }
     $s.currentMa = [BitConverter]::ToInt32($b,52)
+    $s.powerMw = [int]([math]::Round([double]$s.currentMa * $s.voltageMv / 1000.0))
     $s.gpio52Ctl = [BitConverter]::ToUInt32($b,56)
     $s.gpio53Ctl = [BitConverter]::ToUInt32($b,60)
     $s.gpio52IO = [BitConverter]::ToUInt32($b,64)
@@ -40,6 +41,8 @@ try {
     $s.seStatus = [BitConverter]::ToUInt32($b,72)
     $result.gauge = $s
 } catch { $result.error = $_.Exception.Message }
+$result.wmiStatus = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryStatus -ErrorAction SilentlyContinue | Select-Object PowerOnline,Charging,Discharging,ChargeRate,DischargeRate,RemainingCapacity,Voltage)
+$result.wmiFullChargedCapacity = @(Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object FullChargedCapacity)
 $result.devices = @(Get-PnpDevice -Class Battery -PresentOnly -ErrorAction SilentlyContinue | Select-Object FriendlyName,InstanceId,Status)
-$result.batteries = @(Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,BatteryStatus,DesignCapacity,FullChargeCapacity)
+$result.batteries = @(Get-CimInstance Win32_Battery | Select-Object Name,EstimatedChargeRemaining,EstimatedRunTime,BatteryStatus,DesignCapacity,FullChargeCapacity)
 $result | ConvertTo-Json -Depth 6
