@@ -29,10 +29,11 @@ def pe_signature(data, algorithm='sha256'):
     if data[:2] != b'MZ' or data[pe:pe + 4] != b'PE\0\0':
         raise ValueError('Not a PE image')
     optional = pe + 24
-    if struct.unpack_from('<H', data, optional)[0] != 0x20b:
-        raise ValueError('Expected PE32+')
+    magic = struct.unpack_from('<H', data, optional)[0]
+    if magic not in (0x10b, 0x20b):
+        raise ValueError('Expected PE32 or PE32+')
     checksum = optional + 64
-    security = optional + 112 + 8 * 4
+    security = optional + (112 if magic == 0x20b else 96) + 8 * 4
     certificate, certificate_size = struct.unpack_from('<II', data, security)
     headers = struct.unpack_from('<I', data, optional + 60)[0]
     if not 0 < certificate_size <= len(data) or certificate + certificate_size != len(data):

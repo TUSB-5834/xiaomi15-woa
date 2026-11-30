@@ -1,4 +1,4 @@
-param([ValidateSet(0,60,90,120)][int]$SetHz=0)
+param([ValidateSet(0,24,30,40,60,90,120)][int]$SetHz=0)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
@@ -19,7 +19,7 @@ public static class DadaWindowsModes {
   return modes.ToArray();
  }
  public static void Set(uint hz) {
-  if(hz!=60 && hz!=90 && hz!=120)throw new Exception("Unsupported dada rate");
+  if(hz!=24 && hz!=30 && hz!=40 && hz!=60 && hz!=90 && hz!=120)throw new Exception("Unsupported dada rate");
   var current=Current();
   if(!((current[0]==1200 && current[1]==2670) || (current[0]==2670 && current[1]==1200)))throw new Exception("Expected native dada desktop dimensions");
   for(uint i=0;i<4096;i++) {

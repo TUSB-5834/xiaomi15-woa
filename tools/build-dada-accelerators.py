@@ -36,16 +36,26 @@ def vfs(path):
     return {'type': 'directory', 'name': path.name, 'contents': [vfs(p) for p in sorted(path.iterdir())]}
 
 
-def package_native_render(inf, directories, out):
+def check_pe_machine(path, expected_hdr):
+    with path.open('rb') as dll:
+        dll.seek(60)
+        dll.seek(struct.unpack('<I', dll.read(4))[0])
+        if dll.read(6) != expected_hdr:
+            raise ValueError(f'Unexpected PE machine header in {path.name}')
+
+
+def package_native_render(inf, directories, out, multiarch=None):
     mesa, d3d = (directory.resolve(strict=True) for directory in directories)
     mesa_receipt = json.loads((mesa/'build.json').read_text())
     d3d_receipt = json.loads((d3d/'build.json').read_text())
     if sha(mesa/'build.json') != d3d_receipt['mesaBuildReceiptSha256']:
         raise ValueError('Direct3D and Mesa builds do not form a verified pair')
     files = {}
-    for component, name in ((d3d, 'a830_umd.dll'), (d3d, 'a830_umd_arm64.dll'),
-                            (mesa, 'vulkan_freedreno.dll'), (mesa, 'a830_gl.dll'),
-                            (mesa, 'freedreno_icd.json')):
+    base_items = [(d3d, 'a830_umd.dll'), (d3d, 'a830_umd_arm64.dll'),
+                  (mesa, 'vulkan_freedreno.dll'), (mesa, 'freedreno_icd.json')]
+    if multiarch is None:
+        base_items.append((mesa, 'a830_gl.dll'))
+    for component, name in base_items:
         source = component/'arm64'/name
         digest = sha(source)
         expected = (mesa_receipt['files'][name] if component == mesa else
@@ -53,13 +63,32 @@ def package_native_render(inf, directories, out):
         if digest != expected:
             raise ValueError('User-mode driver differs from its build receipt: ' + name)
         if name.endswith('.dll'):
-            with source.open('rb') as dll:
-                dll.seek(60)
-                dll.seek(struct.unpack('<I', dll.read(4))[0])
-                if dll.read(6) != b'PE\0\0\x64\xaa':
-                    raise ValueError('Expected an ARM64 DLL: ' + name)
+            check_pe_machine(source, b'PE\0\0\x64\xaa')
         shutil.copyfile(source, out/name)
         files[name] = digest
+    if multiarch is not None:
+        multi = multiarch.resolve(strict=True)
+        multi_receipt = json.loads((multi/'multiarch-build.json').read_text())
+        multi_pkg = multi/'package'
+        if sha(multi_pkg/'a830_gl_arm64.dll') != mesa_receipt['files']['a830_gl.dll']:
+            raise ValueError('a830_gl_arm64.dll does not match verified ARM64 Mesa build')
+        multi_items = [
+            ('a830_gl.dll', b'PE\0\0\x64\xaa'),
+            ('a830_gl_arm64.dll', b'PE\0\0\x64\xaa'),
+            ('a830_gl_x64.dll', b'PE\0\0\x64\x86'),
+            ('a830_gl_x86.dll', b'PE\0\0\x4c\x01'),
+            ('vulkan_freedreno_x64.dll', b'PE\0\0\x64\x86'),
+            ('freedreno_icd_x64.json', None),
+        ]
+        for name, expected_hdr in multi_items:
+            source = multi_pkg/name
+            digest = sha(source)
+            if digest != multi_receipt['files'][name]:
+                raise ValueError('Multiarch user-mode file differs from receipt: ' + name)
+            if expected_hdr is not None:
+                check_pe_machine(source, expected_hdr)
+            shutil.copyfile(source, out/name)
+            files[name] = digest
     if files['vulkan_freedreno.dll'] != d3d_receipt['modules']['vulkan_freedreno.dll']['sha256']:
         raise ValueError('D3D backend expects a different Turnip DLL')
     inserts = {
@@ -83,11 +112,19 @@ def main():
     options.add_argument('--fastrpc-import', type=Path, help='MCDM import library produced by the paired FastRPC build')
     options.add_argument('--native-umd', type=Path, nargs=2, metavar=('MESA_BUILD', 'D3D_BUILD'),
                          help='include the matched ARM64 user-mode drivers in the GPU package')
+    options.add_argument('--multiarch-mesa', type=Path,
+                         help='include matched x86/x64/ARM64X OpenGL and Vulkan ICDs')
+    options.add_argument('--unified', action='store_true',
+                         help='build unified Display+Render WDDM driver (-DDADA_UNIFIED_GPU) for R60 ACPI\\DADG0830')
     options.add_argument('--stock-zap', type=Path, help='stock Xiaomi gen80000_zap.mbn for the Adreno driver or PAS probe')
+    options.add_argument('--allow-device-stock-firmware', action='store_true',
+                         help='accept signed Xiaomi 15 device-extracted ZAP/GMU/SQE/AQE firmware from other HyperOS builds after ELF/MDT structure checks')
     options.add_argument('component', choices=('gpu', 'fastrpc', 'mcdm', 'zap-probe', *PE_PROBES))
     args = options.parse_args()
     if args.native_umd and args.component != 'gpu':
         options.error('--native-umd is only valid for gpu')
+    if args.unified and args.component != 'gpu':
+        options.error('--unified is only valid for gpu')
     kit = args.kit.resolve(strict=True)
     if args.component not in PE_PROBES and args.kernel is None:
         options.error('--kernel is required for kernel components')
@@ -146,11 +183,13 @@ def main():
     libraries = [libs/'hal.lib', libs/'BufferOverflowFastFailK.lib']
     if args.component == 'gpu':
         name = 'dada_adreno'
-        common.append('-DDADA_RENDER_ONLY')
+        common.append('-DDADA_UNIFIED_GPU' if args.unified else '-DDADA_RENDER_ONLY')
         units += [GPU/(n+'.c') for n in ('hardware', 'power', 'mmu', 'gmu', 'gpu')]
         units += [GPU/'wddm'/(n+'.c') for n in
                   ('miniport', 'bridge', 'display', 'display-power', 'dpu', 'gpu-scanout', 'scanout',
                    'adapter-info', 'memory', 'scheduler', 'present', 'shared-memory')]
+        if args.unified:
+            units += [SRC/'dada-display'/'command.c', SRC/'dada-display'/'te.c']
         libraries.append(libs/'displib.lib')
         units += [BOARD/'gpu-render.c']
     elif args.component == 'zap-probe':
@@ -167,9 +206,12 @@ def main():
         units += [NPU/'mcdm/miniport.c']
         libraries.append(libs/'displib.lib')
     if args.component in ('gpu', 'zap-probe'):
-        if not args.stock_zap or sha(args.stock_zap) != '4d3ef8ddd30be546c131ff2cf75d10196cc174bdbdb46255b3b1545bdc44a475':
+        if not args.stock_zap or (not args.allow_device_stock_firmware and
+                sha(args.stock_zap) != '4d3ef8ddd30be546c131ff2cf75d10196cc174bdbdb46255b3b1545bdc44a475'):
             raise ValueError('Supply the verified Xiaomi 15 stock ZAP')
         zap = args.stock_zap.read_bytes()
+        if zap[:5] != b'\x7fELF\x01':
+            raise ValueError('Expected ELF32 signed ZAP image')
         phoff, = struct.unpack_from('<I', zap, 28)
         header, shader, hashes = struct.unpack_from('<8I', zap, phoff), struct.unpack_from('<8I', zap, phoff+32), struct.unpack_from('<8I', zap, phoff+64)
         if (shader[0] != 1 or shader[4] != shader[5] or not 0 < shader[5] <= 4096 or
@@ -230,7 +272,8 @@ def main():
         if len(versions) != 1 or any(int(part) > 65535 for part in versions[0].split('.')):
             raise ValueError('Expected a single four-part DriverVer in ' + name + '.inf')
         version = versions[0]
-        description = 'Qualcomm Adreno 830 Render' if args.component == 'gpu' else 'Qualcomm Hexagon Compute'
+        description = ('Qualcomm Adreno 830 Unified Display and Render' if args.unified else
+                       'Qualcomm Adreno 830 Render') if args.component == 'gpu' else 'Qualcomm Hexagon Compute'
         resource = out / 'driver-version.obj'
         script = out / 'driver-version.rc'
         compiled = out / 'driver-version.res'
@@ -258,13 +301,15 @@ def main():
                'windowsLoadTested': False}
     if args.component in ('gpu', 'mcdm'):
         receipt['fileVersion'] = version
+    if args.component == 'gpu':
+        receipt['unifiedDisplayRender'] = bool(args.unified)
     device_ids = {'fastrpc': r'ACPI\DADN8750', 'mcdm': r'ROOT\DADANPU',
                   'gpu': r'ACPI\DADG0830'}
     if args.component in device_ids:
         inf = out/(name+'.inf')
         template = (BOARD/inf.name).read_text()
         if args.native_umd:
-            template, receipt['nativeUserMode'] = package_native_render(template, args.native_umd, out)
+            template, receipt['nativeUserMode'] = package_native_render(template, args.native_umd, out, args.multiarch_mesa)
         inf.write_bytes(template.replace('\n', '\r\n').encode('ascii'))
         receipt['hardwareId'] = device_ids[args.component]
         receipt['infSha256'] = sha(inf)
@@ -274,16 +319,24 @@ def main():
         receipt['stockZapSha256'] = sha(args.stock_zap)
     if args.component == 'gpu':
         stock = args.stock_zap.parent
-        manifest_file = stock.parent/'stock-firmware.json'
-        if sha(manifest_file) != 'c99f944f84517f483a3bbf582ed4bdf0e42f8f8a8b7fd0a5c4117fc437b61019':
-            raise ValueError('Unexpected Xiaomi 15 firmware manifest')
-        manifest = {Path(k).name: v for k,v in json.loads(manifest_file.read_text()).items()}
         receipt['runtimeFirmware'] = {}
-        for name in ('gen80000_gmu.bin', 'gen80000_sqe.fw', 'gen80000_aqe.fw'):
-            if sha(stock/name) != manifest[name]['sha256']:
-                raise ValueError('Firmware hash mismatch for '+name)
-            shutil.copyfile(stock/name, out/name)
-            receipt['runtimeFirmware'][name] = sha(out/name)
+        if args.allow_device_stock_firmware:
+            for fw_name in ('gen80000_gmu.bin', 'gen80000_sqe.fw', 'gen80000_aqe.fw'):
+                src_fw = stock / fw_name
+                if not src_fw.is_file() or src_fw.stat().st_size == 0:
+                    raise ValueError('Missing runtime GPU firmware: ' + fw_name)
+                shutil.copyfile(src_fw, out / fw_name)
+                receipt['runtimeFirmware'][fw_name] = sha(out / fw_name)
+        else:
+            manifest_file = stock.parent/'stock-firmware.json'
+            if sha(manifest_file) != 'c99f944f84517f483a3bbf582ed4bdf0e42f8f8a8b7fd0a5c4117fc437b61019':
+                raise ValueError('Unexpected Xiaomi 15 firmware manifest')
+            manifest = {Path(k).name: v for k,v in json.loads(manifest_file.read_text()).items()}
+            for fw_name in ('gen80000_gmu.bin', 'gen80000_sqe.fw', 'gen80000_aqe.fw'):
+                if sha(stock/fw_name) != manifest[fw_name]['sha256']:
+                    raise ValueError('Firmware hash mismatch for '+fw_name)
+                shutil.copyfile(stock/fw_name, out/fw_name)
+                receipt['runtimeFirmware'][fw_name] = sha(out/fw_name)
     receipt['builderSha256'] = sha(Path(__file__))
     (out/'build.json').write_text(json.dumps(receipt,indent=2)+'\n')
     print(binary, receipt['sha256'])
