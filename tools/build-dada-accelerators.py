@@ -1,0 +1,293 @@
+"""Cross-build the Adreno WDDM and Hexagon KMDF/MCDM kernel components in WoA-Dev."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+
+from native_kernel_imports import kernel_import_definition
+
+ROOT = Path(__file__).resolve().parents[1]
+DRIVERS = ROOT / 'sources/woa-oneplus-ace5-pro'
+SRC = DRIVERS / 'src'
+KIT_VER = '10.0.26100.0'
+GPU = SRC / 'qcom-gpu'
+NPU = SRC / 'qcom-npu'
+BOARD = SRC / 'dada-accelerators'
+PE_PROBES = {'cdsp-status': 'DadaCdspStatus.exe', 'cdsp-prepare': 'DadaCdspPrepare.exe', 'cdsp-tool': 'DadaCdspTool.exe'}
+
+
+def run(*args):
+    return subprocess.run([str(arg) for arg in args], check=True, stdout=subprocess.PIPE,
+                          text=True).stdout
+
+
+def sha(path):
+    with path.open('rb') as source:
+        return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+def vfs(path):
+    if path.is_file():
+        return {'type': 'file', 'name': path.name, 'external-contents': str(path)}
+    return {'type': 'directory', 'name': path.name, 'contents': [vfs(p) for p in sorted(path.iterdir())]}
+
+
+def package_native_render(inf, directories, out):
+    mesa, d3d = (directory.resolve(strict=True) for directory in directories)
+    mesa_receipt = json.loads((mesa/'build.json').read_text())
+    d3d_receipt = json.loads((d3d/'build.json').read_text())
+    if sha(mesa/'build.json') != d3d_receipt['mesaBuildReceiptSha256']:
+        raise ValueError('Direct3D and Mesa builds do not form a verified pair')
+    files = {}
+    for component, name in ((d3d, 'a830_umd.dll'), (d3d, 'a830_umd_arm64.dll'),
+                            (mesa, 'vulkan_freedreno.dll'), (mesa, 'a830_gl.dll'),
+                            (mesa, 'freedreno_icd.json')):
+        source = component/'arm64'/name
+        digest = sha(source)
+        expected = (mesa_receipt['files'][name] if component == mesa else
+                    d3d_receipt['modules'][name]['sha256'])
+        if digest != expected:
+            raise ValueError('User-mode driver differs from its build receipt: ' + name)
+        if name.endswith('.dll'):
+            with source.open('rb') as dll:
+                dll.seek(60)
+                dll.seek(struct.unpack('<I', dll.read(4))[0])
+                if dll.read(6) != b'PE\0\0\x64\xaa':
+                    raise ValueError('Expected an ARM64 DLL: ' + name)
+        shutil.copyfile(source, out/name)
+        files[name] = digest
+    if files['vulkan_freedreno.dll'] != d3d_receipt['modules']['vulkan_freedreno.dll']['sha256']:
+        raise ValueError('D3D backend expects a different Turnip DLL')
+    inserts = {
+        'CopyFiles=DriverFiles': 'AddReg=Render.NativeRegistry',
+        '[SourceDisksFiles]': '\n'.join(name + '=1' for name in files),
+        '[DriverFiles]': '\n'.join(files),
+    }
+    lines = inf.splitlines()
+    for marker, extra in inserts.items():
+        if lines.count(marker) != 1:
+            raise ValueError('Expected one GPU INF section or directive: ' + marker)
+        lines.insert(lines.index(marker) + 1, extra)
+    return '\n'.join(lines) + '\n', files
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__)
+    options.add_argument('--kit', type=Path, required=True)
+    options.add_argument('--kernel', type=Path, help='installed ARM64 ntoskrnl.exe (kernel components)')
+    options.add_argument('--output', type=Path, required=True)
+    options.add_argument('--fastrpc-import', type=Path, help='MCDM import library produced by the paired FastRPC build')
+    options.add_argument('--native-umd', type=Path, nargs=2, metavar=('MESA_BUILD', 'D3D_BUILD'),
+                         help='include the matched ARM64 user-mode drivers in the GPU package')
+    options.add_argument('--stock-zap', type=Path, help='stock Xiaomi gen80000_zap.mbn for the Adreno driver or PAS probe')
+    options.add_argument('component', choices=('gpu', 'fastrpc', 'mcdm', 'zap-probe', *PE_PROBES))
+    args = options.parse_args()
+    if args.native_umd and args.component != 'gpu':
+        options.error('--native-umd is only valid for gpu')
+    kit = args.kit.resolve(strict=True)
+    if args.component not in PE_PROBES and args.kernel is None:
+        options.error('--kernel is required for kernel components')
+    out = args.output.resolve()
+    out.relative_to(ROOT / 'artifacts')
+    out.mkdir(parents=True, exist_ok=True)
+    sdk = (ROOT / 'environment/windows-driver-kit/sdk/c/Include' / KIT_VER).resolve(strict=True)
+    inc = kit / 'Include' / KIT_VER
+    wdf = kit / 'Include/wdf/kmdf/1.33'
+    libs = kit / 'Lib' / KIT_VER / 'km/arm64'
+    wdflib = kit / 'Lib/wdf/kmdf/arm64/1.33'
+    overlay = []
+    for path in (sdk, inc, wdf):
+        item = vfs(path)
+        item['name'] = str(path)
+        overlay.append(item)
+    vf = out / 'vfs.json'
+    vf.write_text(json.dumps({'version': 0, 'case-sensitive': False, 'roots': overlay}))
+    if args.component in PE_PROBES:
+        unit = ROOT / 'tools/pe_io_probe' / (args.component.replace('-', '_') + '.c')
+        obj = out / (args.component + '.obj')
+        binary = out / PE_PROBES[args.component]
+        definition = out / 'kernel32.def'
+        symbols = ['CloseHandle', 'CreateFileW', 'DeviceIoControl', 'ExitProcess',
+                   'FlushFileBuffers', 'GetLastError', 'GetStdHandle', 'Sleep', 'WriteFile']
+        if args.component == 'cdsp-prepare':
+            symbols.append('GetFileType')
+        if args.component == 'cdsp-tool':
+            symbols.extend(['GetCommandLineA', 'GetCurrentProcessId', 'ReadFile', 'GetFileSize', 'VirtualAlloc', 'VirtualFree'])
+        definition.write_text('LIBRARY kernel32.dll\nEXPORTS\n' + '\n'.join(symbols) + '\n')
+        run('llvm-dlltool-18', '-m', 'arm64', '-d', definition, '-l', out / 'kernel32.lib')
+        run('clang-18', '--target=aarch64-windows-msvc', '-ivfsoverlay', vf,
+            '-std=c17', '-Os', '-Wall', '-Werror', '-ffreestanding', '-fno-builtin',
+            '-nostdinc', '-fno-stack-protector', '-D_WIN64=1', '-D_ARM64_=1', '-DUNICODE',
+            '-D_UNICODE', '-D_WIN32_WINNT=0x0a00', '-isystem', run('clang-18','-print-resource-dir').strip()+'/include',
+            '-isystem', sdk/'um', '-isystem', sdk/'shared', '-isystem', inc/'km/crt', '-c', unit, '-o', obj)
+        run('lld-link-18', obj, out/'kernel32.lib', '/entry:mainCRTStartup', '/subsystem:console',
+            '/nodefaultlib', '/machine:arm64', '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:'+str(binary))
+        receipt = {'component': args.component, 'sourceSha256': sha(unit),
+                   'abiSha256': sha(NPU/'uapi.h'), 'sha256': sha(binary), 'output': binary.name}
+        (out/'build.json').write_text(json.dumps(receipt, indent=2)+'\n')
+        print(binary, receipt['sha256'])
+        return
+    kernel = args.kernel.resolve(strict=True)
+    common = ['clang-18', '--target=aarch64-windows-msvc', '-ivfsoverlay', vf, '-std=c17',
+              '-Os', '-ffreestanding', '-fno-builtin', '-fstack-protector-strong', '-nostdinc',
+              '-D_ARM64_=1', '-D_WIN64=1', '-D_KERNEL_MODE=1', '-DUNICODE', '-D_UNICODE',
+              '-DNTDDI_VERSION=0x0a000010', '-D_WIN32_WINNT=0x0a00',
+              '-DKMDF_VERSION_MAJOR=1', '-DKMDF_VERSION_MINOR=33',
+              '-Wno-sizeof-array-div', '-Werror=implicit-function-declaration', '-Werror=incompatible-pointer-types']
+    for path in (Path(run('clang-18', '-print-resource-dir').strip()) / 'include',
+                 sdk/'shared', inc/'shared', inc/'km', inc/'km/crt', wdf):
+        common.extend(['-isystem', path])
+    objects = []
+    units = [BOARD/'entry.c']
+    libraries = [libs/'hal.lib', libs/'BufferOverflowFastFailK.lib']
+    if args.component == 'gpu':
+        name = 'dada_adreno'
+        common.append('-DDADA_RENDER_ONLY')
+        units += [GPU/(n+'.c') for n in ('hardware', 'power', 'mmu', 'gmu', 'gpu')]
+        units += [GPU/'wddm'/(n+'.c') for n in
+                  ('miniport', 'bridge', 'display', 'display-power', 'dpu', 'gpu-scanout', 'scanout',
+                   'adapter-info', 'memory', 'scheduler', 'present', 'shared-memory')]
+        libraries.append(libs/'displib.lib')
+        units += [BOARD/'gpu-render.c']
+    elif args.component == 'zap-probe':
+        name = 'dada_zap_probe'
+        units += [BOARD/'gpu-pas-probe.c']
+    elif args.component == 'fastrpc':
+        name = 'dada_cdsp'
+        common.extend(['-DDADA_KMDF', '-DDADA_CDSP'])
+        units += [NPU/(n+'.c') for n in ('driver','client','link','memory','iommu','rpc','heap','scheduler')]
+        units.extend([NPU/'dada-cdsp-stage.c', NPU/'dada-cdsp-pas.c'])
+        libraries.extend([wdflib/'wdfdriverentry.lib', wdflib/'wdfldr.lib', libs/'cng.lib'])
+    else:
+        name = 'dada_npu_mcdm'
+        units += [NPU/'mcdm/miniport.c']
+        libraries.append(libs/'displib.lib')
+    if args.component in ('gpu', 'zap-probe'):
+        if not args.stock_zap or sha(args.stock_zap) != '4d3ef8ddd30be546c131ff2cf75d10196cc174bdbdb46255b3b1545bdc44a475':
+            raise ValueError('Supply the verified Xiaomi 15 stock ZAP')
+        zap = args.stock_zap.read_bytes()
+        phoff, = struct.unpack_from('<I', zap, 28)
+        header, shader, hashes = struct.unpack_from('<8I', zap, phoff), struct.unpack_from('<8I', zap, phoff+32), struct.unpack_from('<8I', zap, phoff+64)
+        if (shader[0] != 1 or shader[4] != shader[5] or not 0 < shader[5] <= 4096 or
+                (hashes[6] >> 24) & 7 != 2 or not shader[6] & (1 << 27)):
+            raise ValueError('Unexpected signed ZAP layout')
+        buffers = {'DadaZapMetadata': zap[:header[4]] + zap[hashes[1]:hashes[1]+hashes[4]],
+                   'DadaZapShader': zap[shader[1]:shader[1]+shader[4]]}
+        (out/'stock-zap.h').write_text('\n'.join('static const UCHAR '+key+'[] = {' +
+            ','.join(hex(byte) for byte in data)+'};' for key,data in buffers.items()))
+        common.extend(['-I', out])
+        units += [BOARD/'gpu-pas.c', BOARD/'gpu-trace.c']
+        asm = out/'smc.obj'
+        run('clang-18','--target=aarch64-windows-msvc','-c',BOARD/'gpu-smc.S','-o',asm)
+        objects.append(asm)
+    for unit in units:
+        obj = out/(unit.parent.name+'-'+unit.stem+'.obj')
+        run(*common, '-c', unit, '-o', obj)
+        objects.append(obj)
+    if args.component in ('gpu','mcdm'):
+        # Static WDK display support objects use these ARM64 GS routines.
+        seen = set()
+        for archive, symbol in [(libs/'ntoskrnl.lib', '__GSHandlerCheck'),
+                                (libs/'libcntpr.lib', '__security_push_cookie'),
+                                (libs/'libcntpr.lib', '__security_pop_cookie')]:
+            matches = re.findall('^' + re.escape(str(archive)) + r':(.+): [0-9a-fA-F]+ T '
+                                 + re.escape(symbol) + '$', run('llvm-nm-18','-A','--defined-only',archive),re.M)
+            if len(matches) != 1:
+                raise ValueError('Missing WDK security implementation for ' + symbol)
+            if (archive, matches[0]) in seen:
+                continue
+            seen.add((archive, matches[0]))
+            raw = out/(symbol+'.raw.obj')
+            raw.write_bytes(subprocess.check_output(['llvm-ar-18','p',str(archive),matches[0]]))
+            obj = out/(symbol+'.obj')
+            run('llvm-objcopy-18','--remove-section=.impcall',raw,obj)
+            objects.append(obj)
+    if args.component == 'mcdm':
+        provider = args.fastrpc_import or out.parent/'fastrpc/dada_cdsp.lib'
+        libraries.append(provider.resolve(strict=True))
+    definition = out/'ntoskrnl.def'
+    exports = re.findall(r'^  Name: (.+)$', run('llvm-readobj-18','--coff-exports',kernel),re.M)
+    if not {'ExAllocatePool2', 'memcpy', 'memset'}.issubset(exports):
+        raise ValueError('Expected ARM64 Windows kernel export source')
+    definition.write_text(kernel_import_definition(exports, libs/'ntoskrnl.lib'))
+    imports = out/'ntoskrnl-native.lib'
+    run('llvm-dlltool-18','-m','arm64','-d',definition,'-l',imports)
+    linklibs = [imports]
+    for lib in libraries:
+        if b'.impcall' in lib.read_bytes():
+            filtered = out/lib.name
+            run('llvm-objcopy-18','--remove-section=.impcall',lib,filtered)
+            lib = filtered
+        linklibs.append(lib)
+    # Dxgkrnl compares the miniport's fixed file version with the PnP INF version.
+    if args.component in ('gpu', 'mcdm'):
+        installed_inf = (BOARD / (name + '.inf')).read_text()
+        versions = re.findall(r'(?im)^DriverVer\s*=\s*[^,\r\n]+,\s*(\d+\.\d+\.\d+\.\d+)\s*$', installed_inf)
+        if len(versions) != 1 or any(int(part) > 65535 for part in versions[0].split('.')):
+            raise ValueError('Expected a single four-part DriverVer in ' + name + '.inf')
+        version = versions[0]
+        description = 'Qualcomm Adreno 830 Render' if args.component == 'gpu' else 'Qualcomm Hexagon Compute'
+        resource = out / 'driver-version.obj'
+        script = out / 'driver-version.rc'
+        compiled = out / 'driver-version.res'
+        run('clang-18', '-E', '-P', '-x', 'c', '-DRC_INVOKED', '-I', sdk/'um', '-I', sdk/'shared',
+            '-DDADA_FILE_VERSION=' + version.replace('.', ','),
+            '-DDADA_VERSION_TEXT="' + version + '"',
+            '-DDADA_FILENAME="' + name + '.sys"',
+            '-DDADA_DESCRIPTION="' + description + '"', BOARD/'driver-version.rc', '-o', script)
+        run('llvm-rc-18', '/no-preprocess', '/fo', compiled, script)
+        run('llvm-cvtres-18', '/machine:arm64', '/timestamp:0', '/out:' + str(resource), compiled)
+        objects.append(resource)
+    binary = out/(name+'.sys')
+    run('lld-link-18',*objects,*linklibs,'/entry:DadaAcceleratorEntry','/machine:ARM64',
+        '/alternatename:WdmlibIoCreateDeviceSecure=IoCreateDeviceSecure',
+        '/subsystem:native,10.0','/driver','/nodefaultlib','/dynamicbase','/nxcompat',
+        '/integritycheck','/release','/tsaware:no','/opt:ref','/timestamp:0','/out:'+str(binary))
+    data = binary.read_bytes()
+    pe = struct.unpack_from('<I', data, 60)[0]
+    if (data[pe:pe+4] != b'PE\0\0' or struct.unpack_from('<H',data,pe+4)[0]!=0xaa64 or
+            struct.unpack_from('<H',data,pe+24+68)[0]!=1 or struct.unpack_from('<H',data,pe+24+70)[0]&0x8000):
+        raise ValueError('Invalid ARM64 kernel image')
+    receipt = {'component': args.component, 'sourceCommit': run('git','-C',DRIVERS,'rev-parse','HEAD').strip(),
+               'sourceDirty': bool(run('git','-C',DRIVERS,'status','--porcelain').strip()),
+               'kernelExportSource': sha(kernel), 'output': binary.name, 'sha256': sha(binary),
+               'windowsLoadTested': False}
+    if args.component in ('gpu', 'mcdm'):
+        receipt['fileVersion'] = version
+    device_ids = {'fastrpc': r'ACPI\DADN8750', 'mcdm': r'ROOT\DADANPU',
+                  'gpu': r'ACPI\DADG0830'}
+    if args.component in device_ids:
+        inf = out/(name+'.inf')
+        template = (BOARD/inf.name).read_text()
+        if args.native_umd:
+            template, receipt['nativeUserMode'] = package_native_render(template, args.native_umd, out)
+        inf.write_bytes(template.replace('\n', '\r\n').encode('ascii'))
+        receipt['hardwareId'] = device_ids[args.component]
+        receipt['infSha256'] = sha(inf)
+    if args.component == 'mcdm':
+        receipt['fastRpcLibrarySha256'] = sha(provider)
+    if args.component in ('gpu', 'zap-probe'):
+        receipt['stockZapSha256'] = sha(args.stock_zap)
+    if args.component == 'gpu':
+        stock = args.stock_zap.parent
+        manifest_file = stock.parent/'stock-firmware.json'
+        if sha(manifest_file) != 'c99f944f84517f483a3bbf582ed4bdf0e42f8f8a8b7fd0a5c4117fc437b61019':
+            raise ValueError('Unexpected Xiaomi 15 firmware manifest')
+        manifest = {Path(k).name: v for k,v in json.loads(manifest_file.read_text()).items()}
+        receipt['runtimeFirmware'] = {}
+        for name in ('gen80000_gmu.bin', 'gen80000_sqe.fw', 'gen80000_aqe.fw'):
+            if sha(stock/name) != manifest[name]['sha256']:
+                raise ValueError('Firmware hash mismatch for '+name)
+            shutil.copyfile(stock/name, out/name)
+            receipt['runtimeFirmware'][name] = sha(out/name)
+    receipt['builderSha256'] = sha(Path(__file__))
+    (out/'build.json').write_text(json.dumps(receipt,indent=2)+'\n')
+    print(binary, receipt['sha256'])
+
+
+if __name__ == '__main__':
+    main()
