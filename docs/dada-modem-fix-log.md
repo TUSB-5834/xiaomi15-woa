@@ -140,14 +140,17 @@
   - Windows 11 原生识别 **`耳麦 (ROSE Ceramics X Hands-Free)`** 与 **`耳机 (ROSE Ceramics X Hands-Free)`**；
   - 通过 Windows 原生 `waveInOpen`/`waveInStart` 实录 1 秒蓝牙耳机麦克风音频，成功采集 `16,000` 字节真实环境语音采样（累计 `2,402` 个 H4 `0x03` SCO 包，`good=2402, bad=0`，TX `118,160` 字节正常收发）。
 
-#### 6.3 5G 通话上行 Host-TX 混音注入与全双工自动联动（`dada_audio 26.11.30.8` + `dada_modem v40`，已编译部署、待重启实测）
-- **AudioReach 上行注入（`audioreach_pkt.c` / `audio_engine.c` / `mic_wcd9395.c`）**：
+#### 6.3 5G 通话上行 Host-TX 混音注入与蓝牙全双工实机验收（`dada_audio 26.11.30.10` + `dada_modem v42` + `dada_bluetooth 26.11.30.2`，已实机验收）
+- **AudioReach 上行注入与机身麦彻底硬件切断（`audioreach_pkt.c` / `audio_engine.c` / `mic_wcd9395.c`）**：
   - 经分析 `voice-tx/connections.bin`，`0x60C0 (CODEC_DMA_SOURCE)` 带有两条连往 `0x4199` 和 `0x41B0` 的 VFR/同步 CTRL 链路，不可移除；
   - 新增 `DadaArBuildGraphOpenCapBackendWithHostTx`：在 `SG 0x4009` 内插入 **`MODULE_ID_SAL (0x07001010, miid=0x6092)`**（`PARAM_ID_SAL_OUTPUT_CFG = 16`, `PARAM_ID_SAL_LIMITER_ENABLE = 1`），`in1=2` 接 `0x60C0` 保持硬件 VFR/CTRL 定时，`in2=4` 接 `SG 0x4001 (WR_SH_MEM_EP 0x6001..0x6006)`，`out=1` 接 `0x6091 → voice-tx 0x43AF:2`；
-  - 新增 `DadaMicSetMute()` 硬件静音 WCD9395 TX Macro `DEC0/DEC1`（`0x0400/0x0480 = 0x34`），在 `DADA_VOICE_ROUTE_HOST_DUPLEX (3)` 时静音机身麦并通过 `DADA_AUDIO_VOICE_TX_WRITE_IOCTL (0x0022241C)` 将蓝牙 HFP 麦克风语音注入 5G 通话上行；切回免提/听筒时即时解除静音恢复机身麦，无需重建图。
-- **服务侧全双工桥接（`voice_audio.c` `v40`）**：
-  - 新增 `detect_voice_external_endpoints()`（已实机验证输出 `mode=2`，准确配对 `ROSE Ceramics X Hands-Free` 双向端点）；
-  - 通话启动时自动按 8 kHz 单声道打开 HFP 听筒（48 kHz 立体声 6 点盒式滤波降采样）与 HFP 麦克风（6 倍线性插值升采样至 48 kHz 立体声写入 `VOICE_TX_WRITE_IOCTL`），挂断后关闭 SCO 自动恢复蓝牙 A2DP 立体声。
+  - 加固 `DadaMicSetMute()`：在 `DADA_VOICE_ROUTE_HOST_DUPLEX (3)` 蓝牙全双工模式下，除写 `0x0400/0x0480 = 0x34`（PGA 静音）外，同步断开 `TX SMIC MUX (0x0100/0x0108 = 0x00)` 并将 `DEC0/DEC1` 数字增益降至 `-84 dB`（`0x040C/0x048C = 0xAC`），确保零机身麦漏音同时保持 SoundWire/TX 时钟与 VFR 存活；切回免提/听筒时即时恢复机身麦。
+- **实机暴露的两处关键缺陷与根治**：
+  1. **通话起呼路由被误压为 `EARPIECE (0)`**：`voice_audio_proto.c` 的 `DadaVoiceAudioPackStartReq()` 曾仅区分 `SPEAKER`/`EARPIECE`，丢弃了 `HOST_PCM (2)` 与 `HOST_DUPLEX (3)`；已修复为完整保留 4 种路由并在 `dada_modem_test.c` 增加回归单测，离线双工探针实测 `VOICE_PROBE_DUPLEX ioOk=1 st=0x00000000 route=3 persist=5 spf=1`；
+  2. **通话 2 秒后蓝牙掉线（Code 43 / `CM_PROB_FAILED_POST_START`）**：原 `bth_hfp.cpp` 按 4 ms 定时发送非对齐长度片（`64 B/74 B`），导致 `dada_bluetooth` 切出零碎尾包（如 `14 B`）并以 2×–3× 速率无流控灌入 WCN7861 引发 TX 卡死超时；已在 `bth_hfp.cpp`（`26.11.30.9+`）和 `dada-bluetooth`（`26.11.30.2`）双重加固——等待首个 WCN7861 SCO RX 包确认 eSCO 链路就绪后，将 SCO TX 严格 1:1 锁定到 WCN7861 的 7.5 ms 硬件 RX 节拍按定长整包（`60 B` 整数倍）发送，并在 `dada-bluetooth` 中捕获 `HCI_Read_Buffer_Size (0x1005)`、SCO 活跃期间禁止 IBS 休眠、补充持久化 Fault 诊断快照。
+- **实机验证结果（已实测全通）**：
+  - 10 秒离线全双工压测全绿：`rxPkt=1422 good=1422 bad=0 rxDrop=0`，`txPkt=2710 txBytes=162600`（严格 `60.00 B/包`，零零碎包、零掉线）；
+  - 真机 5G VoNR 蓝牙全双工通话实测通过：蓝牙耳机清晰收听对方、对方清晰听到蓝牙耳机麦克风且机身麦无漏音，蓝牙全程稳态不断连（65+ 秒实测 `rxPkt=10089 good=10089 bad=0 rxDrop=0`，ADSP `WR_SH_MEM_EP -> SAL` 零错误完成 `12,529,920 B`），挂断自动恢复 A2DP 立体声。
 
 ---
 
@@ -161,8 +164,8 @@
 | IMS-DCM & `QMI_WMS` 双向中英文/UDH 长短信 | 通过 | **已验收**（含冷开机修复 `v38d`） |
 | `QMI_VOICE` 控制面 & 5G VoNR/VoLTE 双向通话音频 | 通过 | **已验收**（听筒/免提/静音/播歌恢复全通） |
 | 蓝牙耳机 A2DP 下行通话音频 | 通过 | **已验收**（`ROSE Ceramics X` 实测通过） |
-| WCN7861 H4 `0x03` SCO & Win11 蓝牙 HFP 麦克风识别/录音 | 通过 | **已验收**（原生识别 + `waveIn` 实录 2402 包零坏包） |
-| 5G 通话上行 `SAL` Host-TX 蓝牙全双工联动（`26.11.30.8` + `v40`） | 通过 | **已编译签名部署，待下一次重启后跑离线双工探针及真机通话复测** |
+| WCN7861 H4 `0x03` SCO & Win11 蓝牙 HFP 麦克风识别/录音 | 通过 | **已验收**（原生识别 + 10 秒全双工压测零坏包零掉线） |
+| 5G 通话上行 `SAL` Host-TX 蓝牙全双工联动（`26.11.30.10` + `v42`） | 通过 | **已验收**（蓝牙听 + 蓝牙麦说话 + 机身麦硬件切断 + 挂断恢复 A2DP 全通） |
 
 ---
 
