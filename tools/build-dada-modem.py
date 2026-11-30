@@ -184,6 +184,10 @@ def main():
             'waveOutGetNumDevs', 'waveOutGetDevCapsW', 'waveOutMessage',
             'waveOutOpen', 'waveOutPrepareHeader', 'waveOutWrite',
             'waveOutUnprepareHeader', 'waveOutReset', 'waveOutClose',
+            'waveInGetNumDevs', 'waveInGetDevCapsW', 'waveInMessage',
+            'waveInOpen', 'waveInPrepareHeader', 'waveInAddBuffer',
+            'waveInStart', 'waveInStop', 'waveInReset',
+            'waveInUnprepareHeader', 'waveInClose',
         ],
     }.items():
         def_path = output / f'{dll_name}.def'

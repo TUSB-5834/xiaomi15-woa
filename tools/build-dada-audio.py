@@ -102,14 +102,15 @@ def main():
         objects.append(obj)
         print(f'km {unit} ARM64 compile passed', flush=True)
 
-    wavert_obj = output / 'km_wavert.obj'
-    run([
-        clangxx, '-std=c++17', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics',
-        *common_flags, '-Wno-non-virtual-dtor', '-Wno-missing-braces',
-        '-c', source / 'wavert.cpp', '-o', wavert_obj,
-    ])
-    objects.append(wavert_obj)
-    print('km wavert ARM64 compile passed', flush=True)
+    for cpp_unit in ('wavert', 'bth_hfp'):
+        cpp_obj = output / f'km_{cpp_unit}.obj'
+        run([
+            clangxx, '-std=c++17', '-fno-exceptions', '-fno-rtti', '-fno-threadsafe-statics',
+            *common_flags, '-Wno-non-virtual-dtor', '-Wno-missing-braces',
+            '-c', source / f'{cpp_unit}.cpp', '-o', cpp_obj,
+        ])
+        objects.append(cpp_obj)
+        print(f'km {cpp_unit} ARM64 compile passed', flush=True)
 
     security_members = set()
     for archive, symbol in [(kernel / 'ntoskrnl.lib', '__GSHandlerCheck'),
