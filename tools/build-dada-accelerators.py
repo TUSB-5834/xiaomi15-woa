@@ -51,17 +51,12 @@ def package_native_render(inf, directories, out, multiarch=None):
     if sha(mesa/'build.json') != d3d_receipt['mesaBuildReceiptSha256']:
         raise ValueError('Direct3D and Mesa builds do not form a verified pair')
     files = {}
-    base_items = [(d3d, 'a830_umd_arm64.dll', 'a830_umd_arm64.dll'),
+    base_items = [(d3d, 'a830_umd_arm64.dll', 'a830_umd.dll'),
+                  (d3d, 'a830_umd_arm64.dll', 'a830_umd_arm64.dll'),
                   (mesa, 'vulkan_freedreno.dll', 'vulkan_freedreno.dll'),
                   (mesa, 'freedreno_icd.json', 'freedreno_icd.json')]
     if multiarch is None:
-        # Pure ARM64 packages install a830_umd_arm64.dll directly as a830_umd.dll
-        # so d3d10core LoadLibraryW (flags=0) resolves OpenAdapter10_2 without a
-        # cross-DLL export forwarder lookup in DriverStore.
-        base_items.insert(0, (d3d, 'a830_umd_arm64.dll', 'a830_umd.dll'))
         base_items.append((mesa, 'a830_gl.dll', 'a830_gl.dll'))
-    else:
-        base_items.insert(0, (d3d, 'a830_umd.dll', 'a830_umd.dll'))
     for component, src_name, dst_name in base_items:
         source = component/'arm64'/src_name
         digest = sha(source)
