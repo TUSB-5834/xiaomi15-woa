@@ -70,7 +70,7 @@ def main():
               '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'), '-isystem', str(include / 'km'),
               '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include)]
     objects = []
-    for unit in ('power', 'pep', 'scmi', 'thermal', 'diagnostic'):
+    for unit in ('power', 'pep', 'scmi', 'thermal', 'diagnostic', 'ddr'):
         obj = output / (unit + '.obj')
         run(common + ['-c', source / (unit + '.c'), '-o', obj])
         objects.append(obj)
