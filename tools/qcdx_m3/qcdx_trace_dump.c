@@ -1,0 +1,236 @@
+/*
+ * QcdxTraceDump.exe — ARM64 freestanding diagnostic tool for qcdxkm8750.sys.
+ *
+ * Enumerates WDDM adapters via gdi32!D3DKMTEnumAdapters2, prints PnP VendorID/
+ * DeviceID & AdapterType, and queries QCT_ESCAPE_DADA_DUMP_TRACE (0x0000DD87)
+ * to dump the in-memory KMD ring buffer for M3 live bring-up debugging.
+ */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "qcdx_abi.h"
+
+typedef uint32_t D3DKMT_HANDLE;
+
+typedef struct {
+    D3DKMT_HANDLE hAdapter;
+    LUID AdapterLuid;
+    uint32_t NumOfSources;
+    int32_t bPresentMoveRegionsPreferred;
+} D3DKMT_ADAPTERINFO;
+
+typedef struct {
+    uint32_t NumAdapters;
+    D3DKMT_ADAPTERINFO *pAdapters;
+} D3DKMT_ENUMADAPTERS2;
+
+typedef struct {
+    D3DKMT_HANDLE hAdapter;
+    uint32_t Type;
+    void *pPrivateDriverData;
+    uint32_t PrivateDriverDataSize;
+} D3DKMT_QUERYADAPTERINFO;
+
+typedef struct {
+    uint32_t PhysicalAdapterIndex;
+    uint32_t VendorID;
+    uint32_t DeviceID;
+    uint32_t SubVendorID;
+    uint32_t SubSystemID;
+    uint32_t RevisionID;
+    uint32_t BusType;
+} D3DKMT_QUERY_DEVICE_IDS;
+
+typedef struct {
+    D3DKMT_HANDLE hAdapter;
+    D3DKMT_HANDLE hDevice;
+    uint32_t Type; /* 0 = D3DKMT_ESCAPE_DRIVERPRIVATE */
+    uint32_t Flags;
+    void *pPrivateDriverData;
+    uint32_t PrivateDriverDataSize;
+    D3DKMT_HANDLE hContext;
+} D3DKMT_ESCAPE;
+
+typedef struct {
+    D3DKMT_HANDLE hAdapter;
+} D3DKMT_CLOSEADAPTER;
+
+extern int32_t WINAPI D3DKMTEnumAdapters2(D3DKMT_ENUMADAPTERS2 *pData);
+extern int32_t WINAPI D3DKMTQueryAdapterInfo(const D3DKMT_QUERYADAPTERINFO *pData);
+extern int32_t WINAPI D3DKMTEscape(const D3DKMT_ESCAPE *pData);
+extern int32_t WINAPI D3DKMTCloseAdapter(const D3DKMT_CLOSEADAPTER *pData);
+
+static HANDLE g_out = NULL;
+
+static void out_str(const char *s) {
+    DWORD len = 0;
+    while (s[len]) len++;
+    DWORD written = 0;
+    WriteFile(g_out, s, len, &written, NULL);
+}
+
+static void out_hex32(uint32_t v) {
+    static const char hex[] = "0123456789ABCDEF";
+    char buf[11];
+    buf[0] = '0';
+    buf[1] = 'x';
+    for (int i = 0; i < 8; i++) {
+        buf[2 + i] = hex[(v >> (28 - i * 4)) & 0xFu];
+    }
+    buf[10] = '\0';
+    out_str(buf);
+}
+
+static void out_dec(uint32_t v) {
+    char buf[16];
+    int i = 0;
+    if (v == 0) {
+        buf[i++] = '0';
+    } else {
+        char rev[16];
+        int r = 0;
+        while (v > 0) {
+            rev[r++] = (char)('0' + (v % 10u));
+            v /= 10u;
+        }
+        while (r > 0) buf[i++] = rev[--r];
+    }
+    buf[i] = '\0';
+    out_str(buf);
+}
+
+static const char *event_name(uint32_t ev) {
+    switch (ev) {
+    case QCT_TRACE_START_DEVICE:  return "START_DEVICE ";
+    case QCT_TRACE_QUERY_ADAPTER: return "QUERY_ADAPTER";
+    case QCT_TRACE_ESCAPE:        return "ESCAPE       ";
+    case QCT_TRACE_CREATE_ALLOC:  return "CREATE_ALLOC ";
+    case QCT_TRACE_CREATE_CTX:    return "CREATE_CTX   ";
+    case QCT_TRACE_SUBMIT_VIRT:   return "SUBMIT_VIRT  ";
+    case QCT_TRACE_SUBMIT_LEGACY: return "SUBMIT_LEGACY";
+    case QCT_TRACE_GPU_FAULT:     return "GPU_FAULT    ";
+    case QCT_TRACE_SET_ROOT_PT:   return "SET_ROOT_PT  ";
+    default:                      return "UNKNOWN      ";
+    }
+}
+
+static void zero_mem(void *p, size_t n) {
+    uint8_t *b = (uint8_t *)p;
+    for (size_t i = 0; i < n; i++) b[i] = 0;
+}
+
+static qct_escape_dada_dump_trace_t g_dump;
+static D3DKMT_ADAPTERINFO g_adapters[32];
+
+void mainCRTStartup(void) {
+    g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    D3DKMT_ENUMADAPTERS2 en;
+    zero_mem(&en, sizeof(en));
+    int32_t rc = D3DKMTEnumAdapters2(&en);
+    out_str("EnumAdapters2 rc=");
+    out_hex32((uint32_t)rc);
+    out_str(" count=");
+    out_dec(en.NumAdapters);
+    out_str("\r\n");
+
+    if (rc < 0 || en.NumAdapters == 0) {
+        ExitProcess(1);
+    }
+    if (en.NumAdapters > 32) en.NumAdapters = 32;
+    en.pAdapters = g_adapters;
+    rc = D3DKMTEnumAdapters2(&en);
+    if (rc < 0) {
+        out_str("EnumAdapters2(fill) failed rc=");
+        out_hex32((uint32_t)rc);
+        out_str("\r\n");
+        ExitProcess(1);
+    }
+
+    int found = 0;
+    for (uint32_t i = 0; i < en.NumAdapters; i++) {
+        D3DKMT_HANDLE h = g_adapters[i].hAdapter;
+
+        D3DKMT_QUERY_DEVICE_IDS ids;
+        zero_mem(&ids, sizeof(ids));
+        D3DKMT_QUERYADAPTERINFO q1 = { h, 0x1Fu, &ids, sizeof(ids) };
+        int32_t r1 = D3DKMTQueryAdapterInfo(&q1);
+
+        uint32_t atype = 0;
+        D3DKMT_QUERYADAPTERINFO q2 = { h, 0x0Fu, &atype, sizeof(atype) };
+        int32_t r2 = D3DKMTQueryAdapterInfo(&q2);
+
+        out_str("Adapter[");
+        out_dec(i);
+        out_str("] h=");
+        out_hex32(h);
+        out_str(" Vendor=");
+        out_hex32(ids.VendorID);
+        out_str(" Dev=");
+        out_hex32(ids.DeviceID);
+        out_str(" Type=");
+        out_hex32(atype);
+        out_str(" r1=");
+        out_hex32((uint32_t)r1);
+        out_str(" r2=");
+        out_hex32((uint32_t)r2);
+        out_str("\r\n");
+
+        zero_mem(&g_dump, sizeof(g_dump));
+        g_dump.hdr.headerSize = sizeof(qct_escape_header_t);
+        g_dump.hdr.escapeCode = QCT_ESCAPE_DADA_DUMP_TRACE;
+        g_dump.hdr.status = 0xFFFFFFFFu;
+
+        D3DKMT_ESCAPE esc;
+        zero_mem(&esc, sizeof(esc));
+        esc.hAdapter = h;
+        esc.Type = 0; /* D3DKMT_ESCAPE_DRIVERPRIVATE */
+        esc.pPrivateDriverData = &g_dump;
+        esc.PrivateDriverDataSize = sizeof(g_dump);
+
+        int32_t re = D3DKMTEscape(&esc);
+        if (re >= 0 && g_dump.hdr.status == 0u) {
+            found = 1;
+            out_str("  ==> qcdxkm8750 TRACE DUMP OK:\r\n");
+            out_str("      gpuOnline="); out_dec(g_dump.gpuOnline);
+            out_str(" activeChipRevId="); out_hex32(g_dump.activeChipRevId);
+            out_str(" lastFailed="); out_hex32((uint32_t)g_dump.lastFailedStatus);
+            out_str(" gpuFault="); out_hex32(g_dump.gpuFaultStatus);
+            out_str("\r\n");
+            out_str("      counts: total="); out_dec(g_dump.totalEvents);
+            out_str(" query="); out_dec(g_dump.queryCount);
+            out_str(" escape="); out_dec(g_dump.escapeCount);
+            out_str(" alloc="); out_dec(g_dump.allocCount);
+            out_str(" ctx="); out_dec(g_dump.ctxCount);
+            out_str(" submit="); out_dec(g_dump.submitCount);
+            out_str(" fault="); out_dec(g_dump.faultCount);
+            out_str("\r\n");
+
+            uint32_t n = g_dump.returnedCount;
+            if (n > QCT_DADA_TRACE_CAPACITY) n = QCT_DADA_TRACE_CAPACITY;
+            for (uint32_t j = 0; j < n; j++) {
+                const qct_dada_trace_entry_t *e = &g_dump.entries[j];
+                out_str("      #"); out_dec(e->seq);
+                out_str(" "); out_str(event_name(e->event));
+                out_str(" a0="); out_hex32(e->arg0);
+                out_str(" a1="); out_hex32(e->arg1);
+                out_str(" a2="); out_hex32(e->arg2);
+                out_str(" st="); out_hex32((uint32_t)e->status);
+                out_str("\r\n");
+            }
+        }
+
+        D3DKMT_CLOSEADAPTER cl = { h };
+        D3DKMTCloseAdapter(&cl);
+    }
+
+    if (!found) {
+        out_str("(No active qcdxkm8750 adapter responded to 0x0000DD87)\r\n");
+    }
+    FlushFileBuffers(g_out);
+    ExitProcess(0);
+}
