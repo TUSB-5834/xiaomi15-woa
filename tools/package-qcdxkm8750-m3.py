@@ -27,6 +27,7 @@ KIT_VER = "10.0.26100.0"
 OFFICIAL_VULKAN_FILES = (
     ("qcdx8480\\qcvkarm64xum.dll", "qcvkarm64xum.dll"),
     ("qcdx8480\\qcvkarm64xcompiler.dll", "qcvkarm64xcompiler.dll"),
+    ("qcdx8480\\qcgpuarm64xcompilercore.DLL", "qcgpuarm64xcompilercore.DLL"),
     ("qcdx8480\\adreno_utils.dll", "adreno_utils.dll"),
     ("qcdx8480\\libgsluser.dll", "libgsluser_qcom.dll"),
     ("qcdx8480\\qcvk_icd_arm64x.json", "qcvk_icd_arm64x.json"),
@@ -459,7 +460,7 @@ def main():
         signed_hashes = sign_qcdxkm8750_package(kmd_build, driver_dir, tmp_dir / "sign", args.env_root)
     shutil.copyfile(kmd_build / "build.json", driver_dir / "build.json")
 
-    print("[3/4] Extracting 7 official Qualcomm Vulkan files (untouched)...")
+    print(f"[3/4] Extracting {len(OFFICIAL_VULKAN_FILES)} official Qualcomm Vulkan files (untouched)...")
     official_hashes = extract_official_vulkan(args.official_driver, vulkan_dir)
 
     print("[4/4] Building ARM64 libgsluser.dll A830 forwarding proxy & QcdxTraceDump.exe...")
