@@ -72,18 +72,17 @@ if (-not $SkipVulkanInfo) {
 }
 """
 
-ROLLBACK_PS1 = r"""$ErrorActionPreference = 'Stop'
-Write-Host '[Rollback] Restoring verified dada_adreno driver...'
+ROLLBACK_PS1 = r"""$ErrorActionPreference = 'Continue'
+Write-Host '[Rollback] Removing qcdxkm8750.inf from DriverStore (locale-safe) and restoring dada_adreno...'
+$qcdxDrivers = Get-WindowsDriver -Online -All | Where-Object { $_.OriginalFileName -like '*qcdxkm8750.inf' }
+foreach ($d in $qcdxDrivers) {
+    Write-Host "Deleting $($d.Driver) ($($d.OriginalFileName))..."
+    pnputil /delete-driver $d.Driver /uninstall /force | Out-Host
+}
 $reinstallInf = Get-ChildItem -Path 'C:\Dada\ReinstallAll' -Filter 'dada_adreno.inf' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($reinstallInf) {
-    Write-Host "Installing $($reinstallInf.FullName)..."
+    Write-Host "Ensuring $($reinstallInf.FullName) is installed..."
     pnputil /add-driver $reinstallInf.FullName /install | Out-Host
-} else {
-    Write-Warning 'C:\Dada\ReinstallAll\...\dada_adreno.inf not found; trying DriverStore rescan.'
-}
-$oemQcdx = pnputil /enum-drivers | Select-String -Context 0,3 'qcdxkm8750\.inf'
-if ($oemQcdx) {
-    Write-Host 'Note: qcdxkm8750.inf remains staged in DriverStore; remove with pnputil /delete-driver oemXX.inf /uninstall /force if desired.'
 }
 pnputil /scan-devices | Out-Host
 Get-PnpDevice -Class Display | Format-Table Status,InstanceId,FriendlyName -AutoSize | Out-Host
