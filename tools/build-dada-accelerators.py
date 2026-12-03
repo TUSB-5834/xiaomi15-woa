@@ -109,6 +109,7 @@ def package_native_render(inf, directories, out, multiarch=None):
 def main():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument('--kit', type=Path, required=True)
+    options.add_argument('--sdk', type=Path, help='Windows SDK root (contains c/Include/<KIT_VER>)')
     options.add_argument('--kernel', type=Path, help='installed ARM64 ntoskrnl.exe (kernel components)')
     options.add_argument('--output', type=Path, required=True)
     options.add_argument('--fastrpc-import', type=Path, help='MCDM import library produced by the paired FastRPC build')
@@ -121,7 +122,7 @@ def main():
     options.add_argument('--stock-zap', type=Path, help='stock Xiaomi gen80000_zap.mbn for the Adreno driver or PAS probe')
     options.add_argument('--allow-device-stock-firmware', action='store_true',
                          help='accept signed Xiaomi 15 device-extracted ZAP/GMU/SQE/AQE firmware from other HyperOS builds after ELF/MDT structure checks')
-    options.add_argument('component', choices=('gpu', 'fastrpc', 'mcdm', 'zap-probe', *PE_PROBES))
+    options.add_argument('component', choices=('gpu', 'qcdxkm8750', 'fastrpc', 'mcdm', 'zap-probe', *PE_PROBES))
     args = options.parse_args()
     if args.native_umd and args.component != 'gpu':
         options.error('--native-umd is only valid for gpu')
@@ -133,7 +134,8 @@ def main():
     out = args.output.resolve()
     out.relative_to(ROOT / 'artifacts')
     out.mkdir(parents=True, exist_ok=True)
-    sdk = (ROOT / 'environment/windows-driver-kit/sdk/c/Include' / KIT_VER).resolve(strict=True)
+    sdk_root = args.sdk or (ROOT / 'environment/windows-driver-kit/sdk')
+    sdk = (sdk_root / 'c/Include' / KIT_VER).resolve(strict=True)
     inc = kit / 'Include' / KIT_VER
     wdf = kit / 'Include/wdf/kmdf/1.33'
     libs = kit / 'Lib' / KIT_VER / 'km/arm64'
@@ -194,6 +196,14 @@ def main():
             units += [SRC/'dada-display'/'command.c', SRC/'dada-display'/'te.c']
         libraries.append(libs/'displib.lib')
         units += [BOARD/'gpu-render.c']
+    elif args.component == 'qcdxkm8750':
+        name = 'qcdxkm8750'
+        common.append('-DQCDX_KM_8750')
+        units += [GPU/(n+'.c') for n in ('hardware', 'power', 'mmu', 'gmu', 'gpu')]
+        units += [GPU/'wddm'/(n+'.c') for n in
+                  ('qcdx_miniport', 'qcdx_adapter_info', 'qcdx_memory', 'qcdx_escape', 'qcdx_scheduler')]
+        libraries.append(libs/'displib.lib')
+        units += [BOARD/'gpu-render.c']
     elif args.component == 'zap-probe':
         name = 'dada_zap_probe'
         units += [BOARD/'gpu-pas-probe.c']
@@ -207,7 +217,7 @@ def main():
         name = 'dada_npu_mcdm'
         units += [NPU/'mcdm/miniport.c']
         libraries.append(libs/'displib.lib')
-    if args.component in ('gpu', 'zap-probe'):
+    if args.component in ('gpu', 'qcdxkm8750', 'zap-probe'):
         if not args.stock_zap or (not args.allow_device_stock_firmware and
                 sha(args.stock_zap) != '4d3ef8ddd30be546c131ff2cf75d10196cc174bdbdb46255b3b1545bdc44a475'):
             raise ValueError('Supply the verified Xiaomi 15 stock ZAP')
@@ -232,7 +242,7 @@ def main():
         obj = out/(unit.parent.name+'-'+unit.stem+'.obj')
         run(*common, '-c', unit, '-o', obj)
         objects.append(obj)
-    if args.component in ('gpu','mcdm'):
+    if args.component in ('gpu', 'qcdxkm8750', 'mcdm'):
         # Static WDK display support objects use these ARM64 GS routines.
         seen = set()
         for archive, symbol in [(libs/'ntoskrnl.lib', '__GSHandlerCheck'),
@@ -268,14 +278,19 @@ def main():
             lib = filtered
         linklibs.append(lib)
     # Dxgkrnl compares the miniport's fixed file version with the PnP INF version.
-    if args.component in ('gpu', 'mcdm'):
+    if args.component in ('gpu', 'qcdxkm8750', 'mcdm'):
         installed_inf = (BOARD / (name + '.inf')).read_text()
         versions = re.findall(r'(?im)^DriverVer\s*=\s*[^,\r\n]+,\s*(\d+\.\d+\.\d+\.\d+)\s*$', installed_inf)
         if len(versions) != 1 or any(int(part) > 65535 for part in versions[0].split('.')):
             raise ValueError('Expected a single four-part DriverVer in ' + name + '.inf')
         version = versions[0]
-        description = ('Qualcomm Adreno 830 Unified Display and Render' if args.unified else
-                       'Qualcomm Adreno 830 Render') if args.component == 'gpu' else 'Qualcomm Hexagon Compute'
+        if args.component == 'qcdxkm8750':
+            description = 'Qualcomm Adreno 830 KMD Prototype'
+        elif args.component == 'gpu':
+            description = ('Qualcomm Adreno 830 Unified Display and Render' if args.unified else
+                           'Qualcomm Adreno 830 Render')
+        else:
+            description = 'Qualcomm Hexagon Compute'
         resource = out / 'driver-version.obj'
         script = out / 'driver-version.rc'
         compiled = out / 'driver-version.res'
@@ -301,12 +316,12 @@ def main():
                'sourceDirty': bool(run('git','-C',DRIVERS,'status','--porcelain').strip()),
                'kernelExportSource': sha(kernel), 'output': binary.name, 'sha256': sha(binary),
                'windowsLoadTested': False}
-    if args.component in ('gpu', 'mcdm'):
+    if args.component in ('gpu', 'qcdxkm8750', 'mcdm'):
         receipt['fileVersion'] = version
     if args.component == 'gpu':
         receipt['unifiedDisplayRender'] = bool(args.unified)
     device_ids = {'fastrpc': r'ACPI\DADN8750', 'mcdm': r'ROOT\DADANPU',
-                  'gpu': r'ACPI\DADG0830'}
+                  'gpu': r'ACPI\DADG0830', 'qcdxkm8750': r'ACPI\DADG0830'}
     if args.component in device_ids:
         inf = out/(name+'.inf')
         template = (BOARD/inf.name).read_text()
@@ -317,9 +332,9 @@ def main():
         receipt['infSha256'] = sha(inf)
     if args.component == 'mcdm':
         receipt['fastRpcLibrarySha256'] = sha(provider)
-    if args.component in ('gpu', 'zap-probe'):
+    if args.component in ('gpu', 'qcdxkm8750', 'zap-probe'):
         receipt['stockZapSha256'] = sha(args.stock_zap)
-    if args.component == 'gpu':
+    if args.component in ('gpu', 'qcdxkm8750'):
         stock = args.stock_zap.parent
         receipt['runtimeFirmware'] = {}
         if args.allow_device_stock_firmware:
