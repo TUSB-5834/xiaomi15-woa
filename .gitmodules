@@ -1,8 +1,8 @@
 [submodule "sources/uefi-sm8750-woa"]
 	path = sources/uefi-sm8750-woa
 	url = https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git
-	branch = night/dada-fix
+	branch = main
 [submodule "woa-oneplus-ace5-pro"]
 	path = sources/woa-oneplus-ace5-pro
 	url = https://github.com/TUSB-5834/woa-dada-windows.git
-	branch = night/dada-fix
+	branch = main

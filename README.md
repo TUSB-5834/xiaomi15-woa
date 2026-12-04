@@ -2,40 +2,45 @@
 
 设备：Xiaomi 15，代号 `dada`，处理器 Qualcomm `SM8750-AB`。
 目标：保留 Android 双启动，让内部存储中的完整 Windows 11 专业版进入
-可操作桌面。现已启动完整 Windows 11，并验证触摸、WLAN、电池显示、
-蓝牙、物理按键、CPU 调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、线性马达震动、NFC 近场读写与双向卡模拟、红外遥控发射以及亮度和 60/90/120 Hz 显示。
+可操作桌面。现已启动完整 Windows 11，并验证独立双启动、触摸、WLAN 与移动热点、
+5G 蜂窝网络 / VoNR 通话 / 双向短信、蓝牙（含 HFP 全双工通话）、电量与 Type-C / PPS 快充 / 无线充、
+物理按键、CPU 4.32 GHz 与 LPDDR5X 动态调频、传感器（含环境光与自动旋转）、双扬声器与内置麦克风音频、
+线性马达震动、NFC 近场读写与双向卡模拟、红外遥控发射、独立 SMMU 路由服务、Hexagon CDSP NPU
+以及纯帧缓冲 60/90/120 Hz 显示。
 
-主仓库、驱动及 UEFI 的后续修复统一使用 `night/dada-fix`，以各仓库的
-`fix/dada-display` 为基础。当前稳定启动镜像为 R49，显示驱动为
-`26.11.24.20`。LTPO 实验保留在原分支；本分支使用固定刷新率。
+主仓库、UEFI（`sources/uefi-sm8750-woa`）及驱动仓库（`sources/woa-oneplus-ace5-pro`）
+已统一整合至 **`main`** 主分支（保留原 `night/dada-fix` 作为历史分支）。
+当前 `main` 分支采用纯帧缓冲显示（`ACPI\DADG8750` + `dada_display 26.11.24.20`，固定 60/90/120 Hz）；
+**Adreno 830 GPU（`codex/dada-unified-gpu`、`feat/zero-mesa-native-gpu`）与相机 ISP（`codex/dada-isp`）
+暂保留在各自独立实验分支，暂未合入 `main`。**
 **面向开发组成员的完整开发环境、工具链版本、构建流程、多设备自定义分区适配、驱动传输测试与四级回滚指南见 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)**；分支与提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 当前进度
 
 | 项目 | 状态 |
 | --- | --- |
-| 独立 WoA UEFI | 基于一加 Ace 5 Pro SM8750 方案重建 dada 平台；GOP、三键、ESP 日志及复位实机通过 |
-| Windows 启动 | R49 可启动完整 Windows 11；已安装的 26100.9974 内核可启动并联网 |
+| 独立 WoA UEFI | 基于一加 Ace 5 Pro SM8750 方案重建 dada 平台；GOP、三键、ESP 日志、ExitBootServices SCM 清理、ACPI PPTT 缓存拓扑、`ACPI\DADN8750`（CDSP NPU）、SMBIOS 8533 MT/s LPDDR5X 与 `DadaBootSelect` 双启动引导均已合入 `main` |
+| Windows 启动 | 可启动完整 Windows 11 Pro ARM64；已验证 26100.9457 / 26100.9974 / 26100.9444 内核兼容启动并联网 |
+| 独立双启动（归属 UEFI 仓库） | 全部双启动源码、裸机 1200×2670 选择器（`BootSelect/`）、静态 ARM64 重打包/切换工具与 Magisk/KernelSU/SukiSU 双语 WebUI 模块（`DualBoot/`）统一归口维护于 UEFI 仓库 `uefi-dada-sm8750-woa`（`sources/uefi-sm8750-woa`）；主仓库与驱动仓库不存放双启动文件 |
 | UFS 存储 | 现有 sda36 的完整 NTFS 系统已安装、回读校验并启动；GPT 边界及 GUID 保留 |
 | USB 输入 | 外接 USB 键盘、鼠标已可操作，完整系统触摸也已验证 |
-| 内置触摸 | R37 + dma11 两轮分别交付 982/575 帧，错误均为 0；基本触摸与双指已验证，更多触点、边缘坐标及长期稳定性待验收 |
-| 小米 MCA 适配 | 276/280/272 字节消息编解码、严格响应匹配及模拟 SMEM/FIFO 测试通过；尚未接 GLINK 握手或供电写入 |
-| Windows 诊断驱动 | KMDF 1.33 ARM64 只读 SMEM 驱动与采集器已构建；PE 架构、依赖及校验和检查通过，尚未在手机上加载 |
-| 测试签名与 PE 助手 | SYS/CAT 签名及目录成员校验通过；PE 公用证书助手已构建并验证拒绝桌面主机，实际 PE 路径未测试 |
-| ACPI 诊断入口 | 100 字节候选 SSDT 已编译；DSDT 生成脚本要求高于固件的 OEM revision 2，该修订版尚未重新编译或加载 |
-| 完整系统部署 | 官方 26300.9457 ARM64 专业版安装、OOBE、桌面及联网已验证；ESP 测试 PE 保留 |
-| WLAN | 稳定版 `26.11.28.2`（`NumberOfNetworkInterfaces = 5` + `SecondaryStaConfig = 5`）在完整 Windows 中运行，WCN7861 扫描、连接、联网及原生 Windows 移动热点（Wi-Fi Direct GO SoftAP，2.4 GHz `688.2 Mbps` / 5 GHz `1.4 Gbps` / Auto 双频并发与 ICS `192.168.137.1/24` 启停循环零断线、零硬件错误）均已验证 |
-| 电池显示 | BQ27Z561 电量采样及重启后的系统电池图标已验证；完整充电管理尚未完成 |
-| 蓝牙 | 原机固件适配完成，用户确认搜索和配对成功 |
-| 物理按键 | 音量短按/长按、松手停止及电源短按关屏/亮屏均已验证 |
-| CPU 调频 | 原机频率表、八核 PEP 注册和基本调频已验证；完整负载验收尚未完成 |
-| 显示 | 稳定版 26.11.24.20 的亮度滑块及 60/90/120 Hz 均已验证；GPU 硬件加速未实现 |
-| 传感器 | 稳定版 26.11.28.1 在现有 R49 下于 Windows PASSIVE_LEVEL 拉起本机 ADSP PAS，SMMU cb@3、音频活跃时实时优先级（Priority 22）adsp_apps GLINK 代理、逆向 FastRPC VFS、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离/状态与系统自动旋转实机验证通过 |
-| 双扬声器与麦克风 | 稳定版 26.11.28.1 基于 AudioReach PortCls WaveRT，通过 SMMU cb@1 与实时优先级 adsp_apps GLINK 驱动双路 CS35L42（0x40 底部左 / 0x42 顶部右，保守 10 dB 安全模拟增益，4×20 ms ADSP 队列防欠载 + PAUSE/RUN 指针同步）立体声播放及 WCD9395 底部主麦（AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 -> SWR_MIC1，禁用 ADC1）立体声录音，高负载（Priority 13–15）压测零欠载与声学回环实机验证通过 |
-| 线性马达震动 | 稳定版 26.11.27.2 基于 SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（SID 7 `0xf000` APID 648 / `0xf100` APID 649，原机 2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动回退 5880 us/170 Hz、闭环正弦刹车 `{0xff,0x3f,0x1f}`），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E` `0x1003..0x1007`）并与触屏点按/长按、物理电源/音量键及扬声器最小/最大音量边界全局触感反馈实机验证通过（`ErrorCount=0`） |
-| NFC 近场通信 | 稳定版 26.11.28.4 基于 Gunyah/TZ 安全边界内的 5 页 Apps TLMM（`GPIO_32/33` 100 kHz 开漏 I2C 从机 `0x08`、`GPIO_34` 复位保高、`GPIO_35` `WAKEUP_ENABLE` `0x000007de` 转发 `CLKREQ`、`GPIO_75` IRQ）驱动原机 STMicroelectronics `ST54L`（`hw_rev=0x03`，`fw=0x02041188`），通过双层 `ROOT\DADANFCHW`（KMDF 1.33）+ `ROOT\DADANFC`（UMDF 2.33 `NfcCx0102`）开启 Poll 读写、HCE 主机卡模拟（`SmartCardEmulator`）与 P2P 点对点（`NFC-DEP`/`LLCP`），完成 ST `0x90` <-> NXP `TAG_CMD` `0x80` 双向扇区读写转换与 Type-4A NDEF HCE 卡模拟（支持自定义 `LA_NFCID1`），`Microsoft IFD 0` 读卡、无损扇区写卡恢复、双手机双向模拟卡互刷识别与跨重启自启动实机验证通过（`ErrorCount=0`，`PllErrorCount=0`） |
-| 红外遥控发射 | 稳定版 26.11.28.3（通过独立 `dada_smmu` 路由服务）基于 QUPv3 Wrapper 2 SE7（`0x0089C000`）纯 GPI-DMA 模式（`gpi_dma2@0x00800000` GPII 1 事件环轮询、SMMU SID `0x436/0x423` 旁路、8 级 DFS 表精确 `1.92 MHz`/`3.20 MHz` SPI 载波调制、`GPIO_29` 空闲强制输出低电平保护），完成 NEC/Samsung/Sony/100 KB 空调长帧 GPI-DMA 定时精度校验、PnP 禁用重启循环以及用户手机相机目测顶部红外灯紫白闪烁实机验证（`ErrorCount=0`） |
-| 独立 SMMU 路由服务 | 稳定版 26.11.28.2（`ROOT\DADASMMU` / `\Device\DadaSmmu`）将 Apps SMMU（`0x15000000`）路由服务从 `dada_touch` 彻底抽离，提供内核态通用 1..4 流映射接口（`DADA_SMMU_MAP_STREAMS_IOCTL`）与全部既有外设（WLAN `26.11.28.1`、Sensors `26.11.28.2`、Audio `26.11.28.2`、IR `26.11.28.3`）托管；`dada_touch`（`26.11.28.2`）已完全清除第三方 SMMU Broker 代码并冻结为纯触摸驱动 |
+| 内置触摸 | `dada_touch 26.12.02.1`（纯触摸驱动，SMMU Broker 已彻底解耦至 `dada_smmu`，并接入 `PlatformGccVoteLock`）；S3910 基本触摸与双指已验证 |
+| 独立 SMMU 路由服务 | `dada_smmu 26.11.28.2`（`ROOT\DADASMMU` / `\Device\DadaSmmu`）将 Apps SMMU（`0x15000000`）路由服务从 `dada_touch` 抽离，提供通用 1..4 流映射接口（`DADA_SMMU_MAP_STREAMS_IOCTL`），托管 WLAN、Sensors、Audio、IR 等 DMA 外设 |
+| WLAN | `dada_wlan 26.12.03.1` 在完整 Windows 11 中运行，支持 WCN7861 扫描延迟/实时扫描上报、连接原因诊断、WPA2-PSK TKIP 组播 + CCMP 单播混合加密、冷启动串行化以及原生 Windows 移动热点（Wi-Fi Direct GO SoftAP，2.4 GHz `688.2 Mbps` / 5 GHz `1.4 Gbps` / Auto 双频并发与 ICS `192.168.137.1/24`） |
+| 5G 基带与通话/短信 | `dada_modem 26.12.02.5` + `dada_wwan 26.11.29.6`：支持 MPSS PAS 冷启动 DDR/NoC BCM boost、TZ PIL/WAITQ 跨驱动锁、MBBCx 1.0 / MBIMEx 2.0 5G WWAN（实测 `238.9 Mbps`）、冷启动自动 SIM 注册与立即 `AUTO_START`、IMS-DCM / QMI_VOICE / 双向 UDH 短信、AudioReach VoNR/VoLTE 语音图以及蓝牙 HFP 全双工 5G 通话，详见 [docs/dada-modem-handoff.md](docs/dada-modem-handoff.md) 与 [docs/dada-modem-fix-log.md](docs/dada-modem-fix-log.md) |
+| 蓝牙 | `dada_bluetooth 26.12.02.3`：原机 WCN7861 固件适配、搜索/配对、冷启动串行化、QUPv3 wrap1 共享时钟与漏中断恢复，以及 H4 SCO + 原生 Win11 HFP 麦克风/扬声器全双工语音通道 |
+| 电量显示 | `dada_battery 26.11.30.1`：BQ27Z561 真实有符号 mW/mWh 容量、预计续航、2 秒轮询与 I2C5 竞争退让/瞬时读取重试及有效缓存保留 |
+| USB Type-C / 快充 / 无线充与电源 | `dada_power 26.12.03.1`：接入 `PMIC_RTR_ADSP_APPS` GLINK 通道，支持 HyperOS ADSP PD 属性布局自动探测、Type-C 角色管理、有线 Buck、SC8585 4:1/2:1 PPS 快充、NU1652 无线充电、Stage 1 DisplayPort PHY/PLL/SBU/AUX/TPG 基础与可取消 `WDFIOTARGET` 修复 D0Exit BugCheck 0x9F 死锁 |
+| 物理按键 | `dada_keys 26.11.29.2`：音量短按/长按、松手停止、电源短按关屏/亮屏，以及熄屏待机期间 SPMI 轮询自动退避至 30 ms 降功耗 |
+| CPU 调频与内存/缓存 | `dada_cpupwr 26.12.02.2` + UEFI ACPI PPTT + SMBIOS：描述每核 L1 与双簇共享 12 MiB L2 缓存、默认启用 PSCI C4 保持解锁 `4320 MHz` 标称主频、5 档温控阶梯与待机限频、动态 LPDDR5X（MC0）/ LLCC（SH0）RPMh BCM 调频、SMBIOS 上报 `8533 MT/s` LPDDR5X，配套 `tune-cpu-scheduling.ps1` 调度/待机优化 |
+| 显示（纯帧缓冲） | `dada_display 26.11.24.20`（`ACPI\DADG8750`）：亮度滑块与固定 60/90/120 Hz 刷新率均已实机验证；GPU 硬件加速暂未合入 `main` |
+| 传感器 | `dada_sensors 26.12.02.3`：Windows PASSIVE_LEVEL 拉起本机 ADSP PAS（含 TZ PIL/WAITQ 锁）、SMMU cb@3、实时优先级 `adsp_apps` 与 `PMIC_RTR_ADSP_APPS` GLINK 代理、静态 `audiopd` FastRPC 监听（12 MiB 远端堆）、TCS3720 屏下环境光（含屏幕自发光实时补偿与系统 LightSensor）、加速度/陀螺仪/磁力计/四元数方向/距离与自动旋转 |
+| 双扬声器与麦克风 | `dada_audio 26.12.02.1`：AudioReach PortCls WaveRT（SMMU cb@1 + 实时优先级 GLINK），驱动双路 CS35L42（`0x40`/`0x42`，10 dB 安全增益，4×20 ms 防欠载队列）立体声播放与 WCD9395 主麦（AMIC4）录音；支持 VoNR/VoLTE 语音图、通话中自动静默缓冲并在挂断后恢复媒体播放、SPLITTER Host-RX 语音分路至蓝牙/USB 默认音频输出 |
+| 线性马达震动 | `dada_haptics 26.11.27.2`：SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY（原机 2050 mV 上限、5880 us/170 Hz、闭环正弦刹车），通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController`，触屏、按键与音量边界触感反馈实机验证通过（`ErrorCount=0`） |
+| NFC 近场通信 | `dada_nfc 26.12.02.4` + `dada_nfc_hw 26.12.02.1`：ST54L 双层 KMDF/UMDF `NfcCx0102`（Poll 读写、Type-4A HCE 主机卡模拟、P2P、MIFARE Classic 1K 读写恢复），已合入冷启动串行化、20 秒硬件等待、RF 模式/RX 竞态修复与每帧独立 `WDFMEMORY` 通知 |
+| 红外遥控发射 | `dada_ir 26.12.02.3`：通过独立 `dada_smmu` 驱动 QUPv3_2 SE7 纯 GPI-DMA 模式（`1.92 MHz`/`3.20 MHz` 载波、100 KB 空调长帧、GPIO_29 空闲低电平保护），并修复 D0Entry SMMU 等待阻塞与 wrap1 共享时钟释放 |
+| Hexagon CDSP NPU | `dada_cdsp 26.12.02.1` + `dada_npu_mcdm 26.11.29.6`：UEFI 枚举 `ACPI\DADN8750`，支持 Windows PASSIVE_LEVEL CDSP PAS 启动（含 TZ PIL/WAITQ 锁）、SMMU Stage-1 IOMMU、MCDM 计算驱动、固件打包与 CLI 探针，详见 [docs/CDSP_BOOT_POWER.md](docs/CDSP_BOOT_POWER.md) |
+| GPU 与相机 ISP | **暂未并入 `main`**：Adreno 830 WDDM/Zero-Mesa GPU 保留在 `codex/dada-unified-gpu` 与 `feat/zero-mesa-native-gpu`；相机双 ICP/CCI ISP 保留在 `codex/dada-isp` |
 
 WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业版
 选择 index 3。R12 依赖 KD 临时补丁的结果单独记录，不等同于普通启动。
@@ -62,9 +67,13 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
   其余一加板级驱动不进入当前 dada 诊断构建。
 - `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
-- 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
-  `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、
-  `src/dada-audio`、`src/dada-haptics`、`src/dada-nfc`、`src/dada-ir` 和 `src/dada-smmu` 提供已验证或待实机验证的其他适配。
+- 同一驱动仓库的 `src/qcom-wlan`、`src/dada-wlan`、`src/dada-modem`、`src/dada-wwan`、
+  `src/dada-power`、`src/dada-battery`、`src/dada-bluetooth`、`src/dada-keys`、
+  `src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、`src/dada-audio`、
+  `src/dada-haptics`、`src/dada-nfc`、`src/dada-ir`、`src/dada-smmu`、`src/qcom-npu`
+  与 `src/dada-accelerators`（仅 CDSP/MCDM NPU 部分）提供 `main` 分支的全部已集成 Windows 驱动。
+- 独立双启动全部源码、工具、文档与模块（`BootSelect/` 与 `DualBoot/`）统一维护于
+  UEFI 子仓库 `sources/uefi-sm8750-woa`（`uefi-dada-sm8750-woa`），不放入本仓库与驱动仓库。
 - 硬件和协议核对参考 [7Night-kqx/linux](https://github.com/7Night-kqx/linux)
   的固定提交 `77be43d98547ab4c4eebc98a5ad1a72da9cab3b3` 与原始 dada DTB。
 
@@ -492,3 +501,34 @@ python3 tools/sign-dada-smmu.py --build artifacts/dada-smmu-build-new --output a
 ```
 
 在现有 R49 Windows 11 中使用 `tools/windows11/install-smmu.ps1`、`read-smmu.ps1` 与 `rollback-smmu.ps1` 即可管理并查看所有客户端的实时 SMMU 槽位映射。
+
+## 5G 基带、通话、短信与蓝牙 HFP（`dada_modem` + `dada_wwan`）
+
+- **5G WWAN 数据面**：`sources/woa-oneplus-ace5-pro/src/dada-modem`（`26.12.02.5`）与 `src/dada-wwan`（`26.11.29.6`）在 Windows 中完成 MPSS PAS 冷启动（含 `PlatformPilLock` 跨驱动 TZ 锁、冷启动期间 DDR/NoC BCM boost 并在启动后回落）、GLINK/QRTR 传输、RMTFS/PD-Mapper/TQFTP 服务、MBBCx 1.0 / MBIMEx 2.0 网卡注册与冷启动自动 SIM 激活（`AUTO_START`），实测 5G 吞吐 `238.9 Mbps`。
+- **VoNR/VoLTE 通话与双向短信**：接入 `IMS-DCM`、`QMI_VOICE`、`QMI_WMS` <-> `MBIM UUID_SMS` 双向短信（含长短信 UDH），通过 `dada_sensors` 静态 `audiopd` FastRPC 监听（12 MiB 远端堆）与 `dada_audio`（`26.12.02.1`）AudioReach 语音图实现本机通话及挂断后媒体播放自动恢复；通过 `dada_bluetooth`（`26.12.02.3`）H4 SCO + 原生 Win11 HFP 端点与 `dada_audio` Host-RX 分路实现蓝牙 HFP 全双工 5G 通话。
+- 构建与部署工具：`tools/build-dada-modem.py`、`tools/build-dada-wwan.py`、`tools/sign-dada-modem.py`、`tools/sign-dada-wwan.py`、`tools/collect-dada-modem-android.py` 及 `tools/windows11/install-modem.ps1`、`install-wwan.ps1`、`connect-5g.ps1`、`read-modem.ps1`、`rollback-modem.ps1`。详见 [docs/dada-modem-handoff.md](docs/dada-modem-handoff.md) 与 [docs/dada-modem-fix-log.md](docs/dada-modem-fix-log.md)。
+
+## USB Type-C、PPS 快充、无线充与电量管理（`dada_power` + `dada_battery`）
+
+- **`dada_power`（`26.12.03.1`）**：通过 `dada_sensors` 暴露的 `PMIC_RTR_ADSP_APPS` GLINK 代理通道与 ADSP 通信，自动识别不同 HyperOS 版本的 ADSP PD 属性偏移，支持 Type-C 角色、有线 Buck、SC8585 4:1/2:1 PPS 快充、NU1652 无线充电及 Stage 1 DisplayPort PHY/PLL/SBU/AUX/TPG 基础；`26.12.03.1` 已改为可取消的 KMDF `WDFIOTARGET`，彻底修复 D0Exit 电源切换 BugCheck `0x9F` 死锁。
+- **`dada_battery`（`26.11.30.1`）**：上报真实有符号 mW/mWh 功率与容量及预计续航，并在 I2C5 总线竞争时退让重试且保留有效缓存。
+- 构建与签名工具：`tools/build-dada-power.py`、`tools/sign-dada-power.py`、`tools/build-dada-battery.py`、`tools/sign-dada-battery.py`、`tools/windows11/read-battery.ps1`。
+
+## CPU 4.32 GHz、ACPI PPTT 缓存与 8533 MT/s LPDDR5X 动态调频
+
+- **UEFI 拓扑与 SMBIOS**：`sources/uefi-sm8750-woa` 在 ACPI `PPTT` 中描述每核 L1 与双簇共享 12 MiB L2 缓存，并在 `SmBiosTableLib` 正确上报小米 15（SM8750-AB）的 `8533 MT/s` LPDDR5X 内存规格。
+- **驱动与调度调优**：`dada_cpupwr`（`26.12.02.2`）默认启用 PSCI C4 保持解锁 `4320 MHz` 标称主频、实现平滑斜率 PEP 调频 / 5 档温控阶梯 / 待机限频，并新增动态 LPDDR5X（`MC0`）与 LLCC（`SH0`）RPMh BCM 调频；配合 `dada_keys`（`26.11.29.2`）熄屏 30 ms SPMI 轮询退避与 `tools/windows11/tune-cpu-scheduling.ps1` 优化交流/直流调度与待机功耗。
+- 构建与验证工具：`tools/build-dada-cpupwr.py`、`tools/sign-dada-cpupwr.py`、`tools/check_firmware.py`、`tools/windows11/read-cpupwr.ps1`、`tools/windows11/tune-cpu-scheduling.ps1`。
+
+## Hexagon CDSP NPU（`ACPI\DADN8750` + `dada_cdsp` + `dada_npu_mcdm`）
+
+- UEFI 在 `Dsdt.asl` 保留纯帧缓冲显示 `ACPI\DADG8750` 的同时新增 CDSP 传输设备 `Device (DSPC)`（`ACPI\DADN8750`，SMEM / TCSR mutex / Apps IPCC）。
+- `dada_cdsp`（`26.12.02.1`）与 `dada_npu_mcdm`（`26.11.29.6`）支持 Windows PASSIVE_LEVEL CDSP PAS 启动（接入跨驱动 `PlatformPilLock`）、SMMU Stage-1 IOMMU 与 MCDM 计算驱动。
+- 构建、打包与安装：`tools/build-dada-accelerators.py`（`fastrpc` / `mcdm` / `cdsp-status` / `cdsp-prepare` / `cdsp-tool`）、`tools/prepare-dada-cdsp-package.py`、`tools/sign-dada-npu.py` 与 `tools/windows11/install-npu.ps1`。详见 [docs/CDSP_BOOT_POWER.md](docs/CDSP_BOOT_POWER.md)。
+
+## Android + Windows 11 独立双启动（归属 UEFI 仓库）
+
+- 全部双启动相关文件均统一归口于 UEFI 仓库 `uefi-dada-sm8750-woa`（子模块路径 `sources/uefi-sm8750-woa`）：
+  - `BootSelect/`：裸机 AArch64 1200×2670 竖屏早启选择器（局部脏矩形刷新、SPMI v7 物理三键、HyperOS 关机充电与 Mi Recovery 优先保护）。
+  - `DualBoot/android/dualboot-native/` 与 `DualBoot/android/dualboot-module/`：零外部 sysroot 静态 ARM64 重打包/切换工具与 Magisk/KernelSU/SukiSU 双语 WebUI 模块。
+  - `DualBoot/tools/build_dada_dualboot.py`、`DualBoot/tools/test-dada-dualboot.py` 与 `DualBoot/docs/DUALBOOT.md`：构建、验证脚本及完整说明文档。
