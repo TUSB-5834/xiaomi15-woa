@@ -195,8 +195,22 @@ void mainCRTStartup(void) {
         int32_t re = D3DKMTEscape(&esc);
         if (re >= 0 && g_dump.hdr.status == 0u) {
             found = 1;
+            qct_escape_gpu_frequency_t freq_esc;
+            zero_mem(&freq_esc, sizeof(freq_esc));
+            freq_esc.header.headerSize = sizeof(qct_escape_header_t);
+            freq_esc.header.escapeCode = QCT_ESCAPE_GET_GPU_FREQUENCY;
+            freq_esc.header.status = 0xFFFFFFFFu;
+            D3DKMT_ESCAPE fesc;
+            zero_mem(&fesc, sizeof(fesc));
+            fesc.hAdapter = h;
+            fesc.Type = 0;
+            fesc.pPrivateDriverData = &freq_esc;
+            fesc.PrivateDriverDataSize = sizeof(freq_esc);
+            (void)D3DKMTEscape(&fesc);
+
             out_str("  ==> qcdxkm8750 TRACE DUMP OK:\r\n");
             out_str("      gpuOnline="); out_dec(g_dump.gpuOnline);
+            out_str(" gpuFreqMHz="); out_dec((uint32_t)(freq_esc.curFreqKhz / 1000ULL));
             out_str(" activeChipRevId="); out_hex32(g_dump.activeChipRevId);
             out_str(" lastFailed="); out_hex32((uint32_t)g_dump.lastFailedStatus);
             out_str(" gpuFault="); out_hex32(g_dump.gpuFaultStatus);

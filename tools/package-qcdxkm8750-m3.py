@@ -188,7 +188,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
     build_vfs_overlay([sdk_inc, wdk_inc], vf)
     clang_res = Path(run(["clang-18", "-print-resource-dir"]).strip()) / "include"
 
-    # 1. Build kernel32.lib + gdi32.lib import stubs
+    # 1. Build kernel32.lib + gdi32.lib import stubs (ARM64 + x64)
     k32_def = build_tmp / "kernel32.def"
     k32_def.write_text(
         "LIBRARY kernel32.dll\nEXPORTS\n"
@@ -197,14 +197,18 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "FlushFileBuffers\n"
         "GetEnvironmentVariableW\n"
         "GetModuleFileNameW\n"
+        "GetModuleHandleExW\n"
+        "GetModuleHandleW\n"
         "GetProcAddress\n"
         "GetStdHandle\n"
         "LoadLibraryExW\n"
         "LoadLibraryW\n"
         "Sleep\n"
+        "VirtualProtect\n"
         "WriteFile\n"
     )
     run(["llvm-dlltool-18", "-m", "arm64", "-d", k32_def, "-l", build_tmp / "kernel32.lib"])
+    run(["llvm-dlltool-18", "-m", "i386:x86-64", "-d", k32_def, "-l", build_tmp / "kernel32_x64.lib"])
 
     gdi_def = build_tmp / "gdi32.def"
     gdi_def.write_text(
@@ -226,10 +230,15 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "-isystem", sdk_inc / "shared",
         "-isystem", wdk_inc / "km/crt",
     ]
+    freestanding_cc = [
+        "-std=c17", "-Os", "-Wall", "-Wextra", "-Werror",
+        "-ffreestanding", "-fno-builtin", "-nostdinc", "-fno-stack-protector",
+        "-isystem", clang_res,
+    ]
 
     # 2. Generate exact 228-export forwarding .def from official libgsluser_qcom.dll
     nfuncs, exports = list_pe_exports(vulkan_dir / "libgsluser_qcom.dll")
-    intercepted = {"gsl_device_getinfo", "gsl_device_getinfo_ext"}
+    intercepted = {"gsl_library_open", "gsl_device_getinfo", "gsl_device_getinfo_ext"}
     def_lines = ["LIBRARY libgsluser.dll", "EXPORTS"]
     for _ordv, name in exports:
         if name in intercepted:
@@ -239,23 +248,64 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
     proxy_def = build_tmp / "libgsluser_proxy.def"
     proxy_def.write_text("\n".join(def_lines) + "\n")
 
-    # 3. Compile & link ARM64 libgsluser.dll forwarding proxy
+    # 3. Compile & link ARM64 + x64 libgsluser.dll forwarding proxies and Vulkan compat layers
     proxy_src = ROOT / "tools/qcdx_m3/gsl_proxy.c"
-    proxy_obj = build_tmp / "gsl_proxy.obj"
-    proxy_dll = vulkan_dir / "libgsluser.dll"
-    run(common_cc + ["-c", proxy_src, "-o", proxy_obj])
-    run([
-        "lld-link-18", proxy_obj, build_tmp / "kernel32.lib",
-        f"/def:{proxy_def}", "/dll", "/entry:DllMain", "/subsystem:windows",
-        "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
-        "/timestamp:0", f"/implib:{build_tmp / 'libgsluser_proxy.lib'}",
-        f"/out:{proxy_dll}",
-    ])
+    layer_src = ROOT / "tools/qcdx_m3/qcdx_vk_layer.c"
+    vulkan_x64_dir = vulkan_dir.parent / "vulkan_x64"
+    vulkan_x64_dir.mkdir(parents=True, exist_ok=True)
+    for fn in ("qcvkarm64xum.dll", "qcvkarm64xcompiler.dll", "qcgpuarm64xcompilercore.DLL",
+               "adreno_utils.dll", "libgsluser_qcom.dll", "vulkan-1.dll"):
+        shutil.copyfile(vulkan_dir / fn, vulkan_x64_dir / fn)
 
-    # Verify all exports (names AND ordinals 1..228) preserved on generated libgsluser.dll
-    out_nfuncs, out_exports = list_pe_exports(proxy_dll)
-    if out_exports != exports:
-        raise RuntimeError(f"Proxy export mismatch: {len(out_exports)} vs {len(exports)} (nfuncs={nfuncs}/{out_nfuncs})")
+    proxy_dll = vulkan_dir / "libgsluser.dll"
+    for target, machine, k32_lib, dst_dir, arch_tag in (
+        ("aarch64-windows-msvc", "arm64", build_tmp / "kernel32.lib", vulkan_dir, "arm64"),
+        ("x86_64-windows-msvc", "x64", build_tmp / "kernel32_x64.lib", vulkan_x64_dir, "x64"),
+    ):
+        p_obj = build_tmp / f"gsl_proxy_{arch_tag}.obj"
+        p_dll = dst_dir / "libgsluser.dll"
+        run(["clang-18", f"--target={target}"] + freestanding_cc + ["-c", proxy_src, "-o", p_obj])
+        run([
+            "lld-link-18", p_obj, k32_lib,
+            f"/def:{proxy_def}", "/dll", "/entry:DllMain", "/subsystem:windows",
+            "/nodefaultlib", f"/machine:{machine}", "/dynamicbase", "/nxcompat",
+            "/timestamp:0", f"/implib:{build_tmp / f'libgsluser_proxy_{arch_tag}.lib'}",
+            f"/out:{p_dll}",
+        ])
+        out_nfuncs, out_exports = list_pe_exports(p_dll)
+        if out_exports != exports:
+            raise RuntimeError(f"Proxy export mismatch ({arch_tag}): {len(out_exports)} vs {len(exports)} (nfuncs={nfuncs}/{out_nfuncs})")
+
+        l_obj = build_tmp / f"qcdx_vk_layer_{arch_tag}.obj"
+        l_dll = dst_dir / f"qcdx_vk_layer_{arch_tag}.dll"
+        run(["clang-18", f"--target={target}"] + freestanding_cc + ["-c", layer_src, "-o", l_obj])
+        run([
+            "lld-link-18", l_obj,
+            "/dll", "/entry:DllMain", "/subsystem:windows",
+            "/nodefaultlib", f"/machine:{machine}", "/dynamicbase", "/nxcompat",
+            "/timestamp:0", f"/out:{l_dll}",
+        ])
+        win_dir = r"C:\Dada\M3\vulkan" if arch_tag == "arm64" else r"C:\Dada\M3\vulkan_x64"
+        (dst_dir / f"qcdx_vk_layer_{arch_tag}.json").write_text(json.dumps({
+            "file_format_version": "1.1.2",
+            "layer": {
+                "name": f"VK_LAYER_QCDX_adreno_compat_{arch_tag}",
+                "type": "GLOBAL",
+                "library_path": f"{win_dir}\\qcdx_vk_layer_{arch_tag}.dll",
+                "api_version": "1.4.351",
+                "implementation_version": "1",
+                "description": "Adreno 830 Vulkan compat & deduplication layer",
+                "disable_environment": {"DISABLE_VK_LAYER_QCDX_ADRENO_COMPAT": "1"},
+            },
+        }, indent=2) + "\n")
+
+    (vulkan_x64_dir / "qcvk_icd_x64.json").write_text(json.dumps({
+        "file_format_version": "1.0.0",
+        "ICD": {
+            "library_path": r"C:\Dada\M3\vulkan_x64\qcvkarm64xum.dll",
+            "api_version": "1.4.351",
+        },
+    }, indent=2) + "\n")
 
     # 4. Compile & link ARM64 QcdxTraceDump.exe
     trace_src = ROOT / "tools/qcdx_m3/qcdx_trace_dump.c"
