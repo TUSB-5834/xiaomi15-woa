@@ -262,7 +262,9 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "DisableThreadLibraryCalls\n"
         "ExitProcess\n"
         "FlushFileBuffers\n"
+        "GetCommandLineA\n"
         "GetEnvironmentVariableW\n"
+        "GetLocalTime\n"
         "GetModuleFileNameW\n"
         "GetModuleHandleExW\n"
         "GetModuleHandleW\n"
@@ -270,6 +272,8 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "GetStdHandle\n"
         "LoadLibraryExW\n"
         "LoadLibraryW\n"
+        "QueryPerformanceCounter\n"
+        "QueryPerformanceFrequency\n"
         "Sleep\n"
         "VirtualProtect\n"
         "WriteFile\n"
@@ -374,7 +378,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         },
     }, indent=2) + "\n")
 
-    # 4. Compile & link ARM64 QcdxTraceDump.exe
+    # 4. Compile & link ARM64 QcdxTraceDump.exe & QcdxTeMon.exe
     trace_src = ROOT / "tools/qcdx_m3/qcdx_trace_dump.c"
     trace_obj = build_tmp / "qcdx_trace_dump.obj"
     trace_exe = vulkan_dir / "QcdxTraceDump.exe"
@@ -385,6 +389,17 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "/entry:mainCRTStartup", "/subsystem:console",
         "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
         "/timestamp:0", f"/out:{trace_exe}",
+    ])
+
+    temon_src = ROOT / "tools/qcdx_m3/qcdx_te_mon.c"
+    temon_obj = build_tmp / "qcdx_te_mon.obj"
+    temon_exe = vulkan_dir / "QcdxTeMon.exe"
+    run(common_cc + [f"-I{wddm_inc}", "-c", temon_src, "-o", temon_obj])
+    run([
+        "lld-link-18", temon_obj, build_tmp / "kernel32.lib", build_tmp / "gdi32.lib",
+        "/entry:mainCRTStartup", "/subsystem:console",
+        "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
+        "/timestamp:0", f"/out:{temon_exe}",
     ])
     return proxy_dll, trace_exe, len(out_exports)
 
