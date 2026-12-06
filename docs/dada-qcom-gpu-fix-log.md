@@ -151,24 +151,73 @@ pnputil /restart-device "ACPI\QCOM0F36\0"
 C:\Dada\M3\QcdxTraceDump.exe
 ```
 
-### 5.3 关键注册表项速查
-- **KMD 服务参数**（`HKLM\SYSTEM\CurrentControlSet\Services\qcdxkm8750`，`REG_DWORD`）：
-  - `EnableVerifiedNative830Ubwc`：默认 `0`（原生 830 UBWC 5.0 开关，带 120 秒启动守卫，**当前暂停**）
-  - `ChipIdOverride` / `ChipRevIdOverride`：默认 `0`
-  - `EnableDpuDirectScanout`：默认 `0`（实验性 DPU12 直扫开关）
-  - `EnableRefRegInit` / `KgslRegFix`：默认 `0`
-  - `GopScanoutHz`：默认 `60`（线性 GOP 扫描频率，与 120 Hz VSync 解耦）
-- **UMD 默认项**（由 KMD `QcdxEnsureUmdRegistryDefaults` 自动写入，不覆盖用户手动修改）：
-  - `HKLM\SOFTWARE\QCOM\Drivers\Dx11UMD`（`REG_DWORD`）：`0xf0181c04 = 0`、`0xdc994e62 = 0`、`0x8fc519b3 = 0`
-  - `HKLM\SOFTWARE\QCOM\Drivers\Dx12UMD`（`REG_DWORD`）：`0xdb692cfd = 0`、`0x8fc519b3 = 0`
-  - `HKLM\SOFTWARE\QCOM\Drivers\VKUMD`（**必须是 `REG_SZ`**）：`0x8fc519b3 = "0"`（关 UBWC）、`0xbf4e2477 = "1"`（高顶点纹理比自动直渲）
-- **其他已破译 `VKUMD` 调试哈希**（`REG_SZ`，日常无需设置）：
-  - `0xe6ffd49a`：`forcePunt`（`"1"` 强制全局直渲）
-  - `0x25518fd7`：`enableConcurrentBinning`（`"0"` 关闭并发分块）
-  - `0x1fd41fd8`：`RenderMode`
-  - `0xda809592`：`gpuPuntThresholdFactor`
-  - `0x788644e5`：`forceWaveSize`
-  - `0x3156226a`：`a8xLRZMode`
+### 5.3 高通官方 GPU 驱动与开源 KMD 注册表完整说明
+
+> **重要提醒**：
+> 1. `Dx11UMD` 与 `Dx12UMD` 下的哈希键类型为 **`REG_DWORD`**，而 **`VKUMD` 下的哈希键严格要求为 `REG_SZ`（字符串）**；如果错建成 `REG_DWORD`，`qcvkarm64xum.dll` 会直接忽略。
+> 2. 开源 KMD 的运行参数全部读取自 **`...\Services\qcdxkm8750\Parameters`**（子键 `Parameters`），**不要写到父键 `...\Services\qcdxkm8750` 下**。
+> 3. 任何注册表修改完成后，必须执行 **`Write-VolumeCache C`** 刷盘；修改 KMD `Parameters` 后需执行 `pnputil /restart-device "ACPI\QCOM0F36\0"` 或重启系统生效；修改 UMD 键只需重启目标 3D 应用（修改 `Dx11UMD` 影响 DWM 时需重启显卡或系统）。
+
+#### A. 高通官方 DX11 UMD 配置（`HKLM\SOFTWARE\QCOM\Drivers\Dx11UMD`，`REG_DWORD`）
+
+| 键名 | 类型 | 默认值 | 写入方式 | 作用说明 |
+| --- | --- | --- | --- | --- |
+| `0x8fc519b3` | `REG_DWORD` | `0` | KMD 自动维护 | **A8x 硬件 UBWC 压缩总开关**（对应 `A8xSettings` UBWC 位）。当 KMD 为兼容 `qcdx8480` 编译器上报 `chipId=0x70D600`（a8xx_gen2 / UBWC 6.0）时必须为 `0`，否则 gen2 UBWC 6.0 布局与物理 Adreno 830（UBWC 5.0）不匹配，会导致 DWM 桌面花屏或 TDR。仅当 `EnableVerifiedNative830Ubwc=1` 且 `ChipIdOverride=0x70D500` 时由 KMD 自动删除此项以开启原生 UBWC 5.0。 |
+| `0xf0181c04` | `REG_DWORD` | `0` | INF + KMD | **DX11 DWM / Explorer / WinUI 渲染稳定性基线项**。由 `qcdxkm8750.inf` 与 `QcdxEnsureUmdRegistryDefaults` 默认置 `0`，避免 `qcdx11arm64xum.dll` 启用不兼容的桌面合成优化路径导致 DWM 异常。 |
+| `0xdc994e62` | `REG_DWORD` | `0` | INF + KMD | **DX11 DWM / WinUI 渲染稳定性基线项**。与 `0xf0181c04` 配套，由 INF 与 KMD 默认置 `0`，保障 Adreno 830 上 Windows 11 26300 DWM 合成与资源管理器稳定运行。 |
+
+#### B. 高通官方 DX12 UMD 配置（`HKLM\SOFTWARE\QCOM\Drivers\Dx12UMD`，`REG_DWORD`）
+
+| 键名 | 类型 | 默认值 | 写入方式 | 作用说明 |
+| --- | --- | --- | --- | --- |
+| `0xdb692cfd` | `REG_DWORD` | `0` | INF + KMD | **禁用 48-bit Glymur GPU VA 分区预留**。Adreno 830 的 SMMUv2 仅支持 **39-bit（512 GiB）** GPU 虚拟地址；官方 `qcdx8480` 的 `qcdx12arm64xum.dll` 默认面向 48-bit Glymur 架构，不置 `0` 会尝试预留超出 39-bit 范围的 VA 分区，导致 DX12 / Mesa OpenGL-on-D3D12 设备创建或映射失败。 |
+| `0x8fc519b3` | `REG_DWORD` | `0` | KMD 自动维护 | **A8x 硬件 UBWC 压缩总开关**（同 `Dx11UMD`）。必须与 `Dx11UMD`、`VKUMD` 保持一致（全关或全开），否则 DXGI Swapchain 与 DWM / Vulkan WSI 跨 API 共享纹理会因压缩格式不一致而花屏或 Fault。 |
+
+#### C. 高通官方 Vulkan UMD 配置（`HKLM\SOFTWARE\QCOM\Drivers\VKUMD`，严格要求 `REG_SZ`）
+
+| 键名 | 对应设置名 / 位置 | 类型 | 默认值 | 作用说明 |
+| --- | --- | --- | --- | --- |
+| `0x8fc519b3` | `A8xSettings+0x36b0 bit 25`（UBWC） | `REG_SZ` | `"0"` | **Vulkan A8x UBWC 开关**。当前全局 UBWC 暂停期间固定由 KMD 默认置 `"0"`，确保与线性 GOP 扫描及非 UBWC 的 D3D12 WSI Swapchain 互通无误。 |
+| `0xbf4e2477` | `A8xSettings+0x196c`（高顶点纹理比直渲阈值） | `REG_SZ` | `"1"` | **自动高顶点直渲切换开关（`31.0.8750.62` 新增默认项）**。位于 `A8xWorkload::DetermineRenderMode` (`0x180A875D4`)，驱动默认 `0`（禁用）。设为 `"1"` 后，当通道包含纹理重几何绘制且 `drawCount / [x26+0x20] <= 1` 时自动切入 DirectRender（Reason 3），消除 FurMark 2 等超高顶点数负载的并发分块可见性流溢出（320p +109%、720p +35%、knot 峰值 +44%）；同时对无纹理或低顶点混合通道保留 12 MiB GMEM 分块渲染。 |
+
+**已破译的 `VKUMD` 常用调试哈希**（均使用高通 5 位循环左移异或哈希 `h = ((h << 5) ^ (h >> 27)) ^ tolower(c)`，种子 `0x425534B3`；日常无需写入，仅调试排查时临时使用）：
+
+| 哈希键名 | 原始设置名 | 类型 | 常用调试值与作用 |
+| --- | --- | --- | --- |
+| `0xe6ffd49a` | `forcePunt` | `REG_SZ` | `"1"`：**强制全局直渲（DirectRender）**，跳过所有 GMEM 分块。用于 A/B 对比某款游戏/基准在分块与直渲下的帧率差异（不建议日常全局开启，普通高过绘游戏会掉帧）。 |
+| `0x25518fd7` | `enableConcurrentBinning` | `REG_SZ` | `"0"`：**关闭并发分块（Concurrent Binning）**，退回串行硬件分块（HW Binning），用于排查 BV/BR 双管线并发分块异常。 |
+| `0x1fd41fd8` | `RenderMode` | `REG_SZ` | 手动覆盖默认渲染模式枚举（`0`=Direct、`1`=自动/分块等）。 |
+| `0xda809592` | `gpuPuntThresholdFactor` | `REG_SZ` | 浮点字符串（如 `"0.1"`）：调整驱动内置直渲切换启发式系数。 |
+| `0x788644e5` | `forceWaveSize` | `REG_SZ` | `"0"`=自动（实测最优），`"1"`/`"2"`/`"3"` 强制单/双波前宽度（Wave64 / Wave128）。 |
+| `0x3156226a` | `a8xLRZMode` | `REG_SZ` | 控制 Adreno 8xx 低分辨率深度缓冲（LRZ）模式（`"0"` 关闭，默认自动）。 |
+| `0xd9dc9b44` | `GmemSize` | `REG_SZ` | 覆盖驱动使用的 GMEM 字节大小（Adreno 830 硬件默认 `12 MiB = 0xC00000`）。 |
+| `0x7bcbc3c3` | `enableConservativeZ` | `REG_SZ` | `"0"`/`"1"`：保守深度测试开关。 |
+| `0x09d76f07` | `disableFastMath` | `REG_SZ` | `"0"`/`"1"`：禁用/允许着色器快速数学优化。 |
+| `0xec29e6de` | `enableShaderPreamble` | `REG_SZ` | `"0"`/`"1"`：着色器 Preamble 预计算开关。 |
+
+#### D. Vulkan Loader 注册表与 WDDM 显示类驱动绑定
+
+| 注册表路径 | 键名与值 | 作用说明 |
+| --- | --- | --- |
+| `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` | `C:\Dada\M3\vulkan\qcvk_icd_arm64x.json = 0` (`REG_DWORD`)<br>`C:\Dada\M3\vulkan_x64\qcvk_icd_x64.json = 0` (`REG_DWORD`) | 向 Windows Vulkan Loader 注册原生 ARM64 与 x64 高通 ICD 清单（**值为 `0` 表示启用**，非 `0` 表示禁用）。清单同目录放置开源 `libgsluser.dll` 转发代理和未改动 `libgsluser_qcom.dll`。 |
+| `HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers` | `C:\Dada\M3\vulkan\qcdx_vk_layer_arm64.json = 0` (`REG_DWORD`)<br>`C:\Dada\M3\vulkan_x64\qcdx_vk_layer_x64.json = 0` (`REG_DWORD`) | 注册开源隐式兼容层（**值为 `0` 表示启用**），为缺失的 `vkCmd*EXT` 命令兜底空函数并去重重复枚举的 Adreno 830 物理设备。 |
+| 显示适配器设备键（由 `qcdxkm8750.inf` `[QcdxUmdRegistry]` 写入） | `UserModeDriverName = "<>","qcdx11arm64xum","qcdx11arm64xum","qcdx12arm64xum"`<br>`InstalledDisplayDrivers = "qcdx11arm64xum",...,"qcdx12arm64xum"` | WDDM 2.9 绑定官方 DX11 / DX12 用户态驱动名（使用 `NOCLOBBER` 不覆盖已有自定义路径）；同时清理残留的 `UserModeDriverNameWoW` / `OpenGLDriverName` 避免与第三方/Mesa 冲突。 |
+
+#### E. 开源 KMD 服务参数（`HKLM\SYSTEM\CurrentControlSet\Services\qcdxkm8750\Parameters`，`REG_DWORD`）
+
+| 键名 | 默认值 | 作用说明 |
+| --- | --- | --- |
+| `EnableUnifiedDisplay` | `1` | 启用统一显示路径（UEFI r62+ 上 `ACPI\QCOM0F36\0` 作为 POST 设备拥有 `0xFC800000` GOP 帧缓冲，必须为 `1`）；设为 `0` 则退回纯 Render-Only 模式。 |
+| `GopScanoutHz` | `60` | 线性 UEFI GOP 帧缓冲拷贝线程（`QcdxDisplayWorker`）的目标扫描频率（Hz），与 120 Hz 高精度 VSync 通知线程完全解耦。 |
+| `EnableVerifiedNative830Ubwc` | `0` | **实验性：原生 Adreno 830 UBWC 5.0 开关（当前暂停）**。置 `1` 时自动附带 **120 秒启动守卫**：若启动后 120 秒内发生 TDR/蓝屏重启，计数器 `UbwcBootAttempts` 累加并在超限后自动清零本项并写入 `UbwcAutoDisabled = 1`，安全回退到非 UBWC 配置。 |
+| `UbwcBootAttempts` / `UbwcAutoDisabled` | `0` / `0` | 由 KMD 启动守卫自动维护的故障回退计数与状态标记，无需手动修改。 |
+| `ChipIdOverride` | `0` | 覆盖 `UMDRIVERPRIVATE` 中的 `engines[0].chipId`。`0` = 默认安全模式（上报 `0x70D600` 兼容公开版 DX11/DX12 编译核心）；`0x70D500` = 原生 Adreno 830 ID（配合 `EnableVerifiedNative830Ubwc=1` 使用）。 |
+| `ChipRevIdOverride` | `0` | 覆盖 `engines[0].chipRevId`。`0` = 上报真实 Adreno 830 R1 `0xD5000014`（带防错自愈：若误填 `0xD600010A` 会被自动复位为 `0`，以免破坏 DWM）。 |
+| `EnableDpuDirectScanout` | `0` | **实验性：SM8750 DPU12 原生硬件直扫开关**（`qcdx_dpu.c`），当前默认 `0`（关闭，走稳定的 GOP 扫描）。 |
+| `EnableDpuUbwc` | `0` | **实验性：DPU12 主平面 UBWC/Macrotile 硬件扫描开关**，仅当 DPU 直扫与 UBWC 均就绪后才会向 UMD 置位 `displayCaps bit 0`。 |
+| `KgslRegFix` | `0` | 位掩码调试项：`bit 0 (1)` 启用 Linux KGSL 风格 `UCHE_CACHE_WAYS=0x80000` / `TPL1_DBG_ECO_CNTL1=0x724` / 跳过 `RB_CCU_DBG_ECO_CNTL=0x2200`；`bit 1 (2)` 强制关闭全部 `FlagsWddm2.Cached`（`PTE 0xE43`）。实测默认 `0` 性能最佳。 |
+| `EnableRefRegInit` | `0` | 启用参考驱动的 `RB_CCU_DBG_ECO_CNTL` 读-改-写与 `TPL1` 双三次滤波权重表初始化（`0xB606..0xB619`），默认 `0`。 |
+| `RecordStartup` | `0` | 启动阶段详细诊断记录开关，日常保持 `0`。 |
 
 ---
 
