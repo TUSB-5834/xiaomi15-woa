@@ -9,7 +9,7 @@ This document summarizes the standalone `codex/dada-isp` branch (branched cleanl
 ## 1. Scope & File Inventory
 
 ### Submodule (`sources/woa-oneplus-ace5-pro`, branch `codex/dada-isp`)
-- `src/dada-isp/` — ARM64 KMDF 1.33 function driver (`ROOT\DADAISP`, `Class=Camera`, `\\.\DadaIsp`, `DriverVer = 26.11.29.22`) & freestanding CLI collector:
+- `src/dada-isp/` — ARM64 KMDF 1.33 function driver (`ROOT\DADAISP`, `Class=Camera`, `\\.\DadaIsp`, `DriverVer = 26.12.06.30`) & freestanding CLI collector:
   - `abi.h` (`ABI = 3`) — Public IOCTL ABI (`SNAPSHOT`, `BOOT_ICP`, `HFI_PING`, `SHUTDOWN_ICP`, `PROBE_SENSOR`, `CREATE_HANDLE`, `CAPTURE_RAW`) + 512-byte live Xtensa `DBG_Q` / SFR diagnostic tail (`SfrMessage[512]`).
   - `isp.h` — SM8750 camera/ISP MMIO (`CSIPHY3 0x0ADAF000`, `CSID0 0x0AD27000`, `MC_TFE0 0x0AC86000`, `MNOC 0x01780000`, `ICP0/1`, `CCI0/1`), PAS IDs (`0x21`/`0x32`), 8 MiB carveouts (`0x9B300000`/`0x9BB00000`), CAMCC GDSC offsets (`titan_top`, `ipe0`, `ofe`, `tfe0`).
   - `hfi_proto.h`, `hfi_proto.c` — Portable C17 core verified against stock `CAMERA_ICP.elf` / `CAMERA_ICP_1.elf` DWARF + live ICP0/ICP1 hardware:
@@ -23,11 +23,11 @@ This document summarizes the standalone `codex/dada-isp` branch (branched cleanl
     - Verified Domain-1 (`IPE0`) & Domain-4 (`OFE`) session handle creation: `0x01010008 -> 0x01020008` and `0x04010008 -> 0x04020008` (`eHandleType`: `1=BPS, 2=RT, 3=NRT, 4=SRT`).
     - ELF32 Xtensa LX7 MDT/segment validator, CCI 16-bit read/write word-stream encoders (`DadaCciEncodeRead16`, `DadaCciEncodeWrite16x8`), and runtime `DSRG` (`0x47525344`) compact sensor register table format (`DADA_SENSOR_REG_BIN_HDR` / `DADA_SENSOR_REG_ENTRY`).
   - `icp_pas.c` — `PASSIVE_LEVEL` Dual-ICP PAS loader (`QCOM_SCM_QUIRK_A6` + `WAITQ`), SM8750 Camera Top power/PLL0/PLL1/PLL2/PLL3/CAMCC RCG (`CamRcgRestore` safe teardown), cold-boot clock-gate guard (`GCC_CAMERA_AHB_CBCR 0x00126004` bit 31 check before touching `CAMCC`), RPMh BCM (`MM0/MM1/SH1/CN0/SH0/MC0`), `CAM_CRM (0x0ADCB000)`, `CPAS (0x0AC04000)`, `CAMNOC RT/NRT AXI`, MNOC QoS, `\Device\DadaTouchDiag` SMMU broker client, live `DBG_Q` tail capture, Wide/Tele CCI sensor probes, and `DadaIspCaptureRaw` (`OVX9100 -> CSIPHY3 -> CSID0 -> MC_TFE0 WM23` with safe reverse-order teardown and `rx`/`frame`/`prime`/`qos`/`rate=`/`settle=` runtime switches).
-  - `driver.c` (`__declspec(safebuffers)`, explicit Buffered IO, explicit `SY`/`BA` SDDL, `WdfSynchronizationScopeNone`), `collector.c`, `dada_isp.inf` (non-`BootCritical` `Class=Camera`, `26.11.29.22`), `README.md`.
+  - `driver.c` (`__declspec(safebuffers)`, explicit Buffered IO, explicit `SY`/`BA` SDDL, `WdfSynchronizationScopeNone`), `collector.c`, `dada_isp.inf` (non-`BootCritical` `Class=Camera`, `26.12.06.30`), `README.md`.
   - `tests/dada_isp_test.c` — Host ASan/UBSan test suite (validates ABI, Domain-0/1/4 HFI opcodes, 4 non-overlapping MPU regions, HFI ring wrap/full/empty, CCI read/write encoding, `DSRG` binary header layout, and real stock `CAMERA_ICP.mdt` / `CAMERA_ICP_1.mdt` if staged locally).
-- `src/dada-touch/` — Additive single-owner Apps SMMU broker extension (`DriverVer = 26.11.29.3`, clean `night/dada-fix` base with NO `PoRegisterPowerSettingCallback`):
+- `src/dada-touch/` — Additive single-owner Apps SMMU broker extension (`DriverVer = 26.12.06.1`, clean `night/dada-fix` base with NO `PoRegisterPowerSettingCallback`):
   - `drv/smmu_broker.h`, `drv/smmu_broker.c`, `drv/driver.c`, `tests/smmu_broker_test.c`, `dada_touch.inf`:
-    - Added `DADA_SMMU_CAMERA_IOCTL` (`0x00222014u`) routing the 6 fixed Xiaomi 15 camera SIDs (`0x80001820`, `0x80C01800`, `0x80001980`, `0x80001C00`, `0x80001860`, `0x800018A0`) to the existing identity/bypass context bank with conflict detection, idempotence, and partial-write rollback.
+    - Added `DADA_SMMU_CAMERA_IOCTL` (`0x00222014u`) routing the 6 fixed Xiaomi 15 camera SIDs (`0x80001820`, `0x80C01800`, `0x80001980`, `0x80001C00`, `0x80001860`, `0x800018A0`), plus `DADA_SMMU_SET_ROUTE_IOCTL` (`0x00222608u`) and `DADA_SMMU_STAGE1_IOCTL` (`0x0022260Cu`, `DsbConfigureStage1` configuring unused HLOS bank `CB63` with `CB_TCR2 = 0x00038071` and direct `S2CR` update while `SMR` remains valid so `hyp.bin` unjails nested Stage-1+Stage-2 translation). `dada-isp` targets `\Device\DadaSmmu` primary and falls back to `\Device\DadaTouchDiag`.
 
 ### Root Repo (`xiaomi15-woa`, branch `codex/dada-isp`)
 - `tools/collect-dada-isp-android.py` & `tools/test-dada-isp-collector.py` — Read-only Android baseline extractor (CLI `adb` or TCP `127.0.0.1:5037`) + mock-ADB unit test.
@@ -91,8 +91,14 @@ This document summarizes the standalone `codex/dada-isp` branch (branched cleanl
    - **Tele 3x (`Sunny S5KJN5`, `CCI1 M0`, `0x2D`)**: Live-verified full power-up, MCLK3, reset, CCI1 M0 readback **`observedChipId = 0x38E5` (`matched = 1`, `cciIrq = 0x00000001`, `ntStatus = 0x00000000`)**, and clean restore!
 6. **Live Real-Time Front-End MIPI C-PHY 3-Trio Streaming (`OVX9100 -> CSIPHY3 -> CSID0 -> MC_TFE0`, `v19`/`v20`)**:
    - Programmed all **1,689** `OVX9100` Mode 24 (`2560×1920@30fps` RAW10) registers (`1229 init + 447 mode24 + 13 streamOn`) over `CCI0 M1` (`sensorChipId = 0x5650`, `regsWritten = 1689`) from locally staged `C:\ProgramData\Dada\Isp\ovx9100_mode24.bin`.
-   - Verified `CSIPHY3 (0x0ADAF000)` C-PHY 3-trio (`PhyRate17`, `2.265 Gsps × 2.28 = 5.164 Gbps/trio`) -> `CSID0 (0x0AD27000)` (`0x400 = 0x01402102`, `PHY_NUM_SEL = 4`) live streaming: exact **`2,402` packets/frame** (`1920` RAW10 lines + `480` PD lines + `SOF/EOF`, `86,472 = 36.0` exact frames over ~1.2 s), `cpasRtStatus = 0x1`, `csidRdi0Irq = 0x04851010` (RUP/SOF/EOF), `tfeIrq = 0x00001000`, `tfeWmClient = 0x00f03ab0` (latched `<4 GiB` contiguous physical frame buffer `0xF03AB000`).
-   - **Open Item for Next Step (`v22` built & signed, ready to run)**: `TFE0 WM23` has not written pixels to RAM yet (`tfeWmConsumed = 0`, `measuredSize = 0`). `v22` (`26.11.29.22`) adds safe `CSID0 0x40C/0x410` (short/long packet header), `TFE0 0x1EC=3 / 0x1BC` (`rdi0 splitter_to_bus`), read-only `SMMU` SID `0x1C00` S2CR/CB FSR, plus `prime` (double-RUP priming) and `qos` (`SCM 0x4200180A` CAMNOC QoS) switches. **Hardware Safety Note**: Never issue direct 32-bit MMIO reads to `HF_TBU (0x017D2000)` or `CAMNOC (0x0AD95220)` (removed in `v22`; `v21` triggered a bus hang/reboot when reading `0x017D2C10`).
+   - Verified `CSIPHY3 (0x0ADAF000)` C-PHY 3-trio (`PhyRate17`, `2.265 Gsps × 2.28 = 5.164 Gbps/trio`) -> `CSID0/1/2` -> `MC_TFE0/1/2` WM23 live streaming (`2,402` packets/frame, `measuredSize = 0x07800c80` = `1920 × 3200 B`).
+   - **Desktop Black-Screen Reboot Bug Fixed (`v52+`)**: Keeping shared `APPS_RSC DRV2` (`0x16520000`) ARC/BCM/`ldof1`/`ldog3` votes enabled on capture release (`restore_on_release = FALSE`) completely eliminated post-capture Windows desktop black-screen reboots.
+   - **Live DDR Pixel Writeout (`CAM_HF_0` Verified) & `CAM_HF_1` (`IOVA[8]==1`) Root-Cause Bisection (`v25`–`v55` / `26.12.06.30`)**:
+     - `CAM_HF_0` (`IOVA[8]==0`, even 256-byte blocks) writes valid OVX9100 RAW10 pixels (`even256NonZero > 0`) into DDR RAM across both `<4 GiB` and `>4 GiB` physical buffers, under both Identity Bypass (`CB0/CB1`) and nested Stage-1 LPAE (`CB63`, `CB_TCR2 = 0x00038071`, `IOVA = 0x0FF0000000`).
+     - `CAM_HF_1` (`IOVA[8]==1`, odd 256-byte blocks) receives external AXI `BRESP = DECERR` (`CAMNOC_RT ERRLOG0_LOW = 0x00000114`, `err_code = 1` Address Decode Error, `BID = 0x29` on `TFE0` / `0x09` on `TFE2`).
+     - **Apps SMMU (`0x15000000` TCU) 100% Ruled Out**: Live test with `SMMU_sCR0 = 0x00220400` (`GFRE=0, GFIE=0`) produced `sGFSR = 0`, `CB63_FSR = 0x00000400`, `smmuAnyFaultBank = 0xffffffff`, while `nocRtErrLog0 = 0x00000114` still fired immediately.
+     - **Active Android Camera vs Windows Register-by-Register Diff Completed**: `GCC`, `CAMCC`, `CPAS`, `CAM_CRM` (`0x15c/0x1dc/0x1fc = 1`), `CRPMH`, `CAMNOC_RT` SBM (`SenseIn0 = 0x0000005b` on both Android and Windows!), `MNOC_CAM_HF` (`0x00..0x10`), and `CAM_HF_QTB` (`0x017D2000`: `[000]=0x003546eb, [c00]=0x3, [c08]=0x000f0f17, [410..c20]=0`) are 100% identical.
+     - **Hardware Safety Rules**: Never sweep unimplemented MMIO offsets (`0..0x1000`); access `QTB500` (`0x017D0000..0x017D2FFF`) `0x410..0xC20` strictly via 64-bit `READ_REGISTER_ULONG64` while `gcc_hlos1_vote_mmnoc_mmu_qtb_hf01_clk/gds` + `gcc_camera_hf_axi_clk` are enabled; only read `CAMNOC_RT` (`0x0AD90000..0x0AD91FFF`, `0x0AD94000..0x0AD97FFF` RO) while `cpasRtStatus & 1`; never touch `0x01FD9000`, `0x15000074`, `0x01780000..0x01781FFF`, `0x017B1000`, `0x0AD92000..0x0AD93FFF`, `0x0AD98000+`, or `0x24138000`.
 
 ---
 
@@ -113,16 +119,14 @@ python3 tools/parse-dada-sensormodule.py <path-to>/com.qti.sensormodule.dada_ofi
 KIT="/mnt/c/Users/TUSB/Documents/ChatGPT/woa win11适配/environment/windows-driver-kit/wdk/c"
 python3 tools/build-dada-touch.py --kit "$KIT" --output artifacts/dada-touch-build-cam
 python3 tools/sign-dada-touch.py --build artifacts/dada-touch-build-cam --output artifacts/dada-touch-signed-cam
-python3 tools/build-dada-isp.py --kit "$KIT" --output artifacts/dada-isp-build-v22
-python3 tools/sign-dada-isp.py --build artifacts/dada-isp-build-v22 --output artifacts/dada-isp-signed-v22
+python3 tools/build-dada-isp.py --kit "$KIT" --output artifacts/dada-isp-build-v30
+python3 tools/sign-dada-isp.py --build artifacts/dada-isp-build-v30 --output artifacts/dada-isp-signed-v30
 ```
 
 ### Next Hardware Bring-Up Steps (for Continuation)
-1. **Finish `MC_TFE0 WM23` RAW10 Frame Writeout (`v22`)**:
-   - Stage `ovx9100_mode24.bin` to `C:\ProgramData\Dada\Isp\ovx9100_mode24.bin`, install `dada_isp v22`, and run:
-     - `dada_isp_collector.exe capture-raw` (inspect `csidLongPkt 0x410`, `tfeTopSplitter 0x1BC`, `smmuIfeS2cr`, `smmuCbFsr`)
-     - `dada_isp_collector.exe capture-raw frame prime` / `capture-raw frame prime qos` (compare `qcom-cam` `PipelineLimit 10` double-RUP priming and `SCM 0x4200180A` CAMNOC QoS)
-   - Also check `qcom-cam/platform.c` clock ordering (`TFE0_GDSC 0x11004` enabled before `CAM_CRM` PerfDomains `0/6/7`, without manually overriding CRM-owned RCGs `0x11018`/`0x112C0`/`0x11068`).
-   - Once `tfeBusIrq & 0x10000` and `nonZeroBytes > 0`, pull `C:\ProgramData\Dada\Isp\capture_raw10.bin` (`2560×1920` RAW10, `6,144,000 B`) and verify Bayer RGGB demosaic output.
+1. **Run `MMSS_NOC` Error Logger Discriminator (`mnocerr` + `gemread`, `26.12.06.30`) & Fix `CAM_HF_1` Odd 256-Byte Writeout**:
+   - Install `dada_isp` `26.12.06.30` on `DADA-WOA` and run `dada_isp_collector.exe capture-raw frame prime s1pt nocread gemread mnocerr`.
+   - Inspect `mnocErrRegs` (`0x01782000` RO: QNoC4 `ERL` `0x00,0x04,0x08,0x10,0x20..0x3C` + `SBM` `0x200..0x248` + `0x01784008,0x01784088`), `mnocHf0Ext`/`mnocHf1Ext` (`0x017A9000`/`0x017AA000` `0x18..0x48`), and `gemHf0Regs`/`gemHf1Regs`/`gemHf0Ext`/`gemHf1Ext` (`0x24133000`/`0x241B3000` `0x00..0x48`) to isolate whether `DECERR` originates downstream in `MMSS_NOC`/`GEM_NOC` (`ERRVLD != 0`) or at `CAM_HF_QTB` Port 1 (`ERRVLD == 0`).
+   - Once `ntStatus = 0x00000000`, `tfeBusIrq = 0x00010000`, `nocRtErrVld = 0`, and both `even256NonZero > 0` and `odd256NonZero > 0` across all `6,144,000 B`, pull `C:\ProgramData\Dada\Isp\capture_raw10.bin`, verify pixel continuity across `[255..256]` 256-byte boundaries, save a Bayer RGGB PNG preview in git-ignored `artifacts/`, and strip temporary diagnostic switches so bare `dada_isp_collector.exe capture-raw` works with zero arguments.
 2. **Hardware ISP Frame Processing (`CONFIG_IO` + `FRAME_PROCESS`) -> Windows Camera Frame Server**:
    - Feed `MC_TFE0` RAW10 frames into `ICP1/OFE` (`0x0401000A` `CONFIG_IO`/`FRAME_PROCESS` for Demosaic/ABF/HDR/3A) -> `ICP0/IPE0` (`0x0101000A` for ANR/LTM/ASF/NV12), and expose rendered frames via a Windows AVStream / Frame Server virtual camera driver.
