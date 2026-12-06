@@ -18,7 +18,7 @@
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
 | 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | 统一 UEFI GOP 线性帧缓冲扫描（60 Hz 解耦）、120 Hz 高精度 VSync、实验性 SM8750 DPU12 直扫（默认关闭） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.63`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64 位与 32 位 WoW64 UMD） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.64`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD + 无竞态 GOP 扫描 + 平滑温控阶梯） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.63`）
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.64`）
 
 ### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
 - 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
@@ -127,9 +127,22 @@
   3. `qcdxkm8750.inf`：移除删除 `UserModeDriverNameWoW`，以 `NOCLOBBER` 注册 `UserModeDriverNameWow`（`"<>","qcdx11x86um","qcdx11x86um","qcdx12x86um"`）、`UserModeDriverCompilerWow`（`"qcdx12x86um"`）、`GpuStatisticsDriverNameWow`（`"qcdxsdx86"`），并同步写入 `WOW6432Node` 基线项；
   4. `tools/package-qcdxkm8750-m3.py`：打包时从官方驱动包同步提取原装未改动的 12 个 `32.0.181.0` 32 位 x86 + CHPE DLL 至 `artifacts/m3-qcdxkm8750-stage/wow64/{syswow64,sychpe32}/`（按 `qcdx8480.inf` 命名规则，将 `*chpe*.dll` 映射为 `SyChpe32\*x86*.dll` 启用 ARM64 混合原生加速）。
 
+### 阶段八：长稳烤机黑线闪动与 1 分钟断崖降频修复（`31.0.8750.64`）
+- **现象**：运行 FurMark 1 约 1 分钟后，帧率降至初始 ~70%，且物理屏幕出现黑线闪动。
+- **实证诊断**：
+  1. 在烤机 60 秒时刻于 Session 1 连拍 6 张全分辨率桌面截图，确认 **DWM 渲染画面本身完全正常（0 行黑线）**；
+  2. 定位到黑线根因位于 `qcdx_display.c` 的 UEFI GOP 扫描竞态：`QcdxNotifyVsync`（120 Hz）不等 `QcdxDisplayCopyScanout`（60 Hz，从 `MmWriteCombined` 读取 12.8 MB）完成就直接向 `dxgkrnl` 上报新主表面地址 `ScanoutAddress`，导致 DWM 误判旧主表面已空闲并立即将其清黑重绘，清黑横条被拷贝至物理屏帧缓冲；
+  3. 每 2 秒高频采样抓到 `policy.h` 在 `108°C` 时从 `660 MHz`（Band 3）直接骤降至 **`160 MHz`**（Band 4，4.1 倍断崖），随后反复在 `832 <-> 160 MHz` 之间锯齿震荡，拖累 1 分钟后帧率暴跌至 29–35 FPS。
+- **核心修复（`31.0.8750.64`）**：
+  1. `qcdx_adapter.h` + `qcdx_display.c`：新增 `PresentedAddress`，仅在 `QcdxDisplayCopyScanout` 完整拷完主表面并执行 `KeMemoryBarrier()` 后才在 DIRQL 推进 `PresentedAddress`，`QcdxNotifyVsync` 在 GOP 模式下仅上报 `PresentedAddress`，彻底消除 DWM 中途清黑复写竞态；同时将 `QcdxDisplayWorker` 优先级提至 `LOW_REALTIME_PRIORITY - 2` 防止烤机时拷贝线程被用户态抢占；
+  2. `policy.h`（仅 `#ifdef QCDX_KM_8750`，不改动 `dada_adreno`）：使用 `perf-table.h` 真实低压高效频点构建 7 档平滑温控阶梯（`967 / 832 / 734 / 660 / 525 / 389 / 160 MHz`，其中 `525 MHz` 电压档从 `144` 降至 `80` 显著降温同时维持高吞吐，`113°C` 保留 `160 MHz` 硬安全底线）。
+- **72 秒实机对比验收**：
+  - FurMark 1 72 秒总渲染帧数：`2,957` 帧（41.1 FPS，频繁跌至 `160 MHz`）→ **`3,790` 帧（52.6 FPS，+28.2%）**，40–70 秒全程平滑收敛在 **`525 MHz`**、`0` 次跌入 `160 MHz`、`fault = 0`；
+  - 紧接 72 秒烤鸡热机状态回归 64 位 FurMark 2 (`furmark-vk` 720p)：**35 FPS（max 43）**，`fault = 0`。
+
 ---
 
-## 4. 实机冷机验收结果（`31.0.8750.62` / `.63`，全局 UBWC 关闭）
+## 4. 实机冷机验收结果（`31.0.8750.62` / `.63` / `.64`，全局 UBWC 关闭）
 
 测试环境：小米 15 Windows 11 ARM64 (`26300`)、可见桌面 Session 1、每轮 10 秒压测、轮间冷却 12 秒、零手工注册表改动、累计 `14,107` 次 GPU 提交 **`fault = 0`**、零 TDR/蓝屏：
 
