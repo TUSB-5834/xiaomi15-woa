@@ -259,7 +259,7 @@ C:\Dada\M3\vulkan\QcdxTraceDump.exe
 | `UbwcBootAttempts` / `UbwcAutoDisabled` | `0` / `0` | 由 KMD 启动守卫自动维护的故障回退计数与状态标记，无需手动修改。 |
 | `ChipIdOverride` | `0` | 覆盖 `UMDRIVERPRIVATE` 中的 `engines[0].chipId`。`0` = 默认安全模式（上报 `0x70D600` 兼容公开版 DX11/DX12 编译核心）；`0x70D500` = 原生 Adreno 830 ID（配合 `EnableVerifiedNative830Ubwc=1` 使用）。 |
 | `ChipRevIdOverride` | `0` | 覆盖 `engines[0].chipRevId`。`0` = 上报真实 Adreno 830 R1 `0xD5000014`（带防错自愈：若误填 `0xD600010A` 会被自动复位为 `0`，以免破坏 DWM）。 |
-| `EnableDpuDirectScanout` | `0` | **实验性：SM8750 DPU12 原生硬件直扫开关**（`qcdx_dpu.c`）。`0` = 关闭（走稳定 GOP 扫描）；`1` = 开启 DPU12 零拷贝硬件直扫与 120 Hz TE VSync（自带异常自动回退 GOP）；`2` = **只读体检模式**（仅 `PAGE_READONLY` 读取 MDSS/DPU12/SMMU/INTF 寄存器与主显示段峰值，零写寄存器、零黑屏风险）。 |
+| `EnableDpuDirectScanout` | `1` | **SM8750 DPU12 原生零拷贝 120 Hz 硬件直扫开关**（`qcdx_dpu.c`，`31.0.8750.66` 起默认 `1`）。`1` = 开启 DPU12 零拷贝线性直扫与真 120 Hz 硬件 TE VSync（异常/超时自动回退 UEFI GOP）；`0` = 强制退回 UEFI GOP CPU 拷贝扫描；`2` = 只读体检模式（仅 `PAGE_READONLY` 采集寄存器与主显示段峰值）。 |
 | `EnableDpuUbwc` | `0` | **实验性：DPU12 主平面 UBWC/Macrotile 硬件扫描开关**，仅当 DPU 直扫与 UBWC 均就绪后才会向 UMD 置位 `displayCaps bit 0`。 |
 | `KgslRegFix` | `0` | 位掩码调试项：`bit 0 (1)` 启用 Linux KGSL 风格 `UCHE_CACHE_WAYS=0x80000` / `TPL1_DBG_ECO_CNTL1=0x724` / 跳过 `RB_CCU_DBG_ECO_CNTL=0x2200`；`bit 1 (2)` 强制关闭全部 `FlagsWddm2.Cached`（`PTE 0xE43`）。实测默认 `0` 性能最佳。 |
 | `EnableRefRegInit` | `0` | 启用参考驱动的 `RB_CCU_DBG_ECO_CNTL` 读-改-写与 `TPL1` 双三次滤波权重表初始化（`0xB606..0xB619`），默认 `0`。 |
@@ -279,17 +279,13 @@ C:\Dada\M3\vulkan\QcdxTraceDump.exe
   1. 排查/验证具备原生 `0x70D500` 支持的官方 SM8750 编译核心或对齐 gen1 UBWC 5.0 寄存器初始化（`EnableVerifiedNative830Ubwc` + 120 秒自动回滚保护 `UbwcBootAttempts` 已内置于 `qcdx_miniport.c`）；
   2. 先在 `displayCaps = 0`（Segment 1 主表面保持线性供 GOP 扫描，仅 Segment 2 离屏与共享渲染目标走 UBWC 5.0）下完成长稳压测，确认零花屏、零 TDR 后再与 DPU 直扫对接。
 
-### 路线 2：SM8750 DPU12 原生硬件直扫（`qcdx_dpu.c`）
-- **现状（`31.0.8750.65` 阶段 1 只读硬件体检已完成）**：
-  - 当前默认桌面显示走 60 Hz 解耦的 UEFI GOP 线性帧缓冲 CPU 拷贝（`QcdxDisplayWorker`），`31.0.8750.64` 已修复拷贝并发黑线与温控断崖降频；
-  - `31.0.8750.65` 新增 `EnableDpuDirectScanout = 2` 严格只读体检模式并在小米 15 实机完成零风险采样，实测确认全部硬件前置条件均已就绪：
-    - **DPU12 版本与管道拓扑**：`hwVer = 0xC0000000`（DPU 12.0.0），`mdssUbwc = 0x103E`，`ctrl2 = 0x3`；双分屏线性 SSPP 管道 `Pipe[0]`（`0x4000`，`600×2670`，`srcXy=(0,0)`）与 `Pipe[1]`（`0x6000`，`600×2670`，`srcXy=(600,0)`），共用基址偏移 `off=0`，格式 `0x000237FF`、`unpk=0x03020001`、`u44=0xC0000101`、`f48=0x87`；
-    - **硬件 120 Hz TE 自动刷新就绪**：`INTF1 + 0x284 = 0x00000009`、`+0x288 = 0x00180039`、`+0x2B4 = 0x80000001`（Autorefresh 已开启），150 ms 只读窗口内实测 `TX_FRAME` 推进 `19` 帧（实测周期 `7.94 ms`，确认面板真 120 Hz 硬件 TE 活跃）；
-    - **`apps_smmu` 直通已证实（Path B 畅通）**：`SMR = 0x80020800`（命中 MDSS SID `0x800` / `0x802`）、`S2CR = 0x00000002`（CB2），实测 `CB2_SCTLR = 0x000000E0`（bit 0 = 0，Stage-1 MMU 关断）、`CBAR2 = 0x0001F000`（bits `[17:16] = 0b01`，Stage-2 Bypass）、`CB2_TTBR0 = 0`，无须依赖 UEFI 扩容 `Display_Reserved`，DPU12 可直接扫描现有 `< 4 GiB` 连续 `MmWriteCombined` 主显示段（`segPhys = 0xEAA8B000`，`128 MiB`）；
-    - **主显示段峰值占用**：桌面与 FurMark 1 3D 负载下 `Seg1AllocCount = 3`，`Seg1PeakBytes = 0x024B4000`（`36.70 MiB`，超出 ACPI 暴露的 `32 MiB` GOP 窗口，而 `128 MiB` Segment 1 充裕 `3.5×`）。
-- **后续方向**：
-  1. 在实机肉眼观察屏幕下启用 `EnableDpuDirectScanout = 1`（`EnableDpuUbwc = 0`），验证零拷贝线性 DPU12 直扫 + 真 120 Hz 硬件 TE VSync（自带自动回退 GOP 保护）；
-  2. 验证睡眠/唤醒、分辨率/旋转切换、高负载 FurMark 1 稳定性与帧率/功耗收益，稳定后再评估将其设为默认，并为阶段 4 UBWC 5.0 硬件压缩直扫铺路。
+### 路线 2：SM8750 DPU12 原生硬件直扫（`qcdx_dpu.c`）— **阶段 1–3 已完成并设为默认（`31.0.8750.66`）**
+- **实机验证成果**：
+  - `31.0.8750.65` 只读体检确认小米 15 上 `hwVer = 0xC0000000`（DPU 12.0.0）、双分屏线性 SSPP 管道 `Pipe[0]/Pipe[1]`（`0x4000/0x6000`，`600×2670`）、`INTF1` 真 120 Hz 硬件 TE Autorefresh（`+0x284=0x9`、`+0x288=0x180039`、`+0x2B4=0x80000001`），且 **`apps_smmu CB2` 为完全直通状态**（`CB2_SCTLR = 0xE0` Stage-1 MMU 关断、`CBAR2 = 0x1F000` Stage-2 Bypass），可直接零拷贝扫描现有 `< 4 GiB` `128 MiB` `MmWriteCombined` 主显示段（`segPhys = 0xEAA8B000`，桌面与 3D 负载峰值 `36.70 MiB`）；
+  - `31.0.8750.66` 正式默认开启 `EnableDpuDirectScanout = 1`（保持 `EnableDpuUbwc = 0`，并在 `CompleteTx` 同步维护 `PresentedAddress`），实机肉眼确认**桌面清晰、色彩准确、120 Hz 滑动丝滑、无黑线/无撕裂/无闪屏**；
+  - 72 秒 FurMark 1 压测表现大幅改善：去掉 60 Hz 768 MB/s CPU 拷贝发热后，GPU 频率全程稳在 **`660–734 MHz`**（未再降到 GOP 下的 `525 MHz`），72 秒总计 `4,173` 帧（`58 FPS`），累计 **`8,148 / 8,148` 次原子零拷贝翻页全部成功（`gopFallbacks = 0`、`fault = 0`）**，`tePeriod ≈ 8.21 ms`（~121.8 Hz 硬件 TE 稳定锁步）；D3D11/D3D12、ARM64 原生 Vulkan 与 x64 Vulkan 探测全部通过。
+- **后续方向（阶段 4）**：
+  - 待路线 1（全局 UBWC 5.0 压缩）验证完成后，再启用 `EnableDpuUbwc = 1` 实现全链路 UBWC 5.0 零拷贝硬件压缩直扫。
 
 ### 路线 3：更多真实 3D 游戏与图形基准验证
 - 在 3DMark、DXVK/vkd3d、GravityMark、真实 PC/ARM64 游戏等负载下持续检验：
