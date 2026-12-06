@@ -416,6 +416,17 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
         "/timestamp:0", f"/out:{pctl_exe}",
     ])
+
+    gmon_src = ROOT / "tools/qcdx_m3/qcdx_gpu_mon.c"
+    gmon_obj = build_tmp / "qcdx_gpu_mon.obj"
+    gmon_exe = vulkan_dir / "QcdxGpuMon.exe"
+    run(common_cc + [f"-I{wddm_inc}", "-c", gmon_src, "-o", gmon_obj])
+    run([
+        "lld-link-18", gmon_obj, build_tmp / "kernel32.lib", build_tmp / "gdi32.lib",
+        "/entry:mainCRTStartup", "/subsystem:console",
+        "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
+        "/timestamp:0", f"/out:{gmon_exe}",
+    ])
     return proxy_dll, trace_exe, len(out_exports)
 
 
