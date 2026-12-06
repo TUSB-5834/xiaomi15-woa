@@ -16,9 +16,9 @@
 | 适配器与 ABI 上报 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
 | 内存与 SMMU 页表 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
-| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | 统一 UEFI GOP 线性帧缓冲扫描（60 Hz 解耦）、120 Hz 高精度 VSync、实验性 SM8750 DPU12 直扫（默认关闭） |
+| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.64`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD + 无竞态 GOP 扫描 + 平滑温控阶梯） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.72`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫，`NOCLOBBER` 保护升级不覆写注册表参数） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.64`）
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.72`）
 
 ### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
 - 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
@@ -139,6 +139,31 @@
 - **72 秒实机对比验收**：
   - FurMark 1 72 秒总渲染帧数：`2,957` 帧（41.1 FPS，频繁跌至 `160 MHz`）→ **`3,790` 帧（52.6 FPS，+28.2%）**，40–70 秒全程平滑收敛在 **`525 MHz`**、`0` 次跌入 `160 MHz`、`fault = 0`；
   - 紧接 72 秒烤鸡热机状态回归 64 位 FurMark 2 (`furmark-vk` 720p)：**35 FPS（max 43）**，`fault = 0`。
+
+### 阶段九：原生 Adreno 830 全局 UBWC 5.0 压缩与 DPU 12.0 全链路硬件压缩直扫打通（`31.0.8750.67` → `31.0.8750.72`）
+- **背景与突破**：
+  - 配套原装未改动的 SM8750 官方 UMD（`32.0.141.366`，含原生 `0x70D500` Adreno 830 编译器及 64/x64/32 位 WoW64/CHPE 完整组件）后，设置 `ChipIdOverride = 0x70D500` 与 `EnableVerifiedNative830Ubwc = 1`，首先打通了 Segment 2 离屏与跨 API 共享表面全链路 **UBWC 5.0**（此时 `EnableDpuUbwc = 0`，主表面保持线性供 DPU 12.0 直扫）。
+  - 随后推进 **阶段 4（`EnableDpuUbwc = 1`，主平面也开启 UBWC 5.0 硬件解压直扫，`mode = 2`）**，通过联合逆向 `qcdx11arm64xum.dll`、`qcdxkm8750.sys`、`qcdxkm8480.sys`、上游 Linux `msm_mdss_setup_ubwc_dec_50` 与实机 Segment 1 内存探针，一次性定位并修复了全部 3 处关键硬件/ABI 根因：
+    1. **`QCTALLOCATIONINFO` Plane 0 UBWC 5.0 元数据偏移解析（`qcdx_display.c`、`qcdx_abi.h`）**：
+       - 实证 SM8750 DX11 主表面在 `subresources[0]` 中将 Plane 0 UBWC 5.0 标志缓冲大小与步长放在 **`planarOffset1 (+0x110) = 0x00015000`**（即像素载荷起始偏移）与 **`planarPitch1 (+0x114) = 0x80`（128 字节）**，而 `offsetBytes (+0x100) = 0x0` 指向标志缓冲起始地址；
+       - 修正 `QcdxAllocIsUbwc()`、`QcdxAllocIsTiled()`（同步支持 `QCT_ALLOC_FLAG_MACROTILE = 1u << 25`）及 `SetVidPnSourceAddress()`，令 `SRC2_ADDR (+0x1C) = segPhys + candOff`（`+0x00000`）、`SRC0_ADDR (+0x14) = segPhys + candOff + planarOffset1`（`+0x15000`）、`YSTRIDE0 = 4864`、`YSTRIDE1 = 128`；并在 `ProgramFlipPipes()` 中同步写入完整 `SSPP_SRC_IMG_SIZE (+0x04) = (2670 << 16) | 1200`。
+    2. **MDSS 全局 UBWC 5.0 解码器版本寄存器（`qcdx_dpu.c`）**：
+       - 小米 15 UEFI 默认把 `REG_MDSS_UBWC_CTRL_2`（`0xAE00150`）留在 **`3`（UBWC 4.3）**，导致 DPU 12.0 仅能正确解出单色常量块（如纯白背景），而所有经过 UBWC 5.0 压缩的 `16×4` 图像块全部变黑灰块；
+       - 映射 `0xAE00000`（`d->Mdss`），在 SM8750 DPU 12.0（`HwVersion == 0xC0000000`）启用 `EnableDpuUbwc` 且 `ChipIdOverride == 0x70D500` 时，保留 UEFI 已校验的 `0xAE00144`（`MDSS_UBWC_STATIC = 0x0000103E`），将 **`0xAE00150` 编程为 `4`（UBWC 5.0）**、**`0xAE00154`（`MDSS_UBWC_PREDICTION_MODE`）编程为 `1`**，并在 `QcdxDpuRestoreRegisters()` / `QcdxDpuStop()` 中无泄漏还原原值与释放映射。
+    3. **DPU 12.0 UBWC 5.0 `SSPP_SRC_UNPACK_PATTERN (+0x34)` 通道顺序（`qcdx_dpu.c`）**：
+       - 对齐 `qcdxkm8750.sys`（`0x1401670c0..0x140167104` + `0x1400f7530`，`UBWC_VER == 2` 时交换字节 0 与字节 2：`0x03020001 → 0x03010002`），更新 `ComputeUbwcUnpack()` 统一输出 `0x03010002`；
+       - 同时修复 `SSPP_UBWC_ERROR_STATUS (+0x138)` 锁存逻辑（清零前先读取上一帧硬件错误状态并在 `QcdxDpuFillInfo()` 合并实时读值），`qcdxkm8750.inf` 升级至 `31.0.8750.72` 并对关键参数改用 `NOCLOBBER` (`0x00010003`)，`UbwcBootAttempts` 守卫触发回滚时同步清零 `EnableDpuUbwc`。
+- **实机全链路 UBWC 5.0 验收结果（`31.0.8750.72` + `32.0.141.366` UMD，小米 15 肉眼确认桌面清晰、色彩准确、120 Hz 丝滑无异常）**：
+  - 实时 DPU 硬件遥测：`DPU: enabled=1 ubwc=1 initSt=0x00000000 proof=0x00001FFF mode=2 tile=0x00000291 fmt=87 pitch=4864 mpitch=128 ubwcErr=0x00000000`、`hwVer=0xC0000000 mdssUbwc=0x0000103E ctrl2=0x00000004 bwc=0x00000001`；
+  - 完整 5 项基准回归后累计计数器：**`submit = 24,758`、`alloc = 7,249`、`fault = 0`、`ubwcFlips = 8,228 / 8,229`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`tePeriod ≈ 8.17 ms`（120 Hz 硬件 TE 稳定锁步）**：
+
+| 基准测试项（每轮 10 秒，Session 1 交互桌面） | GPU UBWC 5.0 + 线性主平面 (`EnableDpuUbwc=0`) | 全链路 DPU 12.0 UBWC 5.0 直扫 (`EnableDpuUbwc=1`, `mode=2`) | 相对提升 |
+| --- | --- | --- | --- |
+| FurMark 2 `furmark-vk` `1280×720` | Score `395`（40 FPS，min 37 / max 46） | **Score `452`（45 FPS，min 44 / max 49）** | **+14.4%** |
+| FurMark 2 `furmark-gl` `1280×720` | Score `462`（47 FPS，min 44 / max 54） | **Score `519`（52 FPS，min 51 / max 55）** | **+12.3%** |
+| FurMark 2 `furmark-knot-vk` `1280×720` | Score `198`（20 FPS，min 19 / max 26） | **Score `224`（23 FPS，min 22 / max 28）** | **+13.1%** |
+| FurMark 2 `furmark-vk` `1920×1080` | Score `265`（27 FPS，min 26 / max 32） | **Score `290`（30 FPS，min 28 / max 34）** | **+9.4%** |
+| 32 位 WoW64 `FurMark 1.39.3.0` (`1254×649`, 10s) | — | **`595` 帧（`59.5 FPS`），`fault = 0`** | PASS（零回归） |
 
 ---
 
@@ -255,12 +280,12 @@ C:\Dada\M3\vulkan\QcdxTraceDump.exe
 | --- | --- | --- |
 | `EnableUnifiedDisplay` | `1` | 启用统一显示路径（UEFI r62+ 上 `ACPI\QCOM0F36\0` 作为 POST 设备拥有 `0xFC800000` GOP 帧缓冲，必须为 `1`）；设为 `0` 则退回纯 Render-Only 模式。 |
 | `GopScanoutHz` | `60` | 线性 UEFI GOP 帧缓冲拷贝线程（`QcdxDisplayWorker`）的目标扫描频率（Hz），与 120 Hz 高精度 VSync 通知线程完全解耦。 |
-| `EnableVerifiedNative830Ubwc` | `0` | **实验性：原生 Adreno 830 UBWC 5.0 开关（当前暂停）**。置 `1` 时自动附带 **120 秒启动守卫**：若启动后 120 秒内发生 TDR/蓝屏重启，计数器 `UbwcBootAttempts` 累加并在超限后自动清零本项并写入 `UbwcAutoDisabled = 1`，安全回退到非 UBWC 配置。 |
+| `EnableVerifiedNative830Ubwc` | `0` | **原生 Adreno 830 全局 UBWC 5.0 开关（`31.0.8750.72` 已实机验证通过）**。搭配原生 SM8750 `32.0.141.366` UMD 与 `ChipIdOverride = 0x70D500` 置 `1` 开启；附带 **120 秒启动守卫**：若启动后 120 秒内发生 TDR/蓝屏重启，计数器 `UbwcBootAttempts` 累加并在超限后自动清零本项与 `EnableDpuUbwc` 并写入 `UbwcAutoDisabled = 1`，安全回退到非 UBWC 配置。 |
 | `UbwcBootAttempts` / `UbwcAutoDisabled` | `0` / `0` | 由 KMD 启动守卫自动维护的故障回退计数与状态标记，无需手动修改。 |
-| `ChipIdOverride` | `0` | 覆盖 `UMDRIVERPRIVATE` 中的 `engines[0].chipId`。`0` = 默认安全模式（上报 `0x70D600` 兼容公开版 DX11/DX12 编译核心）；`0x70D500` = 原生 Adreno 830 ID（配合 `EnableVerifiedNative830Ubwc=1` 使用）。 |
+| `ChipIdOverride` | `0` | 覆盖 `UMDRIVERPRIVATE` 中的 `engines[0].chipId`。`0` = 默认安全模式（上报 `0x70D600` 兼容 `32.0.181.0` DX11/DX12 编译核心）；`0x70D500` = 原生 Adreno 830 ID（配合完整 SM8750 `32.0.141.366` UMD 与 `EnableVerifiedNative830Ubwc=1` 使用；INF 已采用 `NOCLOBBER` 升级保护）。 |
 | `ChipRevIdOverride` | `0` | 覆盖 `engines[0].chipRevId`。`0` = 上报真实 Adreno 830 R1 `0xD5000014`（带防错自愈：若误填 `0xD600010A` 会被自动复位为 `0`，以免破坏 DWM）。 |
-| `EnableDpuDirectScanout` | `1` | **SM8750 DPU12 原生零拷贝 120 Hz 硬件直扫开关**（`qcdx_dpu.c`，`31.0.8750.66` 起默认 `1`）。`1` = 开启 DPU12 零拷贝线性直扫与真 120 Hz 硬件 TE VSync（异常/超时自动回退 UEFI GOP）；`0` = 强制退回 UEFI GOP CPU 拷贝扫描；`2` = 只读体检模式（仅 `PAGE_READONLY` 采集寄存器与主显示段峰值）。 |
-| `EnableDpuUbwc` | `0` | **实验性：DPU12 主平面 UBWC/Macrotile 硬件扫描开关**，仅当 DPU 直扫与 UBWC 均就绪后才会向 UMD 置位 `displayCaps bit 0`。 |
+| `EnableDpuDirectScanout` | `1` | **SM8750 DPU12 原生零拷贝 120 Hz 硬件直扫开关**（`qcdx_dpu.c`，`31.0.8750.66` 起默认 `1`，INF 使用 `NOCLOBBER`）。`1` = 开启 DPU12 零拷贝直扫与真 120 Hz 硬件 TE VSync（异常/超时自动回退 UEFI GOP）；`0` = 强制退回 UEFI GOP CPU 拷贝扫描；`2` = 只读体检模式（仅 `PAGE_READONLY` 采集寄存器与主显示段峰值）。 |
+| `EnableDpuUbwc` | `0` | **SM8750 DPU 12.0 主平面 UBWC 5.0 硬件解压直扫开关（`31.0.8750.72` 已实机验证通过）**。在 `ChipIdOverride = 0x70D500`、`EnableVerifiedNative830Ubwc = 1` 且 `EnableDpuDirectScanout = 1` 时置 `1` 即可启用全链路 UBWC 5.0 硬件解压直扫（`mode=2`，自动配置 `MDSS_UBWC_CTRL_2=4`、`PREDICTION_MODE=1`、`UNPACK_PATTERN=0x03010002` 并向 UMD 置位 `displayCaps bit 0`；INF 使用 `NOCLOBBER` 保护升级不覆写）。 |
 | `KgslRegFix` | `0` | 位掩码调试项：`bit 0 (1)` 启用 Linux KGSL 风格 `UCHE_CACHE_WAYS=0x80000` / `TPL1_DBG_ECO_CNTL1=0x724` / 跳过 `RB_CCU_DBG_ECO_CNTL=0x2200`；`bit 1 (2)` 强制关闭全部 `FlagsWddm2.Cached`（`PTE 0xE43`）。实测默认 `0` 性能最佳。 |
 | `EnableRefRegInit` | `0` | 启用参考驱动的 `RB_CCU_DBG_ECO_CNTL` 读-改-写与 `TPL1` 双三次滤波权重表初始化（`0xB606..0xB619`），默认 `0`。 |
 | `RecordStartup` | `0` | 启动阶段详细诊断记录开关，日常保持 `0`。 |
@@ -271,21 +296,16 @@ C:\Dada\M3\vulkan\QcdxTraceDump.exe
 
 为方便后续随时接续推进，按优先级列出尚未完成或暂停的模块：
 
-### 路线 1：全局 UBWC 5.0 硬件压缩恢复（当前已暂停）
-- **现状与卡点**：
-  - UBWC 必须在 DX11（DWM）、DX12（WSI Swapchain）与 Vulkan 之间**全局统一开启或统一关闭**，无法“仅在 Vulkan 渲染时局部开启”，因为跨 API 共享表面（`NtHandle` / DXGI Swapchain）的平面/压缩布局必须收发两端严格一致；
-  - 当前 KMD 为了兼容公开版 `qcdx8480` 的 `qcgpuarm64xcompilercore.DLL`（该 DLL 缺少 `0x70D500` 分支），向 DX11/DX12 上报了 `chipId = 0x70D600`（a8xx_gen2 / UBWC 6.0），而物理 Adreno 830 是 a8xx_gen1 / UBWC 5.0；直接开 UBWC 会因 UBWC 6.0 与 5.0 元数据/swizzle 不一致引发花屏或 TDR。
-- **后续安全突破思路**：
-  1. 排查/验证具备原生 `0x70D500` 支持的官方 SM8750 编译核心或对齐 gen1 UBWC 5.0 寄存器初始化（`EnableVerifiedNative830Ubwc` + 120 秒自动回滚保护 `UbwcBootAttempts` 已内置于 `qcdx_miniport.c`）；
-  2. 先在 `displayCaps = 0`（Segment 1 主表面保持线性供 GOP 扫描，仅 Segment 2 离屏与共享渲染目标走 UBWC 5.0）下完成长稳压测，确认零花屏、零 TDR 后再与 DPU 直扫对接。
+### 路线 1：全局 UBWC 5.0 硬件压缩恢复 — **已完成实机验证（`31.0.8750.72` + SM8750 `32.0.141.366` UMD）**
+- 配套完整原生 SM8750 `32.0.141.366` UMD（原生支持 `0x70D500` Adreno 830 编译器），启用 `ChipIdOverride = 0x70D500` + `EnableVerifiedNative830Ubwc = 1` 后，DX11（DWM）、DX12、Vulkan 及 32 位 WoW64 全面启用 UBWC 5.0 硬件压缩，零花屏、零 TDR、零 `fault`。
+- 保留了 120 秒启动守卫（`UbwcBootAttempts` 超限自动回退清零 `EnableVerifiedNative830Ubwc` 与 `EnableDpuUbwc`）以及 `32.0.181.0` 默认非 UBWC 兼容模式（`ChipIdOverride = 0`）。
 
-### 路线 2：SM8750 DPU12 原生硬件直扫（`qcdx_dpu.c`）— **阶段 1–3 已完成并设为默认（`31.0.8750.66`）**
-- **实机验证成果**：
-  - `31.0.8750.65` 只读体检确认小米 15 上 `hwVer = 0xC0000000`（DPU 12.0.0）、双分屏线性 SSPP 管道 `Pipe[0]/Pipe[1]`（`0x4000/0x6000`，`600×2670`）、`INTF1` 真 120 Hz 硬件 TE Autorefresh（`+0x284=0x9`、`+0x288=0x180039`、`+0x2B4=0x80000001`），且 **`apps_smmu CB2` 为完全直通状态**（`CB2_SCTLR = 0xE0` Stage-1 MMU 关断、`CBAR2 = 0x1F000` Stage-2 Bypass），可直接零拷贝扫描现有 `< 4 GiB` `128 MiB` `MmWriteCombined` 主显示段（`segPhys = 0xEAA8B000`，桌面与 3D 负载峰值 `36.70 MiB`）；
-  - `31.0.8750.66` 正式默认开启 `EnableDpuDirectScanout = 1`（保持 `EnableDpuUbwc = 0`，并在 `CompleteTx` 同步维护 `PresentedAddress`），实机肉眼确认**桌面清晰、色彩准确、120 Hz 滑动丝滑、无黑线/无撕裂/无闪屏**；
-  - 72 秒 FurMark 1 压测表现大幅改善：去掉 60 Hz 768 MB/s CPU 拷贝发热后，GPU 频率全程稳在 **`660–734 MHz`**（未再降到 GOP 下的 `525 MHz`），72 秒总计 `4,173` 帧（`58 FPS`），累计 **`8,148 / 8,148` 次原子零拷贝翻页全部成功（`gopFallbacks = 0`、`fault = 0`）**，`tePeriod ≈ 8.21 ms`（~121.8 Hz 硬件 TE 稳定锁步）；D3D11/D3D12、ARM64 原生 Vulkan 与 x64 Vulkan 探测全部通过。
-- **后续方向（阶段 4）**：
-  - 待路线 1（全局 UBWC 5.0 压缩）验证完成后，再启用 `EnableDpuUbwc = 1` 实现全链路 UBWC 5.0 零拷贝硬件压缩直扫。
+### 路线 2：SM8750 DPU12 原生硬件直扫（`qcdx_dpu.c`）— **阶段 1–4 全部完成实机验证（`31.0.8750.72`）**
+- **阶段 1–3（`31.0.8750.66`，默认线性直扫）**：
+  - 确认小米 15 上 `hwVer = 0xC0000000`（DPU 12.0.0）、双分屏 SSPP 管道 `Pipe[0]/Pipe[1]`（`0x4000/0x6000`，`600×2670`）、`INTF1` 真 120 Hz 硬件 TE Autorefresh 与 `apps_smmu CB2` 直通，72 秒 FurMark 1 压测总计 `4,173` 帧（`58 FPS`），`8,148 / 8,148` 次翻页零回退；
+- **阶段 4（`31.0.8750.72`，全链路 UBWC 5.0 硬件解压直扫 `mode=2`）**：
+  - 修复 `QCTALLOCATIONINFO` Plane 0 UBWC 偏移（`+0x110 = 0x15000` / `+0x114 = 128B`）、编程 `MDSS_UBWC_CTRL_2 (+0x150) = 4`（UBWC 5.0）与 `MDSS_UBWC_PREDICTION_MODE (+0x154) = 1`（保留 UEFI `0xAE00144 = 0x0000103E`）、对齐 `SSPP_SRC_UNPACK_PATTERN = 0x03010002` 与 `SSPP_SRC_IMG_SIZE`；
+  - 实机肉眼确认桌面清晰、色彩准确、120 Hz 丝滑，FurMark 2 全线再提速 **`+9.4% ~ +14.4%`**（`furmark-vk` 720p `452` / `45 FPS`、`furmark-gl` 720p `519` / `52 FPS`、`furmark-knot-vk` `224` / `23 FPS`、`furmark-vk` 1080p `290` / `30 FPS`），32 位 FurMark 1 `595` 帧（`59.5 FPS`），累计 **`8,228` 次硬件 UBWC 5.0 翻页、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`**。
 
 ### 路线 3：更多真实 3D 游戏与图形基准验证
 - 在 3DMark、DXVK/vkd3d、GravityMark、真实 PC/ARM64 游戏等负载下持续检验：
