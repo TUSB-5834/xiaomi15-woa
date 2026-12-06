@@ -35,6 +35,23 @@ OFFICIAL_VULKAN_FILES = (
     ("qcdx8480\\vulkaninfo.exe", "vulkaninfo.exe"),
 )
 
+# Matching 32-bit x86 (SysWOW64) and CHPE (SyChpe32) D3D11/D3D12 UMDs from the same
+# official Qualcomm qcdx8480 release (renamed in SyChpe32 per qcdx8480.inf lines 655-660).
+OFFICIAL_WOW64_FILES = (
+    ("qcdx8480\\qcdx11x86um.dll", "syswow64/qcdx11x86um.dll"),
+    ("qcdx8480\\qcdx12x86um.dll", "syswow64/qcdx12x86um.dll"),
+    ("qcdx8480\\qcgpux86compilercore.DLL", "syswow64/qcgpux86compilercore.DLL"),
+    ("qcdx8480\\qcdxdmlx86.dll", "syswow64/qcdxdmlx86.dll"),
+    ("qcdx8480\\qcdxsdx86.dll", "syswow64/qcdxsdx86.dll"),
+    ("qcdx8480\\qcegpx86.dll", "syswow64/qcegpx86.dll"),
+    ("qcdx8480\\qcdx11chpeum.dll", "sychpe32/qcdx11x86um.dll"),
+    ("qcdx8480\\qcdx12chpeum.dll", "sychpe32/qcdx12x86um.dll"),
+    ("qcdx8480\\qcgpuchpecompilercore.dll", "sychpe32/qcgpux86compilercore.DLL"),
+    ("qcdx8480\\qcdxdmlchpe.dll", "sychpe32/qcdxdmlx86.dll"),
+    ("qcdx8480\\qcdxsdchpe.dll", "sychpe32/qcdxsdx86.dll"),
+    ("qcdx8480\\qcegpchpe.dll", "sychpe32/qcegpx86.dll"),
+)
+
 SWITCH_PS1 = r"""param(
     [switch]$SkipVulkanInfo
 )
@@ -152,7 +169,7 @@ def list_pe_exports(path: Path):
     return nfuncs, exports
 
 
-def extract_official_vulkan(source_path: Path, dst_dir: Path):
+def extract_official_files(source_path: Path, dst_dir: Path, file_map):
     dst_dir.mkdir(parents=True, exist_ok=True)
     raw = source_path.read_bytes()
     if source_path.suffix.lower() == ".zip":
@@ -171,14 +188,23 @@ def extract_official_vulkan(source_path: Path, dst_dir: Path):
     extracted = {}
     with zipfile.ZipFile(io.BytesIO(zf_bytes)) as zf:
         lookup = {m.lower().replace("/", "\\"): m for m in zf.namelist()}
-        for member_key, out_name in OFFICIAL_VULKAN_FILES:
+        for member_key, out_rel in file_map:
             real_member = lookup.get(member_key.lower())
             if not real_member:
                 raise KeyError(f"Missing official member {member_key} in {source_path}")
-            out_path = dst_dir / out_name
+            out_path = dst_dir / out_rel
+            out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_bytes(zf.read(real_member))
-            extracted[out_name] = sha256_file(out_path)
+            extracted[out_rel] = sha256_file(out_path)
     return extracted
+
+
+def extract_official_vulkan(source_path: Path, dst_dir: Path):
+    return extract_official_files(source_path, dst_dir, OFFICIAL_VULKAN_FILES)
+
+
+def extract_official_wow64(source_path: Path, dst_dir: Path):
+    return extract_official_files(source_path, dst_dir, OFFICIAL_WOW64_FILES)
 
 
 UMD_DIR_OVERRIDE_FILES = (
@@ -544,8 +570,9 @@ def main():
         signed_hashes = sign_qcdxkm8750_package(kmd_build, driver_dir, tmp_dir / "sign", args.env_root)
     shutil.copyfile(kmd_build / "build.json", driver_dir / "build.json")
 
-    print(f"[3/4] Extracting {len(OFFICIAL_VULKAN_FILES)} official Qualcomm Vulkan files (untouched)...")
+    print(f"[3/4] Extracting {len(OFFICIAL_VULKAN_FILES)} official Qualcomm Vulkan files + {len(OFFICIAL_WOW64_FILES)} WoW64 x86/CHPE files (untouched)...")
     official_hashes = extract_official_vulkan(args.official_driver, vulkan_dir)
+    wow64_hashes = extract_official_wow64(args.official_driver, out / "wow64")
     umd_hashes = {}
     if args.umd_dir is not None:
         print(f"[3b/4] Overriding user-mode bundle from {args.umd_dir}...")
@@ -564,6 +591,7 @@ def main():
     manifest = {
         "driver": signed_hashes,
         "officialVulkan": official_hashes,
+        "officialWow64": wow64_hashes,
         "umdDirOverride": {"source": str(args.umd_dir) if args.umd_dir else None, "files": umd_hashes},
         "proxy": {
             "libgsluser.dll": sha256_file(proxy_dll),

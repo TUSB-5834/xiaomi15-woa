@@ -18,7 +18,7 @@
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
 | 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | 统一 UEFI GOP 线性帧缓冲扫描（60 Hz 解耦）、120 Hz 高精度 VSync、实验性 SM8750 DPU12 直扫（默认关闭） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.62`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.63`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64 位与 32 位 WoW64 UMD） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.62`）
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.63`）
 
 ### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
 - 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
@@ -110,9 +110,26 @@
 | `VKUMD` `forceWaveSize` (`0x788644e5` = `1/2/3`)、`a8xLRZMode` (`0x3156226a` = `0/1/3`)、`enableConservativeZ` / `disableFastMath=0` | 均持平或略低于默认 `0`（自动） | 默认自动最优 |
 | Mesa Dozen（`furmark-vk --gpu-index 1`，Vulkan-on-D3D12） | 720p 仅 **2 FPS**，320p 仅 **5 FPS** | 原生 `qcvk` 快 15–20 倍 |
 
+### 阶段七：32 位（WoW64 x86 / CHPE）原生 D3D11、D3D12、OpenGL（FurMark 1）与 Vulkan 兼容性修复（`31.0.8750.63`）
+- **现象**：运行 32 位 x86 图形程序（例如 FurMark 1 代 `FurMark.exe`，`Machine=0x014C`）时，GPU 不工作，程序强制回退至 CPU（WARP / GDI Generic）软件渲染。
+- **定位到的 4 处根因**：
+  1. **KMD 误报仅支持 64 位**：`qcdx_adapter_info.c` 中 `DXGKQAITYPE_64BITONLYCAPS` 硬编码返回 `c->SupportsOnly64Bit = 1`，导致 `dxgkrnl` 直接禁止 32 位 WoW64 进程使用硬件显卡驱动并回退 WARP；
+  2. **INF 未注册 32 位 UMD**：`qcdxkm8750.inf` 的 `[ClearLegacyUmd]` 反而删除了 `UserModeDriverNameWoW`，且 `[QcdxUmdRegistry]` 未写入 `UserModeDriverNameWow`、`UserModeDriverCompilerWow`、`GpuStatisticsDriverNameWow`；
+  3. **缺少 `WOW6432Node` 下的 UMD 注册表覆盖键**：32 位进程读取 `HKLM\SOFTWARE\QCOM\Drivers\...` 会被 WoW64 重定向至 `HKLM\SOFTWARE\WOW6432Node\QCOM\Drivers\...`，之前 `WOW6432Node\QCOM\Drivers\Dx12UMD` 完全缺失（缺少禁用 48-bit VA 分区的 `0xdb692cfd = 0` 和关闭 gen2 UBWC 6.0 的 `0x8fc519b3 = 0`），`Dx11UMD` 也缺失 `0xf0181c04` / `0xdc994e62`；
+  4. **32 位 UMD 版本错配**：机内 `C:\Windows\SysWOW64` 与 `C:\Windows\SyChpe32` 残留旧版 `32.0.141.0`（SM8750，不认识 KMD 默认上报的 `chipId=0x70D600`），与 64 位正在使用的 `32.0.181.0`（`qcdx8480`）不匹配。
+- **32 位 Vulkan 架构说明（重要透明结论）**：
+  - 核查高通官方 `Qualcomm_Adreno_Driver-v2026.10.1.exe`（`qcdx8480` 与 `qcdx8380` 全部 143 个文件）及 SM8750 `32.0.141.0` 后确认：**高通在 Windows on ARM64 上从未发布过 32 位原生 `qcvk` ICD 或 32 位 `libgsluser.dll`**（仅提供 64 位 ARM64/x64 `qcvkarm64xum.dll`）；
+  - 因此在 WoA 平台上，**32 位 Vulkan** 通过系统自带的 `Microsoft.D3DMappingLayers`（Mesa Dozen `dzn_icd.x86.json` → `x86\vulkan_dzn.dll`）运行于原生 32 位 `qcdx12x86um.dll`（CHPE ARM64 加速）之上，由 `SysWOW64\vulkan-1.dll` 自动发现，无需额外手工配置；而 32 位 D3D11、D3D12 均为**原生高通 CHPE 硬件驱动**，32 位 OpenGL（含 FurMark 1）经 `x86\OpenGLOn12.dll` 走原生 32 位 D3D12 硬件渲染。
+  - 注意：`vulkan_dzn.dll` 的 `wsi_win32_init_wsi` 会调用 `dcomp.dll!DCompositionCreateDevice`，因此 32 位 Dozen Vulkan 必须在交互式桌面会话（Session 1）中运行（在无 DWM 的 SSH Session 0 下会静默返回 `VK_ERROR_INITIALIZATION_FAILED` `-3`）。
+- **核心修复（`31.0.8750.63`）**：
+  1. `qcdx_adapter_info.c`：`DXGKQAITYPE_64BITONLYCAPS` 改为 `c->SupportsOnly64Bit = 0`；
+  2. `qcdx_miniport.c`：`QcdxEnsureUmdRegistryDefaults` 抽离为对称函数 `QcdxSyncUmdRegistryTree`，同时同步 64 位 `SOFTWARE\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}` 与 32 位 `SOFTWARE\WOW6432Node\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}`；
+  3. `qcdxkm8750.inf`：移除删除 `UserModeDriverNameWoW`，以 `NOCLOBBER` 注册 `UserModeDriverNameWow`（`"<>","qcdx11x86um","qcdx11x86um","qcdx12x86um"`）、`UserModeDriverCompilerWow`（`"qcdx12x86um"`）、`GpuStatisticsDriverNameWow`（`"qcdxsdx86"`），并同步写入 `WOW6432Node` 基线项；
+  4. `tools/package-qcdxkm8750-m3.py`：打包时从官方驱动包同步提取原装未改动的 12 个 `32.0.181.0` 32 位 x86 + CHPE DLL 至 `artifacts/m3-qcdxkm8750-stage/wow64/{syswow64,sychpe32}/`（按 `qcdx8480.inf` 命名规则，将 `*chpe*.dll` 映射为 `SyChpe32\*x86*.dll` 启用 ARM64 混合原生加速）。
+
 ---
 
-## 4. 实机冷机验收结果（`31.0.8750.62`，全局 UBWC 关闭）
+## 4. 实机冷机验收结果（`31.0.8750.62` / `.63`，全局 UBWC 关闭）
 
 测试环境：小米 15 Windows 11 ARM64 (`26300`)、可见桌面 Session 1、每轮 10 秒压测、轮间冷却 12 秒、零手工注册表改动、累计 `14,107` 次 GPU 提交 **`fault = 0`**、零 TDR/蓝屏：
 
@@ -124,6 +141,17 @@
 | `furmark 1920x1080` | 24 FPS | **25 FPS**（min 24 / max 31，Score **243**） | 28 FPS（min 25 / max 34，Score 253） | 分数差收窄至 4% |
 
 > **剩余 ~4%–6.6% `furmark` 差距说明**：`furmark-gl` 在 trace 中每帧仅提交单个 `0x30E` 字 IB（经 Mesa NIR 优化后转译 DXIL），而 `furmark-vk` 显式提交 128 次独立 `vkCmdDrawIndexed(240000)`；两者在更复杂的 `furmark-knot` 上峰值已完全持平（26 FPS）。
+
+### 32 位（WoW64 x86 / CHPE）验收结果（`31.0.8750.63`，Session 1 桌面，累计 `23,641` 提交 `fault = 0`）
+
+| 测试项（32 位 x86 `0x014C`） | 实际后端路径 | 实测结果 | 状态 |
+| --- | --- | --- | --- |
+| 32 位 DXGI 枚举 | `qcdxkm8750.sys` (`SupportsOnly64Bit=0`) | 硬件主卡 `Qualcomm Adreno 830 KMD Prototype (QCOM PnP)` (`vid=0x4D4F4351, flags=0`) | PASS |
+| 32 位原生 D3D11 探针 | `qcdx11x86um.dll` (CHPE `32.0.181.0`) | `FL 11_1 (0xB100)`，RenderTarget Clear + Staging 回读 `RGBA=64,128,191,255` 精确一致 | PASS |
+| 32 位原生 D3D12 探针 | `qcdx12x86um.dll` (CHPE `32.0.181.0`) | Direct Queue + Fence + Readback 回读 `RGBA=32,191,64,255` 精确一致 | PASS |
+| 32 位 Vulkan 探针 | `SysWOW64\vulkan-1.dll` → `dzn_icd.x86.json` (`x86\vulkan_dzn.dll`) → 原生 32 位 `qcdx12x86um.dll` | 枚举 `Microsoft Direct3D12 (Qualcomm Adreno 830...)`（Vulkan 1.2），`vkCmdFillBuffer` + `vkQueueSubmit` 回读 `0x11223344` 精确一致 | PASS |
+| **FurMark 1.39.3.0（32 位 OpenGL）** | `x86\OpenGLOn12.dll` → 原生 32 位 `qcdx12x86um.dll` | 正确识别 `Qualcomm Adreno 830 KMD Prototype (QCOM PnP)`，720p 窗口 10 秒 **574–580 帧（~58 FPS）**，GPU 频率动态拉升至 **832 MHz**，提交 `+1,560`，`fault = 0` | PASS |
+| 64 位 FurMark 2 (`furmark-vk` 720p) 回归 | 原生 64 位 `qcvkarm64xum.dll` (`Vulkan 1.4.351`) | **41 FPS**（min 39 / max 46，8 秒 322 帧），`fault = 0` | PASS（零回归） |
 
 ---
 
@@ -139,24 +167,29 @@ python3 tools/check_qcdxkm8750.py --artifact artifacts/m3-qcdxkm8750-stage/drive
 - `driver/`：`qcdxkm8750.sys`、`qcdxkm8750.inf`、`qcdxkm8750.cat`
 - `vulkan/`：ARM64 官方原装 Vulkan DLL + 开源 `libgsluser.dll` 代理 + 兼容层
 - `vulkan_x64/`：x64 官方原装 Vulkan DLL + 开源 `libgsluser.dll` 代理 + 兼容层
+- `wow64/`：`syswow64/`（6 个 32 位 x86 官方 UMD）与 `sychpe32/`（6 个 32 位 CHPE 混合加速官方 UMD，均版本对齐 `32.0.181.0`）
 - `QcdxTraceDump.exe`：内核 trace 读取工具
 
 ### 5.2 实机热部署与状态检查（Windows 11 ARM64）
 ```powershell
-pnputil /add-driver C:\Dada\M3\driver62\qcdxkm8750.inf /install
+# 同步 32 位 x86 与 CHPE 官方 UMD（与 64 位版本保持一致）：
+Copy-Item C:\Dada\M3\wow64\syswow64\* C:\Windows\SysWOW64\ -Force
+Copy-Item C:\Dada\M3\wow64\sychpe32\* C:\Windows\SyChpe32\ -Force
+pnputil /add-driver C:\Dada\M3\driver\qcdxkm8750.inf /install
 Write-VolumeCache C
 # 如需不重启重新加载驱动参数：
 pnputil /restart-device "ACPI\QCOM0F36\0"
 # 实时查看 GPU 状态、频率与 fault 计数：
-C:\Dada\M3\QcdxTraceDump.exe
+C:\Dada\M3\vulkan\QcdxTraceDump.exe
 ```
 
 ### 5.3 高通官方 GPU 驱动与开源 KMD 注册表完整说明
 
 > **重要提醒**：
 > 1. `Dx11UMD` 与 `Dx12UMD` 下的哈希键类型为 **`REG_DWORD`**，而 **`VKUMD` 下的哈希键严格要求为 `REG_SZ`（字符串）**；如果错建成 `REG_DWORD`，`qcvkarm64xum.dll` 会直接忽略。
-> 2. 开源 KMD 的运行参数全部读取自 **`...\Services\qcdxkm8750\Parameters`**（子键 `Parameters`），**不要写到父键 `...\Services\qcdxkm8750` 下**。
-> 3. 任何注册表修改完成后，必须执行 **`Write-VolumeCache C`** 刷盘；修改 KMD `Parameters` 后需执行 `pnputil /restart-device "ACPI\QCOM0F36\0"` 或重启系统生效；修改 UMD 键只需重启目标 3D 应用（修改 `Dx11UMD` 影响 DWM 时需重启显卡或系统）。
+> 2. **64 位与 32 位（WoW64）镜像路径**：64 位进程读取 `HKLM\SOFTWARE\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}`，32 位进程由 Windows 自动重定向读取 **`HKLM\SOFTWARE\WOW6432Node\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}`**；`31.0.8750.63` 起 `QcdxEnsureUmdRegistryDefaults` 会自动保持两棵子树完全同步。
+> 3. 开源 KMD 的运行参数全部读取自 **`...\Services\qcdxkm8750\Parameters`**（子键 `Parameters`），**不要写到父键 `...\Services\qcdxkm8750` 下**。
+> 4. 任何注册表修改完成后，必须执行 **`Write-VolumeCache C`** 刷盘；修改 KMD `Parameters` 后需执行 `pnputil /restart-device "ACPI\QCOM0F36\0"` 或重启系统生效；修改 UMD 键只需重启目标 3D 应用（修改 `Dx11UMD` 影响 DWM 时需重启显卡或系统）。
 
 #### A. 高通官方 DX11 UMD 配置（`HKLM\SOFTWARE\QCOM\Drivers\Dx11UMD`，`REG_DWORD`）
 
@@ -201,7 +234,7 @@ C:\Dada\M3\QcdxTraceDump.exe
 | --- | --- | --- |
 | `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` | `C:\Dada\M3\vulkan\qcvk_icd_arm64x.json = 0` (`REG_DWORD`)<br>`C:\Dada\M3\vulkan_x64\qcvk_icd_x64.json = 0` (`REG_DWORD`) | 向 Windows Vulkan Loader 注册原生 ARM64 与 x64 高通 ICD 清单（**值为 `0` 表示启用**，非 `0` 表示禁用）。清单同目录放置开源 `libgsluser.dll` 转发代理和未改动 `libgsluser_qcom.dll`。 |
 | `HKLM\SOFTWARE\Khronos\Vulkan\ImplicitLayers` | `C:\Dada\M3\vulkan\qcdx_vk_layer_arm64.json = 0` (`REG_DWORD`)<br>`C:\Dada\M3\vulkan_x64\qcdx_vk_layer_x64.json = 0` (`REG_DWORD`) | 注册开源隐式兼容层（**值为 `0` 表示启用**），为缺失的 `vkCmd*EXT` 命令兜底空函数并去重重复枚举的 Adreno 830 物理设备。 |
-| 显示适配器设备键（由 `qcdxkm8750.inf` `[QcdxUmdRegistry]` 写入） | `UserModeDriverName = "<>","qcdx11arm64xum","qcdx11arm64xum","qcdx12arm64xum"`<br>`InstalledDisplayDrivers = "qcdx11arm64xum",...,"qcdx12arm64xum"` | WDDM 2.9 绑定官方 DX11 / DX12 用户态驱动名（使用 `NOCLOBBER` 不覆盖已有自定义路径）；同时清理残留的 `UserModeDriverNameWoW` / `OpenGLDriverName` 避免与第三方/Mesa 冲突。 |
+| 显示适配器设备键（由 `qcdxkm8750.inf` `[QcdxUmdRegistry]` 写入） | `UserModeDriverName = "<>","qcdx11arm64xum","qcdx11arm64xum","qcdx12arm64xum"`<br>`UserModeDriverNameWow = "<>","qcdx11x86um","qcdx11x86um","qcdx12x86um"`<br>`UserModeDriverCompilerWow = "qcdx12x86um"`<br>`GpuStatisticsDriverNameWow = "qcdxsdx86"`<br>`InstalledDisplayDrivers = "qcdx11arm64xum",...,"qcdx12arm64xum"` | WDDM 2.9 同时绑定 64 位（ARM64X）与 32 位（WoW64 x86 / CHPE）官方 DX11 / DX12 用户态驱动名（使用 `NOCLOBBER` 不覆盖已有自定义路径）；同时清理残留的 `OpenGLDriverName` / `OpenGLDriverNameWow` 避免与第三方/Mesa 冲突。 |
 
 #### E. 开源 KMD 服务参数（`HKLM\SYSTEM\CurrentControlSet\Services\qcdxkm8750\Parameters`，`REG_DWORD`）
 
