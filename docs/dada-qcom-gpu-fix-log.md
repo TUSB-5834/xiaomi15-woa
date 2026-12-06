@@ -18,7 +18,7 @@
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
 | 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP），以及小米 15 DSI OLED 面板开关屏（`DadaPanelPower` `0x28`/`0x29`）与原生 Windows 亮度接口（`DXGK_BRIGHTNESS_INTERFACE`） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.74`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫、32 位 WoW64 注册表隔离、OLED 熄屏/亮屏电源管理与系统亮度调节，`NOCLOBBER` 保护升级不覆写注册表参数） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.81`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫、24–120 Hz 多刷新率与 LTPO 10/1 Hz 自动降频、按刷新率保位类 DC 调光/HBM 以及 SM8750 DPU12 DSPP 全硬件色彩管线（`REG_DMA v3.0 / LUTDMA` + `GAMUT v4.3` 17×17×17 3D LUT + `PCC v6.0` + `GC v2.0` + `PP Dither`），`NOCLOBBER` 保护升级不覆写注册表参数） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -246,6 +246,23 @@
     - `HBM 100%`：**`DBV = 4659`**，**`PeakNits = 1165`**，`HBM = ON`（DCS `0x52` 硬件回读校验通过）；
     - `HBM OFF`：平稳退回 `DBV = 2190`，`HBM = OFF`；
   - 全程共存体检（`QcdxTraceDump` + `QcdxTeMon`）：**`DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 2,128 / 2,131`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`**，LTPO 持续在 **`10.05–10.17 Hz ↔ 120.88 Hz`** 之间平稳升降。
+
+### 阶段十四：SM8750 DPU 12.0 DSPP 硬件色彩管理（`REG_DMA v3.0 / LUTDMA` 3D GAMUT 17×17×17 + `PCC v6.0` + `GC v2.0` + `PP Dither`，`31.0.8750.81`）
+- **目标**：在不破坏零拷贝 UBWC 5.0 硬件直扫（`mode=2`）和 LTPO 10 Hz/1 Hz 的前提下，完全用 SM8750 DPU 12.0 DSPP 硬件替代旧版 Mesa `dada_scanout.comp` 着色器管线（`IGC -> 17×17×17 Lut3D -> SdrMatrix -> Dither`），实现与 `Xiaomi15DisplayApp`（`config.bin`/`status.bin`）的色彩一致性与零 GPU 额外开销。
+- **通过小米 15 Android HyperOS 实机（Device Tree + `msm_drm.ko` + `libsdm-color.so` + `libqdcm-json-mode-parser.so` + `qdcm_calib_data_xiaomi_o3_42_0d_0a_cmd_mode_dsc_dsi_panel.json`）定位并修复的 4 处核心硬件差异**：
+  1. **`PCC v6.0`（`DSPP + 0x1700`）列主序转置修复**：硬件寄存器按输入通道分列排布（`+0x10/+0x14/+0x18 = R_in` 列、`+0x1C/+0x20/+0x24 = G_in` 列、`+0x28/+0x2C/+0x30 = B_in` 列，同时清零 `+0x34..+0x84` 高次项），修复首版行主序写入导致的偏绿/偏青问题。
+  2. **`CTL_DSPP_n_FLUSH` 位表纠正**（来自 `msm_drm.ko` `dspp_sub_blk_flush_tbl`）：SM8750 上 **`IGC = BIT(2)`、`GAMUT = BIT(3)`（`0x08`）、`PCC = BIT(4)`（`0x10`）、`GC = BIT(5)`（`0x20`）**（`BIT(1)` 实为 `VLUT`，`.80` 误写 `BIT(1)` 导致 3D GAMUT 从未提交生效）。
+  3. **`GAMUT v4.3`（`0x00040003`）必须走 `REG_DMA v3.0 / LUTDMA`（`0x0AF80000`）**：`msm_drm.ko` 的 `dspp_gamut` 对 `v4.2`/`v4.3` 不再提供 AHB 路径，而是通过 `BLOCK_LUT_WRITE`（`op=6`，包头 `0x60000001 / 0x000604CD`，4916×3×uint16 左移 4 位 + 3 个 NOP + `0x10001000 / 1` 写 `GAMUT_OP_MODE`）经 `DECODE_SEL (0x18180114)` 同步广播到 `DSPP0 | DSPP1`（`0x00060000`），并触发 `CTL_0 + 0xD4`。DT 确认 unsecure MDSS/REG_DMA 共享 `SID 0x800/0x802`（UEFI SMMU bypass），因此 Windows 下可直接从 32 KiB 物理连续非缓存内存（`< 4 GiB`）一次 DMA 完成（并保留超时后自动复位队列 + AHB 回退保护）。
+  4. **3D LUT 轴序与通道顺序修正**（来自小米 15 `expert_srgb` 校准表 + `FillRgbInEntries` + `SetConfig` + `ConvertGamutCoeff`）：硬件 17×17×17 线性索引为 **`idx = b * 289 + g * 17 + r`**（R 最快、G 次之、B 最慢，与 `Xiaomi15DisplayApp` 的 `r*289 + g*17 + b` 相反），通道顺序为 **`c0 / dst[0] = R`、`c2 / dst[1] = G`、`c1 / dst[2] = B`**；无 3D LUT 路径使用 `PCC v6.0` + `GC v2.0`（512 DWORD = 1024×10-bit 双打包，GBR 顺序 `C0=G, C1=B, C2=R`）。
+- **核心改动**：
+  - **`src/qcom-gpu/wddm/qcdx_dpu.c` & `qcdx_adapter.h` & `qcdx_display.c`**：
+    - 实现 `BuildDpuColorFromConfig`（将 `IGC -> 17×17×17 Lut3D -> SdrMatrix` 精确烘焙至 12-bit 硬件 3D GAMUT，无 3D LUT 时走原生 `PCC v6.0` + `GC v2.0`）、指针交换无锁 `PendingColor`/`RetiredColor`（DIRQL 零 `memcpy`）、`ProgramGamutLutDma`（映射 `0x0AF80000` + `MDP+0x2BC bit 20` 时钟门控 + 32 KiB 非缓存 DMA 缓冲 + 2 ms 完成轮询）以及 `0xFB`/`0xFC` 硬件回读诊断 trace；
+    - 面板唤醒/卸载时自动同步/复位 DSPP 寄存器与 `MDP+0x2BC`。
+  - **`tools/qcdx_m3/qcdx_panel_ctl.c`**：扩展 `cct <3000..8000>`、`sat <0..150>`、`dither on|off`、`reset` 命令行控制。
+- **实机验收（小米 15，`31.0.8750.81` + DPU 12.0 UBWC 5.0 `mode=2` + LTPO 10 Hz，冷启动一次通过）**：
+  - `QcdxTraceDump` 硬件回读 **`#18397 (0xFC)`**：`a0 = 0x00010008`（**`REG_DMA v3.0 / LUTDMA` 首次即 `QUEUE_0_DONE (BIT3)` 完成，零超时、未回退 AHB**）、`a1 = 0x00000001`（`DSPP_0 GAMUT_OP_MODE` 锁存开启）、`st = 0x00000038`（`CTL_DSPP_0_FLUSH = GAMUT|PCC|GC`）；
+  - `Xiaomi15DisplayApp` 各项 3D LUT 色彩预设、观影预设、色温与饱和度切换均实时生效，肉眼观感与原 Mesa 驱动一致；
+  - 共存体检：**`DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 5,361 / 5,364`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`**，LTPO 持续在 `10 Hz ↔ 120 Hz` 稳定切换，`DC=ON`、`DpuColor=ON`。
 
 ---
 
