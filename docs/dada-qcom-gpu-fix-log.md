@@ -16,9 +16,9 @@
 | 适配器与 ABI 上报 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
 | 内存与 SMMU 页表 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
-| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP） |
+| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP），以及小米 15 DSI OLED 面板开关屏（`DadaPanelPower` `0x28`/`0x29`）与原生 Windows 亮度接口（`DXGK_BRIGHTNESS_INTERFACE`） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.73`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫与 32 位 WoW64 注册表隔离，`NOCLOBBER` 保护升级不覆写注册表参数） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.74`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫、32 位 WoW64 注册表隔离、OLED 熄屏/亮屏电源管理与系统亮度调节，`NOCLOBBER` 保护升级不覆写注册表参数） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.73`）
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.74`）
 
 ### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
 - 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
@@ -185,6 +185,19 @@
 - **补充修复（`qcdx_vk_layer.c`：`FurMark_GUI.exe` 闪退修复）**：
   - 崩溃转储定位到 `FurMark_GUI.exe`（x64）在枚举所有 Vulkan 物理设备后逐一调用 `vkCreateDevice`，其中微软兼容包注册的冗余 `Microsoft Direct3D12 (Qualcomm Adreno 830)`（`vulkan_dzn.dll`，因 DXGI `vendorID = 0x4D4F4351` 与原生 `qcvk` 的 `0x5143` 不同而未被微软 `dzn_layer` 自动去重）在初始化/销毁时调用了 `ID3D12CommandQueue::ExecuteCommandLists(0, NULL)`，触发高通 `qcdx12arm64xum.dll + 0x3422c0`（`DxCmdQueue::ExecuteCommandLists` 漏判 `NumCommandLists == 0` 直接解引用 `ppCommandLists[0]`）空指针崩溃（`0xC0000005`）；
   - 在开源隐式层 `tools/qcdx_m3/qcdx_vk_layer.c` 的 `layer_EnumeratePhysicalDevices` 中，当原生 Adreno 830（`0x5143 / 0x36334630`）存在时，同步隐藏冗余的 `vulkan_dzn` Adreno 830 设备（`0x4D4F4351 / 0x36334630`）；重编部署 `qcdx_vk_layer_{arm64,x64}.dll` 后，实机直接启动 `FurMark_GUI.exe` 完整弹出主界面（`Geeks3D FurMark 2.10.2`，正确识别 `Qualcomm Adreno 830 KMD Prototype`），`scripts INIT execution: OK`，`CrashCount = 0`。
+
+### 阶段十一：锁屏/熄屏面板下电（MIPI DCS `0x28`/`0x29`）与原生亮度接口打通（`31.0.8750.74`）
+- **故障现象**：按电源键锁屏/息屏时，屏幕不会真正变黑，而是定格在锁屏前的最后一帧；同时系统 `WmiMonitorBrightness` 亮度滑块未暴露。
+- **根因**：`qcdx_miniport.c` 的 `SetPowerState(uid == 0, PowerDeviceD3)` 此前仅将软件标志 `a->Visible` 置为 `FALSE` 就直接返回，未向小米 15 DSI0 控制器（`0xAE94000`）发送 MIPI DCS `0x28`（Display Off）/ `0x29`（Display On）；`QueryInterface` 也直接返回 `STATUS_NOT_SUPPORTED`。
+- **修复**：
+  - 在 `tools/build-dada-accelerators.py` 中为 `qcdxkm8750` 链接复用同仓库已硬件验证的 `src/dada-display/command.c` 与 `te.c`；
+  - 在 `qcdx_display.c` 中实现 `QcdxDisplaySetPower()` 与 `QcdxBrightnessInterface()`（接入 `qcdx_miniport.c` 的 `SetPowerState` 与 `QueryInterface`）：
+    - 息屏（`D3`）前先暂停新 DPU 提交并通过 `QcdxDpuPreparePanelOff()` 排空在途翻页事务（防止面板停发 TE 后触发 DPU 超时回退 GOP），再带忙重试发送 `DadaPanelPower(FALSE)`（MIPI DCS `0x28`）；
+    - 唤醒（`D0`）时发送 `DadaPanelPower(TRUE)`（MIPI DCS `0x29`）、恢复当前硬件 DBV 亮度并通过 `QcdxDpuNotifyPanelOn()` 立即拉起 DPU 12.0 翻页；
+    - 通过 `DXGK_BRIGHTNESS_INTERFACE` 暴露 0–100 共 101 级亮度控制，首次读取直接从面板 DCS `0x52` 同步真实亮度。
+- **实机验收（`31.0.8750.74`）**：
+  - `WmiMonitorBrightness` 正常上线（`Active = True`、`Levels = 101`、实时同步面板当前亮度 `CurrentBrightness = 9`）；
+  - Session 1 触发显示器熄屏（`SC_MONITORPOWER = 2`）2 秒后自动唤醒，唤醒后 `QcdxTraceDump` 保持 `DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 78 / 79`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`、`tePeriod ≈ 8.20 ms`（120 Hz）。
 
 ---
 

@@ -202,6 +202,7 @@ def main():
         units += [GPU/(n+'.c') for n in ('hardware', 'power', 'mmu', 'gmu', 'gpu')]
         units += [GPU/'wddm'/(n+'.c') for n in
                   ('qcdx_miniport', 'qcdx_display', 'qcdx_dpu', 'qcdx_adapter_info', 'qcdx_memory', 'qcdx_escape', 'qcdx_scheduler')]
+        units += [SRC/'dada-display'/'command.c', SRC/'dada-display'/'te.c']
         libraries.append(libs/'displib.lib')
         units += [BOARD/'gpu-render.c']
     elif args.component == 'zap-probe':
