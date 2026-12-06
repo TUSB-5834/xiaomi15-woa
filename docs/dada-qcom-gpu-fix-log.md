@@ -227,6 +227,26 @@
     - **`1 Hz` 档**：静置实测 **`dEdges = 1/s`**、`tePeriod = 9,999,010`（**`1.0001 Hz`**），唤醒回 `120 Hz`（`tePeriod = 82,426`），全程 **`mode = 2`、`ubwcFlips = 1,971`、`ubwcErr = 0`、`gopFallbacks = 0`、`fault = 0`**；
     - **选型建议**：因手动 `0x71` 跳过模式在下一次 TE 沿才锁存新刷新率，`1 Hz` 档在极端相位下首帧唤醒延迟最长可达 ~1000 ms，而 **`10 Hz` 档最长仅 ~100 ms（平均 ~50 ms）且已降低 12× TE/DPU 刷新带宽**，日常推荐 `LtpoIdleHz = 10`（追求极致顺滑可选 `24`，极限省电可选 `1`）。
 
+### 阶段十三：高亮度激发（HBM）、按刷新率保位类 DC 调光与 `Xiaomi15Display` 协议打通（`31.0.8750.78`）
+- **背景与硬件发现**：
+  - 分析小米 15 O3 面板设备树 `active-panel.dts` 发现，寄存器 `0x6c` 为 2-bit 位域：`bit 0` 表示基础时序族（`0` = 120/60/40/30/24/10/1 Hz，`1` = 90 Hz），`bit 1` 表示类 DC 调光（`1` = DC ON，`0` = DC OFF；120 Hz 族 `0x02/0x00`，90 Hz 族 `0x03/0x01`）；若切刷新率/LTPO 时硬编码 `0x6c`，会悄然覆写用户的 DC 调光状态或打乱 90 Hz 模式。
+- **核心改动**：
+  - **`src/dada-display/command.c`**：新增按刷新率保位的 `DadaPanelSetDcDimmingForRate(enable, hz, irq)`（LP 模式 + 忙重试，完全对齐原厂 DT）与 `DadaPanelSetRateSkipEx(hz, dcDimming, completed, irq)`，保证多刷新率切换与 LTPO 120↔10↔1 Hz 全程保持 `0x6c bit 1` DC 调光状态不被覆写。
+  - **`src/qcom-gpu/wddm/qcdx_display.c` & `qcdx_adapter.h`**：
+    - 复用 `color-config.h`（`DADA_COLOR_CONFIG` / `DADA_COLOR_STATUS`），兼容现有 `C:\ProgramData\Xiaomi15Display\config.bin` 与 `status.bin` 协议（含 15 秒冷启动延迟保护，开机早期零文件/DSI I/O；活动期 250 ms、LTPO 静置期 500 ms 仅读 16B 头部检查 `Generation` 变化，仅在状态变化时回写 `status.bin`）；
+    - `QcdxPanelApplyStateLocked()` 升级调用 `DadaPanelBrightnessEx(dbv, allowHbm, ...)`（SDR `DBV 25..2731`，开启 `DADA_COLOR_FLAG_VIDEO_HBM` + `VideoBoostPct` 后最高激发至 `DBV 5200`，并回读 DCS `0x52` 校验实际硬件 DBV）及 `DadaPanelSetDcDimmingForRate()`；
+    - 首次初始化先读硬件 DCS `0x52` 同步真实亮度，避免冷启动 15 秒后首次轮询导致亮度跳变；熄屏（`D3`）唤醒（`D0`）后自动恢复当前亮度/HBM 与类 DC 调光状态；记录 `0xFA` trace 事件。
+  - **配套 CLI 工具（`tools/qcdx_m3/qcdx_te_mon.c` & `qcdx_panel_ctl.c`）**：新增零依赖原生 ARM64 命令行工具 `QcdxTeMon.exe`（SSH 实时观测物理 TE 频率/周期/翻页率/UBWC 状态，零翻页不唤醒 LTPO）与 `QcdxPanelCtl.exe`（`status` / `dc on|off` / `hbm 0..100`），并接入 `tools/package-qcdxkm8750-m3.py` 自动构建。
+- **实机验收（小米 15，`31.0.8750.78` + DPU 12.0 UBWC 5.0 `mode=2` + LTPO 10 Hz，冷启动一次通过）**：
+  - 开机自动同步 `config.bin` 并回写 `status.bin`：`Brightness=14% DBV=404 PeakNits=100 HBM=OFF DC=ON AppliedGen=2798`（零亮度闪跳）；
+  - 类 DC 调光实测：`dc off` → `DC=OFF (Gen 2799, Flags=0x08)`，`dc on` → `DC=ON (Gen 2800, Flags=0x48)`；
+  - HBM 高亮度激发实测（80% 亮度下）：
+    - `SDR 80%`：`DBV = 2190`，`PeakNits = 481`，`HBM = OFF`；
+    - `HBM 50%`：**`DBV = 3425`**，**`PeakNits = 803`**，`HBM = ON`（DCS `0x52` 硬件回读校验通过）；
+    - `HBM 100%`：**`DBV = 4659`**，**`PeakNits = 1165`**，`HBM = ON`（DCS `0x52` 硬件回读校验通过）；
+    - `HBM OFF`：平稳退回 `DBV = 2190`，`HBM = OFF`；
+  - 全程共存体检（`QcdxTraceDump` + `QcdxTeMon`）：**`DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 2,128 / 2,131`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`**，LTPO 持续在 **`10.05–10.17 Hz ↔ 120.88 Hz`** 之间平稳升降。
+
 ---
 
 ## 4. 实机冷机验收结果（`31.0.8750.62` / `.63` / `.64`，全局 UBWC 关闭）

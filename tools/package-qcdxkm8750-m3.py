@@ -259,6 +259,9 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
     k32_def = build_tmp / "kernel32.def"
     k32_def.write_text(
         "LIBRARY kernel32.dll\nEXPORTS\n"
+        "CloseHandle\n"
+        "CreateDirectoryA\n"
+        "CreateFileA\n"
         "DisableThreadLibraryCalls\n"
         "ExitProcess\n"
         "FlushFileBuffers\n"
@@ -274,6 +277,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "LoadLibraryW\n"
         "QueryPerformanceCounter\n"
         "QueryPerformanceFrequency\n"
+        "ReadFile\n"
         "Sleep\n"
         "VirtualProtect\n"
         "WriteFile\n"
@@ -400,6 +404,17 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "/entry:mainCRTStartup", "/subsystem:console",
         "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
         "/timestamp:0", f"/out:{temon_exe}",
+    ])
+
+    pctl_src = ROOT / "tools/qcdx_m3/qcdx_panel_ctl.c"
+    pctl_obj = build_tmp / "qcdx_panel_ctl.obj"
+    pctl_exe = vulkan_dir / "QcdxPanelCtl.exe"
+    run(common_cc + [f"-I{wddm_inc}", "-c", pctl_src, "-o", pctl_obj])
+    run([
+        "lld-link-18", pctl_obj, build_tmp / "kernel32.lib",
+        "/entry:mainCRTStartup", "/subsystem:console",
+        "/nodefaultlib", "/machine:arm64", "/dynamicbase", "/nxcompat",
+        "/timestamp:0", f"/out:{pctl_exe}",
     ])
     return proxy_dll, trace_exe, len(out_exports)
 
