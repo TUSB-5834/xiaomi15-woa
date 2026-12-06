@@ -199,6 +199,34 @@
   - `WmiMonitorBrightness` 正常上线（`Active = True`、`Levels = 101`、实时同步面板当前亮度 `CurrentBrightness = 9`）；
   - Session 1 触发显示器熄屏（`SC_MONITORPOWER = 2`）2 秒后自动唤醒，唤醒后 `QcdxTraceDump` 保持 `DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 78 / 79`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`、`tePeriod ≈ 8.20 ms`（120 Hz）。
 
+### 阶段十二：多刷新率切换（`24 / 30 / 40 / 60 / 90 / 120 Hz`）与 LTPO 静置自动降频（`24 / 10 / 1 Hz`）（`31.0.8750.77`）
+- **背景与面板 DT 调研**：
+  - 小米 15 O3 面板设备树（`mdss_dsi_o3_42_0d_0a_dsc_cmd`）在 `0x71 01 <skip> 00` 帧跳过编码（`120 / (skip + 1)`）下，除固定档 `24 / 30 / 40 / 60 / 90 / 120 Hz` 外，原生支持 **`10 Hz`（`skip = 0x0b`）**与 **`1 Hz`（`skip = 0x77`）**。
+- **核心改动**：
+  - **`src/dada-display/command.c`**：增加 `TransferRetry`（`STATUS_DEVICE_BUSY` 最多 16×1 ms 重试）、`DadaPanelSetRateSkip()`（支持 `120 / 90 / 60 / 40 / 30 / 24 / 10 / 1 Hz`）以及原厂 ADFR 序列 `DadaPanelSetAutoLtpo(10 / 1)`；
+  - **`src/qcom-gpu/wddm/qcdx_display.c`**：
+    - 使用 `DXGK_VIDPN_INTERFACE_VERSION_V1`（`DadaInitializeTargetModeV1`）在 `TargetModes` 与 `RecommendMonitorModes` 中暴露 `24 / 30 / 40 / 60 / 90 / 120 Hz` 六档模式（`TotalSize = 1264×2760`，与小米 15 EDID 对齐）；
+    - `CommitVidPn` 读取固定目标刷新率并调用 `QcdxDisplaySetTargetRate`（冷启动首次 120 Hz 走零 DSI I/O 的 `SyncOnly` 路径，并实时热重载 LTPO 注册表参数 `QcdxReloadLtpoConfig`）；
+    - `QcdxDisplayWorker` 周期执行 `QcdxDisplayLtpoTick`（带 20 秒开机保护窗口，避免启动阶段操作面板 DSI）：无翻页超过 `LtpoIdleDelayMs` 后自动降至 `LtpoIdleHz`，`SetVidPnSourceAddress` 收到新帧翻页时立刻置 `LtpoWakePending` 唤醒回目标刷新率；`QcdxDisplayStop` 卸载前自动恢复 `120 Hz`；
+    - 冷启动安全加固：`QcdxBrightnessGet` 不再在开机早期主动触发 DSI/DISPCC I/O，`SetPowerState` 显式跳过关机/重启电源动作（`PowerActionShutdown*`）。
+  - **`src/qcom-gpu/wddm/qcdx_dpu.c`**：
+    - 将 `DpuTimerPoll` 的 `d->Period` 接受范围拓宽至 `60,000..12,000,000`（`166 Hz..0.83 Hz`）并支持大幅频率跳变即时跟踪；
+    - **关键修复（跨升频周期超时保护）**：MIPI 命令模式 `0x71` 跳过数在**下一个 TE 沿**才锁存，从 `10 Hz`（≤100 ms）或 `1 Hz`（≤1000 ms）唤醒回 `120 Hz` 时，若立即将 `TxDeadline` 缩回 60 ms 会导致 `AdvanceTransaction` 误判 `STATUS_IO_TIMEOUT` 回退 GOP；新增 `PrevSlowPeriod` / `SlowPeriodHoldUntil` 在升频过渡期保持安全超时下限并延长在途事务截止时间，同时修正基准余量为真 `200 ms`（`2,000,000` × 100 ns）。
+  - **`src/qcom-gpu/wddm/qcdx_miniport.c` & `qcdxkm8750.inf`**：新增 `EnableLtpoIdle`、`LtpoIdleHz`、`LtpoIdleDelayMs` 参数（INF 默认 `EnableLtpoIdle=0`、`LtpoIdleHz=24`、`LtpoIdleDelayMs=1500`，均带 `NOCLOBBER` 升级保护）。
+- **实机验收（小米 15，`31.0.8750.77` + DPU 12.0 UBWC 5.0 `mode=2`，连续两次冷启动通过）**：
+  - **6 档显示模式枚举与切换（Session 2 `EnumDisplaySettingsEx` / `ChangeDisplaySettingsEx`，`TOTAL=6`，全部 `rc=0`、`gopFallbacks=0`、`fault=0`）**：
+    - `120 Hz`：`tePeriod = 81,622`（`122.5 Hz`）
+    - `90 Hz`：`tePeriod = 110,714`（`90.3 Hz`）
+    - `60 Hz`：`tePeriod = 163,402`（`61.2 Hz`）
+    - `40 Hz`：`tePeriod = 246,691`（`40.5 Hz`）
+    - `30 Hz`：`tePeriod = 328,795`（`30.4 Hz`）
+    - `24 Hz`：`tePeriod = 409,764`（`24.4 Hz`）
+  - **LTPO 静置自动降频 + UBWC 5.0（`mode=2`）实测**：
+    - **`24 Hz` 档**：静置 `tePeriod ≈ 409,764`（`24.4 Hz`），翻页即刻回升 `120 Hz`，`gopFallbacks = 0`；
+    - **`10 Hz` 档**：静置实测 **`dEdges = 10/s`**、`tePeriod = 985,748`（**`10.14 Hz`**），唤醒回 `120 Hz`（`tePeriod = 81,958`），全程 **`mode = 2`、`ubwcErr = 0`、`gopFallbacks = 0`、`fault = 0`**；
+    - **`1 Hz` 档**：静置实测 **`dEdges = 1/s`**、`tePeriod = 9,999,010`（**`1.0001 Hz`**），唤醒回 `120 Hz`（`tePeriod = 82,426`），全程 **`mode = 2`、`ubwcFlips = 1,971`、`ubwcErr = 0`、`gopFallbacks = 0`、`fault = 0`**；
+    - **选型建议**：因手动 `0x71` 跳过模式在下一次 TE 沿才锁存新刷新率，`1 Hz` 档在极端相位下首帧唤醒延迟最长可达 ~1000 ms，而 **`10 Hz` 档最长仅 ~100 ms（平均 ~50 ms）且已降低 12× TE/DPU 刷新带宽**，日常推荐 `LtpoIdleHz = 10`（追求极致顺滑可选 `24`，极限省电可选 `1`）。
+
 ---
 
 ## 4. 实机冷机验收结果（`31.0.8750.62` / `.63` / `.64`，全局 UBWC 关闭）
@@ -320,6 +348,9 @@ C:\Dada\M3\vulkan\QcdxTraceDump.exe
 | `ChipRevIdOverride` | `0` | 覆盖 `engines[0].chipRevId`。`0` = 上报真实 Adreno 830 R1 `0xD5000014`（带防错自愈：若误填 `0xD600010A` 会被自动复位为 `0`，以免破坏 DWM）。 |
 | `EnableDpuDirectScanout` | `1` | **SM8750 DPU12 原生零拷贝 120 Hz 硬件直扫开关**（`qcdx_dpu.c`，`31.0.8750.66` 起默认 `1`，INF 使用 `NOCLOBBER`）。`1` = 开启 DPU12 零拷贝直扫与真 120 Hz 硬件 TE VSync（异常/超时自动回退 UEFI GOP）；`0` = 强制退回 UEFI GOP CPU 拷贝扫描；`2` = 只读体检模式（仅 `PAGE_READONLY` 采集寄存器与主显示段峰值）。 |
 | `EnableDpuUbwc` | `0` | **SM8750 DPU 12.0 主平面 UBWC 5.0 硬件解压直扫开关（`31.0.8750.72` 已实机验证通过）**。在 `ChipIdOverride = 0x70D500`、`EnableVerifiedNative830Ubwc = 1` 且 `EnableDpuDirectScanout = 1` 时置 `1` 即可启用全链路 UBWC 5.0 硬件解压直扫（`mode=2`，自动配置 `MDSS_UBWC_CTRL_2=4`、`PREDICTION_MODE=1`、`UNPACK_PATTERN=0x03010002` 并向 UMD 置位 `displayCaps bit 0`；INF 使用 `NOCLOBBER` 保护升级不覆写）。 |
+| `EnableLtpoIdle` | `0` | **LTPO 静置自动降频开关（`31.0.8750.77` 已实机验证通过）**。置 `1` 开启静置自动降频（自带开机 20 秒保护窗口，更改后切换一次刷新率即可实时热重载生效，无需重启；INF 使用 `NOCLOBBER` 保护升级不覆写）。 |
+| `LtpoIdleHz` | `24` | LTPO 静置降频目标底频（Hz），支持 `60 / 40 / 30 / 24 / 10 / 1`。实机验证三档均与 DPU 12.0 UBWC 5.0 零回退兼容：日常推荐 `10`（12× 降频、唤醒 ≤100 ms），极致顺滑可选 `24`（≤42 ms），极限省电可选 `1`（真 1.000 Hz TE，首帧唤醒最长 ~1000 ms）。 |
+| `LtpoIdleDelayMs` | `1500` | 进入 LTPO 静置降频前的无翻页等待时间（毫秒，有效范围 `500..10000`）。 |
 | `KgslRegFix` | `0` | 位掩码调试项：`bit 0 (1)` 启用 Linux KGSL 风格 `UCHE_CACHE_WAYS=0x80000` / `TPL1_DBG_ECO_CNTL1=0x724` / 跳过 `RB_CCU_DBG_ECO_CNTL=0x2200`；`bit 1 (2)` 强制关闭全部 `FlagsWddm2.Cached`（`PTE 0xE43`）。实测默认 `0` 性能最佳。 |
 | `EnableRefRegInit` | `0` | 启用参考驱动的 `RB_CCU_DBG_ECO_CNTL` 读-改-写与 `TPL1` 双三次滤波权重表初始化（`0xB606..0xB619`），默认 `0`。 |
 | `RecordStartup` | `0` | 启动阶段详细诊断记录开关，日常保持 `0`。 |
