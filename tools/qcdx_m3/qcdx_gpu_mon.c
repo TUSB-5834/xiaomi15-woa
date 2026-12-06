@@ -119,13 +119,63 @@ extern int32_t WINAPI D3DKMTEscape(const D3DKMT_ESCAPE *pData);
 extern int32_t WINAPI D3DKMTCloseAdapter(const D3DKMT_CLOSEADAPTER *pData);
 
 static HANDLE g_out = NULL;
+static HANDLE g_batt = INVALID_HANDLE_VALUE;
+static uint32_t g_batt_tag = 0u;
 static D3DKMT_ADAPTERINFO g_adapters[32];
 static qct_umdriverprivate_t g_umd_priv;
 static qct_escape_dada_dump_trace_t g_trace;
 static qct_escape_dada_dpu_info_t g_dpu;
+static qct_escape_dada_thermal_info_t g_therm;
 static uint8_t g_static_buf[sizeof(qct_escape_gpu_static_info_t) + 64u * sizeof(uint64_t)];
+static uint8_t g_setup_detail_buf[1024];
 static char g_line[1024];
 static DWORD g_line_len = 0;
+
+typedef struct {
+    DWORD cbSize;
+    GUID InterfaceClassGuid;
+    DWORD Flags;
+    ULONG_PTR Reserved;
+} SP_DEV_IFACE_DATA_LOCAL;
+
+typedef struct {
+    DWORD cbSize;
+    WCHAR DevicePath[1];
+} SP_DEV_IFACE_DETAIL_W_LOCAL;
+
+typedef struct {
+    ULONG BatteryTag;
+    ULONG InformationLevel;
+    LONG AtRate;
+} BATT_QUERY_INFO_LOCAL;
+
+typedef struct {
+    ULONG BatteryTag;
+    ULONG Timeout;
+    ULONG PowerState;
+    ULONG LowCapacity;
+    ULONG HighCapacity;
+} BATT_WAIT_STATUS_LOCAL;
+
+typedef struct {
+    ULONG PowerState;
+    ULONG Capacity;
+    ULONG Voltage;
+    LONG Rate;
+} BATT_STATUS_LOCAL;
+
+typedef void *(WINAPI *PFN_SetupDiGetClassDevsW)(const GUID *, const WCHAR *, HWND, DWORD);
+typedef BOOL (WINAPI *PFN_SetupDiEnumDeviceInterfaces)(void *, void *, const GUID *, DWORD, SP_DEV_IFACE_DATA_LOCAL *);
+typedef BOOL (WINAPI *PFN_SetupDiGetDeviceInterfaceDetailW)(void *, SP_DEV_IFACE_DATA_LOCAL *, SP_DEV_IFACE_DETAIL_W_LOCAL *, DWORD, DWORD *, void *);
+typedef BOOL (WINAPI *PFN_SetupDiDestroyDeviceInfoList)(void *);
+
+#define DIGCF_PRESENT_LOCAL         0x00000002u
+#define DIGCF_DEVICEINTERFACE_LOCAL 0x00000010u
+#define IOCTL_BATT_QUERY_TAG_LOCAL  0x00294040u
+#define IOCTL_BATT_QUERY_INFO_LOCAL 0x00294044u
+#define IOCTL_BATT_QUERY_STAT_LOCAL 0x0029404Cu
+#define BATT_INFO_TEMPERATURE_LOCAL 2u
+#define BATT_UNKNOWN_RATE_LOCAL     ((LONG)0x80000000u)
 
 static void zero_mem(void *p, size_t n) {
     uint8_t *b = (uint8_t *)p;
@@ -340,6 +390,44 @@ static int query_gpu_temp_deci_c(D3DKMT_HANDLE h, uint32_t *deciC) {
     return 0;
 }
 
+static int query_thermal_info(D3DKMT_HANDLE h, qct_escape_dada_thermal_info_t *out) {
+    zero_mem(out, sizeof(*out));
+    out->hdr.headerSize = sizeof(qct_escape_header_t);
+    out->hdr.escapeCode = QCT_ESCAPE_DADA_THERMAL_INFO;
+    out->hdr.status = 0xFFFFFFFFu;
+    D3DKMT_ESCAPE esc;
+    zero_mem(&esc, sizeof(esc));
+    esc.hAdapter = h;
+    esc.Type = 0u;
+    esc.pPrivateDriverData = out;
+    esc.PrivateDriverDataSize = sizeof(*out);
+    if (D3DKMTEscape(&esc) < 0) return 0;
+    return out->hdr.status == 0u;
+}
+
+static void put_signed_watts(int32_t rateMw) {
+    uint64_t absMw = (rateMw < 0) ? (uint64_t)(-(int64_t)rateMw) : (uint64_t)rateMw;
+    uint64_t deciW = (absMw + 50ULL) / 100ULL;
+    uint64_t whole = deciW / 10ULL;
+    uint64_t frac = deciW % 10ULL;
+    char tmp[24];
+    int n = 0;
+    tmp[n++] = 'W';
+    tmp[n++] = (char)('0' + frac);
+    tmp[n++] = '.';
+    if (whole == 0ULL) {
+        tmp[n++] = '0';
+    } else {
+        while (whole > 0ULL && n < 20) {
+            tmp[n++] = (char)('0' + (whole % 10ULL));
+            whole /= 10ULL;
+        }
+    }
+    tmp[n++] = (rateMw < 0) ? '-' : '+';
+    for (int p = n; p < 7; p++) put_ch(' ');
+    for (int i = n - 1; i >= 0; i--) put_ch(tmp[i]);
+}
+
 static D3DKMT_HANDLE find_qcdx_adapter(void) {
     D3DKMT_ENUMADAPTERS2 en;
     zero_mem(&en, sizeof(en));
@@ -482,6 +570,96 @@ static void print_static_info(D3DKMT_HANDLE h, uint32_t *maxKhzOut) {
         put_str("\r\n");
         flush_line();
     }
+
+    if (query_thermal_info(h, &g_therm)) {
+        put_str("Power   : LLCC=");
+        put_str((g_therm.llccStatus & 5u) == 5u ? "ON(5.5MiB)" : "OFF");
+        put_str(" mask="); put_hex32(g_therm.llccStatus);
+        put_str(" hw="); put_hex32(g_therm.llccHwInfo);
+        put_str(" | CLX="); put_hex32(g_therm.clxStatus);
+        put_str("\r\n");
+        flush_line();
+    }
+}
+
+static void open_battery_device(void) {
+    static const GUID kGuidBattery = {
+        0x72631e54u, 0x78a4u, 0x11d0u,
+        { 0xbcu, 0xf7u, 0x00u, 0xaau, 0x00u, 0xb7u, 0xb3u, 0x2au }
+    };
+    HMODULE hSetup = LoadLibraryW(L"setupapi.dll");
+    if (!hSetup) return;
+    PFN_SetupDiGetClassDevsW pGetDevs = (PFN_SetupDiGetClassDevsW)(void *)GetProcAddress(hSetup, "SetupDiGetClassDevsW");
+    PFN_SetupDiEnumDeviceInterfaces pEnum = (PFN_SetupDiEnumDeviceInterfaces)(void *)GetProcAddress(hSetup, "SetupDiEnumDeviceInterfaces");
+    PFN_SetupDiGetDeviceInterfaceDetailW pDetail = (PFN_SetupDiGetDeviceInterfaceDetailW)(void *)GetProcAddress(hSetup, "SetupDiGetDeviceInterfaceDetailW");
+    PFN_SetupDiDestroyDeviceInfoList pDestroy = (PFN_SetupDiDestroyDeviceInfoList)(void *)GetProcAddress(hSetup, "SetupDiDestroyDeviceInfoList");
+    if (!pGetDevs || !pEnum || !pDetail || !pDestroy) return;
+
+    void *hDevInfo = pGetDevs(&kGuidBattery, NULL, NULL, DIGCF_PRESENT_LOCAL | DIGCF_DEVICEINTERFACE_LOCAL);
+    if (!hDevInfo || hDevInfo == INVALID_HANDLE_VALUE) return;
+
+    for (DWORD i = 0; i < 8u; i++) {
+        SP_DEV_IFACE_DATA_LOCAL ifd;
+        zero_mem(&ifd, sizeof(ifd));
+        ifd.cbSize = sizeof(ifd);
+        if (!pEnum(hDevInfo, NULL, &kGuidBattery, i, &ifd)) break;
+
+        zero_mem(g_setup_detail_buf, sizeof(g_setup_detail_buf));
+        SP_DEV_IFACE_DETAIL_W_LOCAL *det = (SP_DEV_IFACE_DETAIL_W_LOCAL *)g_setup_detail_buf;
+        det->cbSize = (DWORD)sizeof(SP_DEV_IFACE_DETAIL_W_LOCAL);
+        if (!pDetail(hDevInfo, &ifd, det, (DWORD)sizeof(g_setup_detail_buf), NULL, NULL)) continue;
+
+        HANDLE h = CreateFileW(det->DevicePath, GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) continue;
+
+        ULONG wait = 0u, tag = 0u;
+        DWORD br = 0u;
+        if (DeviceIoControl(h, IOCTL_BATT_QUERY_TAG_LOCAL, &wait, sizeof(wait), &tag, sizeof(tag), &br, NULL) && tag != 0u) {
+            g_batt = h;
+            g_batt_tag = tag;
+            break;
+        }
+        CloseHandle(h);
+    }
+    pDestroy(hDevInfo);
+}
+
+static int query_battery_sample(int32_t *rateMwOut, uint32_t *tempDeciCOut, int *hasTempOut) {
+    *rateMwOut = 0;
+    *tempDeciCOut = 0u;
+    *hasTempOut = 0;
+    if (g_batt == INVALID_HANDLE_VALUE || !g_batt_tag) return 0;
+
+    BATT_WAIT_STATUS_LOCAL bws;
+    BATT_STATUS_LOCAL bs;
+    zero_mem(&bws, sizeof(bws));
+    zero_mem(&bs, sizeof(bs));
+    bws.BatteryTag = g_batt_tag;
+    DWORD br = 0u;
+    if (!DeviceIoControl(g_batt, IOCTL_BATT_QUERY_STAT_LOCAL, &bws, sizeof(bws), &bs, sizeof(bs), &br, NULL)) {
+        return 0;
+    }
+
+    int ok = 0;
+    if (bs.Rate != BATT_UNKNOWN_RATE_LOCAL) {
+        *rateMwOut = (int32_t)bs.Rate;
+        ok = 1;
+    }
+
+    BATT_QUERY_INFO_LOCAL bqi;
+    zero_mem(&bqi, sizeof(bqi));
+    bqi.BatteryTag = g_batt_tag;
+    bqi.InformationLevel = BATT_INFO_TEMPERATURE_LOCAL;
+    ULONG tempDk = 0u;
+    if (DeviceIoControl(g_batt, IOCTL_BATT_QUERY_INFO_LOCAL, &bqi, sizeof(bqi), &tempDk, sizeof(tempDk), &br, NULL)) {
+        if (tempDk > 2731u && tempDk < 4000u) {
+            *tempDeciCOut = (uint32_t)(tempDk - 2731u);
+            *hasTempOut = 1;
+        }
+    }
+    return ok;
 }
 
 void mainCRTStartup(void) {
@@ -553,14 +731,15 @@ void mainCRTStartup(void) {
 
     (VOID)query_trace(hAdapter, &g_trace);
     int has_dpu = query_dpu(hAdapter, &g_dpu);
+    open_battery_device();
 
     uint32_t prev_submit = g_trace.submitCount;
     uint32_t prev_alloc = g_trace.allocCount;
     uint64_t prev_flips = has_dpu ? g_dpu.appliedFlips : 0ULL;
     uint64_t prev_edges = has_dpu ? g_dpu.teEdges : 0ULL;
 
-    put_str("Time      State   Clock   Clk%    Temp   Sub/s  Alc/s   Flp/s    TE_Hz   Mode  Flt  UErr\r\n");
-    put_str("--------  -----  -------  ----  ------  ------  -----  ------  -------  -----  ---  ----\r\n");
+    put_str("Time      State   Clock  Gpu%  ThL    GpuT    CpuT    BatT    BattW   Sub/s   Flp/s    TE_Hz   Mode  Flt\r\n");
+    put_str("--------  -----  ------- ----  ---  ------  ------  ------  -------  ------  ------  -------  -----  ---\r\n");
     flush_line();
 
     uint32_t sample = 0u;
@@ -586,18 +765,28 @@ void mainCRTStartup(void) {
 
         uint32_t tempDeciC = 0u;
         int has_temp = query_gpu_temp_deci_c(hAdapter, &tempDeciC);
+        int has_therm = query_thermal_info(hAdapter, &g_therm);
+        if (has_therm && g_therm.gpuTempDeciC > 0 && g_therm.gpuTempDeciC < 2000) {
+            tempDeciC = (uint32_t)g_therm.gpuTempDeciC;
+            has_temp = 1;
+        }
+
+        int32_t battRateMw = 0;
+        uint32_t battTempDeciC = 0u;
+        int has_batt_temp = 0;
+        int has_batt_rate = query_battery_sample(&battRateMw, &battTempDeciC, &has_batt_temp);
 
         uint32_t d_submit = (g_trace.submitCount >= prev_submit) ? (g_trace.submitCount - prev_submit) : 0u;
-        uint32_t d_alloc = (g_trace.allocCount >= prev_alloc) ? (g_trace.allocCount - prev_alloc) : 0u;
+        (void)prev_alloc;
         uint64_t d_flips = (has_dpu && g_dpu.appliedFlips >= prev_flips) ? (g_dpu.appliedFlips - prev_flips) : 0ULL;
         uint64_t d_edges = (has_dpu && g_dpu.teEdges >= prev_edges) ? (g_dpu.teEdges - prev_edges) : 0ULL;
 
         uint64_t sub_per_s = ((uint64_t)d_submit * 1000000ULL + dt_us / 2ULL) / dt_us;
-        uint64_t alc_per_s = ((uint64_t)d_alloc * 1000000ULL + dt_us / 2ULL) / dt_us;
         uint64_t flp_x10 = (d_flips * 10000000ULL + dt_us / 2ULL) / dt_us;
         uint64_t te_x10 = (d_edges * 10000000ULL + dt_us / 2ULL) / dt_us;
-        uint64_t clk_pct = (maxKhz > 0u) ? (((uint64_t)curKhz * 100ULL + maxKhz / 2u) / maxKhz) : 0ULL;
-        if (clk_pct > 100ULL) clk_pct = 100ULL;
+        uint64_t gpu_pct = has_therm ? (uint64_t)g_therm.gpuUtilPct
+                         : ((maxKhz > 0u) ? (((uint64_t)curKhz * 100ULL + maxKhz / 2u) / maxKhz) : 0ULL);
+        if (gpu_pct > 100ULL) gpu_pct = 100ULL;
 
         SYSTEMTIME st;
         GetLocalTime(&st);
@@ -614,9 +803,16 @@ void mainCRTStartup(void) {
         put_u64_width(curKhz / 1000u, 4);
         put_str("MHz");
 
-        put_str("  ");
-        put_u64_width(clk_pct, 3);
+        put_ch(' ');
+        put_u64_width(gpu_pct, 3);
         put_ch('%');
+
+        put_str("  ");
+        if (has_therm) {
+            put_u64_width(g_therm.coolingBand, 3);
+        } else {
+            put_str("  -");
+        }
 
         put_str("  ");
         if (has_temp && tempDeciC > 0u && tempDeciC < 2000u) {
@@ -627,10 +823,30 @@ void mainCRTStartup(void) {
         }
 
         put_str("  ");
-        put_u64_width(sub_per_s, 6);
+        if (has_therm && g_therm.cpuTempDeciC > 0 && g_therm.cpuTempDeciC < 2000) {
+            put_fixed((uint64_t)g_therm.cpuTempDeciC, 1, 5);
+            put_ch('C');
+        } else {
+            put_str("   N/A");
+        }
 
         put_str("  ");
-        put_u64_width(alc_per_s, 5);
+        if (has_batt_temp) {
+            put_fixed(battTempDeciC, 1, 5);
+            put_ch('C');
+        } else {
+            put_str("   N/A");
+        }
+
+        put_str("  ");
+        if (has_batt_rate) {
+            put_signed_watts(battRateMw);
+        } else {
+            put_str("    N/A");
+        }
+
+        put_str("  ");
+        put_u64_width(sub_per_s, 6);
 
         put_str("  ");
         put_fixed(flp_x10, 1, 6);
@@ -648,13 +864,6 @@ void mainCRTStartup(void) {
         put_str("  ");
         put_u64_width(g_trace.faultCount, 3);
 
-        put_str("  ");
-        if (has_dpu) {
-            put_u64_width(g_dpu.ubwcErrStatus, 4);
-        } else {
-            put_str("   0");
-        }
-
         put_str("\r\n");
         flush_line();
 
@@ -668,6 +877,9 @@ void mainCRTStartup(void) {
         sample++;
     }
 
+    if (g_batt != INVALID_HANDLE_VALUE) {
+        CloseHandle(g_batt);
+    }
     D3DKMT_CLOSEADAPTER cl = { hAdapter };
     D3DKMTCloseAdapter(&cl);
     ExitProcess(0);

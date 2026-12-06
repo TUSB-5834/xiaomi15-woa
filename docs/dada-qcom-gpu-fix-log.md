@@ -264,6 +264,24 @@
   - `Xiaomi15DisplayApp` 各项 3D LUT 色彩预设、观影预设、色温与饱和度切换均实时生效，肉眼观感与原 Mesa 驱动一致；
   - 共存体检：**`DPU: enabled=1 ubwc=1 mode=2`、`ubwcFlips = 5,361 / 5,364`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`、`fault = 0`**，LTPO 持续在 `10 Hz ↔ 120 Hz` 稳定切换，`DC=ON`、`DpuColor=ON`。
 
+### 阶段十五：对齐小米 15 安卓实机的 GPU 温控/能效深度优化（`5.5 MiB` GPU LLCC + GMU CLX + `105°C step_wise` + `160 MHz` 空闲底频 + `QcdxGpuMon.exe` 全遥测，`31.0.8750.82` → `31.0.8750.84`）
+- **问题与安卓实机基线对比**：
+  - 用户反馈 Windows 下烤机比安卓更快掉到 `660 MHz` 以下。通过 ADB 在小米 15 Android HyperOS 实机抓取 `msm_kgsl.ko`、设备树 `qcom,gpu-pwrlevels-2`（bin `0xe8 = 232`）与 **75 秒 3DMark Wild Life Extreme 实时曲线**：
+    - 确认 Windows [`perf-table.h`](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/perf-table.h) 14 档频点/电压角/ACD 与安卓完全一致，`tsens2` 传感器 `1..8`（`0x0C22A000 + 0xA4..0xC0`）精确对应 `gpuss0..gpuss7`；
+    - 实证安卓跑 3DMark 同样 4 秒冲上 `100.4°C`，但安卓 `thermal_zone23..30` 采用 **`step_wise`（目标 `105.0°C`）** 逐档微调，在 `103.5–105.8°C` / `12.3–14.5 W` 稳态下持续维持 `967–1050 MHz`；而原 Windows `policy.h` 从 `94°C` 即开始砍频、`104°C` 直接砍到 `660 MHz` 且跳过 `1050/900 MHz`；
+    - 同时定位到 Windows 端 4 处同频功耗高出 `2–3 W` 的底层差异：空闲托底 `342 MHz`（且导致 `QcdxWorker` 空闲时 50 Hz 持续唤醒）、`power.c` 对无关 LPASS 轨 `lcx.lvl`/`lmx.lvl` 常驻投 `MAXULONG`、未激活 SM8750 `5.5 MiB` GPU LLCC 系统缓存、未开启 GMU CLX（Feature 21）与 AO HWCG（`0x23B09 = 0x20000`）。
+- **核心改动（`31.0.8750.82` → `31.0.8750.84`，均严格 `#ifdef QCDX_KM_8750` 隔离，零改动 `dada_adreno`）**：
+  1. **对齐安卓 `105°C step_wise` 14 档温控 + `160 MHz` 空闲底频**（`policy.h`、`gmu.c`、`gpu.h`、`qcdx_adapter_info.c`）：`GpuStepWiseCooling()` 在 `105.0°C` 起每 `250 ms` 逐档微调全部 14 个硬件 OPP，`<= 101.5°C` 逐档回升、`<= 90.0°C` 立即复位，`>= 110.0°C` 双步保护、`>= 115.0°C` 硬降 `160 MHz`；空闲下限从 `342 MHz` 降至 `160 MHz`（`PerfIndex = 1`），消除空闲期 50 Hz 内核唤醒；`TemperatureWarning` 对齐至 `105.0°C`。
+  2. **移除无关 LPASS `lcx.lvl`/`lmx.lvl = MAXULONG` 投票**（`power.c`）：不再把 LPASS CX/MX 常驻锁在最高电压角。
+  3. **开启 SM8750 LLCC v6 `5.5 MiB` GPU 系统缓存 + `512 KiB` GPUHTW 缓存**（`gpu.c` `ActivateGpuLlcc`）：映射 `0x26800000` / `0x26C00000`，验证 `LLCC_COMMON_HW_INFO = 0x06000000`，按 `sm8750_data` 配置并激活 `slice 9`（`5632 KiB`, `WRS_EN|WRS_CACHEABLE_EN`）与 `slice 11`（`512 KiB`）（`ACT_CTRL = 3 -> 2` 触发并轮询 `ACT_COMPLETE`），随后对齐 `msm_kgsl.ko` `gen8_start` 写入 `GBIF_SCACHE_CNTL1 (0x3C02) = 0x09249249` 与 `GBIF_SCACHE_CNTL0 (0x3C01) = 0x02492500`。
+  4. **开启 GMU CLX + ACD 补充配置 + AO HWCG**（`gmu.c`、`gpu.c`）：发送 Feature 21（CLX）+ 14 字 Gen8 CLX 阈值表（msg 8）+ ACD `SET_VALUE(0x70, 0x2C)`（msg 13）；`0x23B09..0x23B0B` 对齐安卓 `gen8_ao_hwcg_regs`（`0x20000 / 0x10111 / 0x5555`）。
+  5. **新增 `QCT_ESCAPE_DADA_THERMAL_INFO`（`0x0000DD89`）并升级 `QcdxGpuMon.exe`**（`qcdx_abi.h`、`qcdx_escape.c`、`hardware.c`、`tools/qcdx_m3/qcdx_gpu_mon.c`）：映射只读 `tsens0 (0x0C228000)` + `tsens1 (0x0C229000)` 上报 8 核 Oryon CPU 结温、GMU 硬件真实 `Gpu%`、`ThL` 温控档、LLCC/CLX 状态，并通过标准 Windows 电池 IOCTL 读取 `dada-battery` 实时电池温度（`BatT`）与整机充/放电瓦数（`BattW`）。
+- **实机验收结果（小米 15，`31.0.8750.84`，`fault = 0`）**：
+  - 硬件状态：`Power : LLCC=ON(5.5MiB) mask=0x00000007 hw=0x06000000 | CLX=0x00000007`、`TempWarn=105.0C`；
+  - 桌面空载：`160 MHz`、`Gpu% = 0%`、`TE = 10 Hz`、整机功耗低至 **`1.9–2.0 W`**；
+  - **1080p `furmark-gl` 60 秒烤机**：同在 `660 MHz` 整机功耗由 `14.1–15.4 W`（`.82`）降至 **`11.9–12.9 W`（实降 `2.0–2.5 W`）**，即使 CPU 伴随 Prism+OpenGLOn12 升至 `90–96°C` 且起点机身热了 `+4.3°C`，全程 1 分钟稳态频率仍由 `607–660 MHz` 提升至 **`660–734 MHz`**（`734 MHz` 仅 `12.1–14.2 W`）；
+  - **1080p `furmark-vk` 30 秒烤机**：稳态由 `660–734 MHz`（24–26 FPS）提升至全程 **`832–1100 MHz`（`0` 次掉下 `832 MHz`，28.5–29.9 FPS）**。
+
 ---
 
 ## 4. 实机冷机验收结果（`31.0.8750.62` / `.63` / `.64`，全局 UBWC 关闭）

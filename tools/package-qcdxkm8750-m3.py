@@ -262,6 +262,8 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         "CloseHandle\n"
         "CreateDirectoryA\n"
         "CreateFileA\n"
+        "CreateFileW\n"
+        "DeviceIoControl\n"
         "DisableThreadLibraryCalls\n"
         "ExitProcess\n"
         "FlushFileBuffers\n"
