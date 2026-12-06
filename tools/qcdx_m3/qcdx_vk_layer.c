@@ -299,16 +299,38 @@ static VkResult VKAPI_CALL layer_EnumeratePhysicalDevices(
 
     void *unique_devs[16];
     uint32_t unique_count = 0;
-    int seen_adreno = 0;
+    uint32_t vendors[16];
+    uint32_t devices[16];
+    int has_native_adreno = 0;
     for (uint32_t i = 0; i < raw_count; i++) {
         uint8_t props[1024];
         for (size_t z = 0; z < sizeof(props); z++) ((volatile uint8_t *)props)[z] = 0;
         fpProps(raw_devs[i], props);
-        uint32_t vendor_id = *(const uint32_t *)(props + 8);
-        uint32_t device_id = *(const uint32_t *)(props + 12);
-        if (vendor_id == 0x5143u && device_id == 0x36334630u) {
+        vendors[i] = *(const uint32_t *)(props + 8);
+        devices[i] = *(const uint32_t *)(props + 12);
+        if (vendors[i] == 0x5143u && devices[i] == 0x36334630u) {
+            has_native_adreno = 1;
+        }
+    }
+
+    int seen_adreno = 0;
+    for (uint32_t i = 0; i < raw_count; i++) {
+        if (vendors[i] == 0x5143u && devices[i] == 0x36334630u) {
             if (seen_adreno) continue;
             seen_adreno = 1;
+        }
+        /*
+         * Hide redundant Microsoft Direct3D12 (vulkan_dzn) Adreno 830 entry
+         * (DXGI VendorID 0x4D4F4351 "QCOM" vs native qcvk VendorID 0x5143) when
+         * native Adreno 830 Vulkan is present. Besides avoiding duplicate GPU
+         * listing (which Microsoft's driver sorting layer misses due to the
+         * vendorID mismatch), this prevents apps that call vkCreateDevice on
+         * every enumerated GPU (e.g. FurMark_GUI.exe) from hitting a NULL-deref
+         * in qcdx12arm64xum.dll+0x3422c0 when vulkan_dzn calls
+         * ID3D12CommandQueue::ExecuteCommandLists(0, NULL).
+         */
+        if (has_native_adreno && vendors[i] == 0x4D4F4351u && devices[i] == 0x36334630u) {
+            continue;
         }
         unique_devs[unique_count++] = raw_devs[i];
     }

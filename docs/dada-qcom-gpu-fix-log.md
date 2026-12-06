@@ -182,6 +182,9 @@
   - 32 位 Session 1 `Gl2Fast32.exe`（OpenGLOn12）：从 `bad = 5302` 降至 **`bad = 0`**；
   - 32 位 `FurMark 1.39.3.0`（`800×600`，`72 FPS`）实机截屏验证：金色立体隧道背景、甜甜圈主体、左下角标志与半透明 HUD 框完全清晰锐利、零花屏；
   - 紧接 64 位 `FurMark 2`（VK + GL）与全套验收后 `QcdxTraceDump` 遥测：**`submit = 19,877`、`fault = 0`、`mode = 2`、`ubwcFlips = 5,128 / 5,129`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`**。
+- **补充修复（`qcdx_vk_layer.c`：`FurMark_GUI.exe` 闪退修复）**：
+  - 崩溃转储定位到 `FurMark_GUI.exe`（x64）在枚举所有 Vulkan 物理设备后逐一调用 `vkCreateDevice`，其中微软兼容包注册的冗余 `Microsoft Direct3D12 (Qualcomm Adreno 830)`（`vulkan_dzn.dll`，因 DXGI `vendorID = 0x4D4F4351` 与原生 `qcvk` 的 `0x5143` 不同而未被微软 `dzn_layer` 自动去重）在初始化/销毁时调用了 `ID3D12CommandQueue::ExecuteCommandLists(0, NULL)`，触发高通 `qcdx12arm64xum.dll + 0x3422c0`（`DxCmdQueue::ExecuteCommandLists` 漏判 `NumCommandLists == 0` 直接解引用 `ppCommandLists[0]`）空指针崩溃（`0xC0000005`）；
+  - 在开源隐式层 `tools/qcdx_m3/qcdx_vk_layer.c` 的 `layer_EnumeratePhysicalDevices` 中，当原生 Adreno 830（`0x5143 / 0x36334630`）存在时，同步隐藏冗余的 `vulkan_dzn` Adreno 830 设备（`0x4D4F4351 / 0x36334630`）；重编部署 `qcdx_vk_layer_{arm64,x64}.dll` 后，实机直接启动 `FurMark_GUI.exe` 完整弹出主界面（`Geeks3D FurMark 2.10.2`，正确识别 `Qualcomm Adreno 830 KMD Prototype`），`scripts INIT execution: OK`，`CrashCount = 0`。
 
 ---
 
