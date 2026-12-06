@@ -124,7 +124,20 @@ static void zero_mem(void *p, size_t n) {
 }
 
 static qct_escape_dada_dump_trace_t g_dump;
+static qct_escape_dada_dpu_info_t g_dpu;
 static D3DKMT_ADAPTERINFO g_adapters[32];
+
+static void out_hex64(uint64_t v) {
+    out_hex32((uint32_t)(v >> 32));
+    static const char hex[] = "0123456789ABCDEF";
+    char buf[9];
+    uint32_t lo = (uint32_t)v;
+    for (int i = 0; i < 8; i++) {
+        buf[i] = hex[(lo >> (28 - i * 4)) & 0xFu];
+    }
+    buf[8] = '\0';
+    out_str(buf);
+}
 
 void mainCRTStartup(void) {
     g_out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -223,6 +236,66 @@ void mainCRTStartup(void) {
             out_str(" submit="); out_dec(g_dump.submitCount);
             out_str(" fault="); out_dec(g_dump.faultCount);
             out_str("\r\n");
+
+            zero_mem(&g_dpu, sizeof(g_dpu));
+            g_dpu.hdr.headerSize = sizeof(qct_escape_header_t);
+            g_dpu.hdr.escapeCode = QCT_ESCAPE_DADA_DPU_INFO;
+            g_dpu.hdr.status = 0xFFFFFFFFu;
+            D3DKMT_ESCAPE desc;
+            zero_mem(&desc, sizeof(desc));
+            desc.hAdapter = h;
+            desc.Type = 0;
+            desc.pPrivateDriverData = &g_dpu;
+            desc.PrivateDriverDataSize = sizeof(g_dpu);
+            if (D3DKMTEscape(&desc) >= 0 && g_dpu.hdr.status == 0u) {
+                out_str("      DPU: enabled="); out_dec(g_dpu.dpuEnabled);
+                out_str(" ubwc="); out_dec(g_dpu.dpuUbwcEnabled);
+                out_str(" initSt="); out_hex32((uint32_t)g_dpu.dpuInitStatus);
+                out_str(" proof="); out_hex32(g_dpu.dpuProofMask);
+                out_str(" mode="); out_dec(g_dpu.lastFlipMode);
+                out_str(" tile="); out_hex32(g_dpu.lastTileFlags);
+                out_str(" fmt="); out_dec(g_dpu.lastFormat);
+                out_str(" pitch="); out_dec(g_dpu.lastPitch);
+                out_str(" mpitch="); out_dec(g_dpu.lastMetaPitch);
+                out_str(" ubwcErr="); out_hex32(g_dpu.ubwcErrStatus);
+                out_str("\r\n");
+                out_str("      DPU segPhys="); out_hex64(g_dpu.segmentPhys);
+                out_str(" segSize="); out_hex64(g_dpu.segmentSize);
+                out_str(" hwVer="); out_hex32(g_dpu.hwVersion);
+                out_str(" mdssUbwc="); out_hex32(g_dpu.mdssUbwcStatic);
+                out_str(" ctrl2="); out_hex32(g_dpu.mdssUbwcCtrl2);
+                out_str(" bwc="); out_hex32(g_dpu.mdssBwc);
+                out_str("\r\n");
+                out_str("      DPU flips: queued="); out_dec((uint32_t)g_dpu.queuedFlips);
+                out_str(" applied="); out_dec((uint32_t)g_dpu.appliedFlips);
+                out_str(" ubwcFlips="); out_dec((uint32_t)g_dpu.ubwcFlips);
+                out_str(" gopFallbacks="); out_dec((uint32_t)g_dpu.gopFallbacks);
+                out_str(" teEdges="); out_dec((uint32_t)g_dpu.teEdges);
+                out_str(" tePeriod="); out_dec(g_dpu.tePeriod100ns);
+                out_str("\r\n");
+                out_str("      SMMU: smr0="); out_hex32(g_dpu.smmuSmr[0]);
+                out_str(" s2cr0="); out_hex32(g_dpu.smmuS2cr[0]);
+                out_str(" smr1="); out_hex32(g_dpu.smmuSmr[1]);
+                out_str(" s2cr1="); out_hex32(g_dpu.smmuS2cr[1]);
+                out_str("\r\n");
+                uint32_t pc = g_dpu.pipeCount;
+                if (pc > QCT_DADA_DPU_MAX_PIPES) pc = QCT_DADA_DPU_MAX_PIPES;
+                for (uint32_t p = 0; p < pc; p++) {
+                    const qct_dada_dpu_pipe_info_t *pi = &g_dpu.pipes[p];
+                    out_str("      Pipe["); out_dec(p);
+                    out_str("] base="); out_hex32(pi->base);
+                    out_str(" off="); out_dec(pi->offset);
+                    out_str(" srcSz="); out_hex32(pi->origSrcSize);
+                    out_str(" imgSz="); out_hex32(pi->origImgSize);
+                    out_str(" srcXy="); out_hex32(pi->origSrcXy);
+                    out_str(" fmt="); out_hex32(pi->origFormat);
+                    out_str(" unpk="); out_hex32(pi->origUnpack);
+                    out_str(" op="); out_hex32(pi->origOpMode);
+                    out_str(" u44="); out_hex32(pi->origUbwcStatic44);
+                    out_str(" f48="); out_hex32(pi->origFetchConfig48);
+                    out_str("\r\n");
+                }
+            }
 
             uint32_t n = g_dump.returnedCount;
             if (n > QCT_DADA_TRACE_CAPACITY) n = QCT_DADA_TRACE_CAPACITY;

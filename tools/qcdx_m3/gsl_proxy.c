@@ -59,7 +59,13 @@ __declspec(dllimport) BOOL WINAPI VirtualProtect(LPVOID lpAddress, size_t dwSize
 __declspec(dllimport) void WINAPI Sleep(DWORD dwMilliseconds);
 
 #define GSL_CHIPID_ADRENO_830_R1        0x44050001u
-#define GSL_COMPAT_REVID_A8X            0xD600010Au
+/*
+ * 0xD600020A maps via libgsluser_qcom.dll conv_revid_to_chipid (0x1802b0cd0) to 0x44060020,
+ * which hits get_ubwc_mode_from_chip_id (0x1802b6b70 -> mode 8, A8xx UBWC 5.0) cleanly
+ * instead of 0xD600010A -> 0x44060010 (which fell back to os_alog error and mode 2).
+ * gsl_device_getinfo(_ext) then restores the exact Adreno 830 identity (0x44050001).
+ */
+#define GSL_COMPAT_REVID_A8X            0xD600020Au
 #define GSL_GMEM_SIZE_ADRENO_830        0x00C00000u /* 12 MiB */
 #define GSL_HIGHEST_BANK_BIT_ADRENO_830 16u
 /*
@@ -84,10 +90,22 @@ __declspec(dllimport) void WINAPI Sleep(DWORD dwMilliseconds);
 #define GSL_APERTURE_CHUNK_COUNT        4u                    /* 64 MiB guard; leaves 448 MiB for D3D12 WSI */
 #define D3DDDI_GPUVA_RESERVE_ZERO       1u
 
-/* Verified against libgsluser_qcom.dll PE headers (v2026.10.1) */
-#define QCOM_GSL_IAT_GETPROCADDRESS_RVA     0x005C1098u
-#define QCOM_GSL_AUXIAT_GETPROCADDRESS_RVA  0x00748098u
-#define QCOM_GSL_AUXCOPY_GETPROCADDRESS_RVA 0x00747258u
+/*
+ * KERNEL32!GetProcAddress IAT / ARM64EC AuxiliaryIAT / AuxiliaryIATCopy slot RVAs, verified
+ * offline (PE import directory + IMAGE_LOAD_CONFIG.CHPEMetadataPointer) per known build.
+ * Keyed by SizeOfImage; unknown builds are left unhooked rather than patched blindly.
+ */
+typedef struct qcom_gsl_layout {
+    uint32_t size_of_image;
+    uint32_t iat_rva;
+    uint32_t auxiat_rva;
+    uint32_t auxcopy_rva;
+} qcom_gsl_layout_t;
+
+static const qcom_gsl_layout_t k_gsl_layouts[] = {
+    { 0x00759000u, 0x005C1098u, 0x00748098u, 0x00747258u }, /* 32.0.181.0 (v2026.10.1) */
+    { 0x00597000u, 0x00404068u, 0x00587068u, 0x00586C10u }, /* 32.0.141.0 (SM8750 bundle) */
+};
 
 /* Verified against libgsluser.dll 0x180018c90 (32 bytes) */
 typedef struct gsl_devinfo_wire {
@@ -204,6 +222,7 @@ static volatile uint32_t g_reserved_pq = 0;
 static pq_track_slot_t g_pq_slots[MAX_TRACKED_PQ];
 static int g_passthrough = 0;
 static int g_reserve_zero = 0;
+static int g_hook_ok = 0; /* fail closed: never run libgsluser_qcom.dll unproxied */
 
 static LONG atomic_cmpxchg(volatile LONG *dst, LONG exch, LONG comp) {
     __atomic_compare_exchange_n(dst, &comp, exch, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -511,13 +530,25 @@ static void install_gsl_qai_hook(HMODULE mod) {
     uint32_t pe_off = *(const uint32_t *)(base + 0x3Cu);
     if (pe_off > 0x400u || *(const uint32_t *)(base + pe_off) != 0x00004550u) return;
     uint32_t size_of_image = *(const uint32_t *)(base + pe_off + 0x50u);
-    if (size_of_image < 0x750000u) return;
+    const qcom_gsl_layout_t *lay = NULL;
+    for (size_t i = 0; i < sizeof(k_gsl_layouts) / sizeof(k_gsl_layouts[0]); i++) {
+        if (k_gsl_layouts[i].size_of_image == size_of_image) {
+            lay = &k_gsl_layouts[i];
+            break;
+        }
+    }
+    if (!lay) return;
 
-    void **iat_slot = (void **)(base + QCOM_GSL_IAT_GETPROCADDRESS_RVA);
+    void **iat_slot = (void **)(base + lay->iat_rva);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    /* Native ARM64 view: the slot must already hold the resolved GetProcAddress. */
+    if (*iat_slot != (void *)&GetProcAddress) return;
+#endif
     DWORD old_prot = 0;
     if (VirtualProtect(iat_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
         *iat_slot = (void *)&hooked_GetProcAddress;
         VirtualProtect(iat_slot, sizeof(void *), old_prot, &old_prot);
+        g_hook_ok = 1;
     }
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -526,11 +557,13 @@ static void install_gsl_qai_hook(HMODULE mod) {
      * which calls [AuxIAT] -> AuxIATCopy ($iexit_thunk at 0x1805a29f0) -> reads [IAT]
      * and dispatches to our x64 hooked_GetProcAddress via __os_arm64x_dispatch_call_no_redirect.
      */
-    void *exit_thunk = *(void *const *)(base + QCOM_GSL_AUXCOPY_GETPROCADDRESS_RVA);
-    void **aux_slot = (void **)(base + QCOM_GSL_AUXIAT_GETPROCADDRESS_RVA);
+    void *exit_thunk = *(void *const *)(base + lay->auxcopy_rva);
+    void **aux_slot = (void **)(base + lay->auxiat_rva);
     if (exit_thunk && VirtualProtect(aux_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
         *aux_slot = exit_thunk;
         VirtualProtect(aux_slot, sizeof(void *), old_prot, &old_prot);
+    } else {
+        g_hook_ok = 0;
     }
 #endif
 }
@@ -601,6 +634,7 @@ static void ensure_real_gsl_loaded(void) {
 int gsl_library_open(uint32_t flags) {
     ensure_real_gsl_loaded();
     if (!g_real_lib_open) return -1;
+    if (!g_hook_ok && !g_passthrough) return -1;
     return g_real_lib_open(flags);
 }
 

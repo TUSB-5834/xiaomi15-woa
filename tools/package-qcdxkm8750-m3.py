@@ -181,6 +181,37 @@ def extract_official_vulkan(source_path: Path, dst_dir: Path):
     return extracted
 
 
+UMD_DIR_OVERRIDE_FILES = (
+    ("qcvkarm64xum.dll", "qcvkarm64xum.dll"),
+    ("qcvkarm64xcompiler.dll", "qcvkarm64xcompiler.dll"),
+    ("qcgpuarm64xcompilercore.dll", "qcgpuarm64xcompilercore.DLL"),
+    ("adreno_utils.dll", "adreno_utils.dll"),
+    ("libgsluser.dll", "libgsluser_qcom.dll"),
+    ("qcdx11arm64xum.dll", "qcdx11arm64xum.dll"),
+    ("qcdx12arm64xum.dll", "qcdx12arm64xum.dll"),
+)
+
+
+def override_umd_from_dir(umd_dir: Path, dst_dir: Path):
+    """Replace the user-mode bundle with one consistent local release (e.g. SM8750 32.0.141.0).
+
+    Files are copied byte-for-byte into artifacts/ (gitignored); nothing closed-source is committed.
+    """
+    lookup = {p.name.lower(): p for p in umd_dir.iterdir() if p.is_file()}
+    copied = {}
+    for src_name, out_name in UMD_DIR_OVERRIDE_FILES:
+        src = lookup.get(src_name.lower())
+        if src is None:
+            raise FileNotFoundError(f"Missing {src_name} in --umd-dir {umd_dir}")
+        for stale in dst_dir.iterdir():
+            if stale.name.lower() == out_name.lower():
+                stale.unlink()
+        out_path = dst_dir / out_name
+        shutil.copyfile(src, out_path)
+        copied[out_name] = sha256_file(out_path)
+    return copied
+
+
 def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp: Path):
     sdk_inc = (sdk_root / "c/Include" / KIT_VER).resolve(strict=True)
     wdk_inc = (kit_root / "Include" / KIT_VER).resolve(strict=True)
@@ -470,6 +501,9 @@ def main():
                         default=Path("/home/night/AI/Codex/WOA/xiaomi15-woa/reference/dada_linux/firmware/qcom/gen80000_zap.mbn"))
     parser.add_argument("--official-driver", type=Path,
                         default=Path("/home/night/AI/Codex/WOA/xiaomi15-woa/reference/Qualcomm_Adreno_DriVer/Qualcomm_Adreno_Driver-v2026.10.1.exe"))
+    parser.add_argument("--umd-dir", type=Path, default=None,
+                        help="Use a complete local user-mode release directory (qcdx11/12, qcvk, compiler, "
+                             "adreno_utils, libgsluser) instead of the qcdx8480 files from --official-driver")
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/m3-qcdxkm8750-stage")
     parser.add_argument("--skip-sign", action="store_true", help="Skip Authenticode/catalog signing")
     args = parser.parse_args()
@@ -512,6 +546,10 @@ def main():
 
     print(f"[3/4] Extracting {len(OFFICIAL_VULKAN_FILES)} official Qualcomm Vulkan files (untouched)...")
     official_hashes = extract_official_vulkan(args.official_driver, vulkan_dir)
+    umd_hashes = {}
+    if args.umd_dir is not None:
+        print(f"[3b/4] Overriding user-mode bundle from {args.umd_dir}...")
+        umd_hashes = override_umd_from_dir(args.umd_dir.resolve(strict=True), vulkan_dir)
 
     print("[4/4] Building ARM64 libgsluser.dll A830 forwarding proxy & QcdxTraceDump.exe...")
     proxy_dll, trace_exe, export_count = build_user_tools(args.sdk, args.kit, vulkan_dir, tmp_dir)
@@ -526,6 +564,7 @@ def main():
     manifest = {
         "driver": signed_hashes,
         "officialVulkan": official_hashes,
+        "umdDirOverride": {"source": str(args.umd_dir) if args.umd_dir else None, "files": umd_hashes},
         "proxy": {
             "libgsluser.dll": sha256_file(proxy_dll),
             "forwardedExports": export_count,
