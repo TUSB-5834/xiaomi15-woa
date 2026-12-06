@@ -218,8 +218,8 @@ UMD_DIR_OVERRIDE_FILES = (
 )
 
 
-def override_umd_from_dir(umd_dir: Path, dst_dir: Path):
-    """Replace the user-mode bundle with one consistent local release (e.g. SM8750 32.0.141.0).
+def override_umd_from_dir(umd_dir: Path, dst_dir: Path, wow64_dir: Path = None):
+    """Replace the user-mode bundle with one consistent local release (e.g. SM8750 32.0.141.366).
 
     Files are copied byte-for-byte into artifacts/ (gitignored); nothing closed-source is committed.
     """
@@ -235,6 +235,16 @@ def override_umd_from_dir(umd_dir: Path, dst_dir: Path):
         out_path = dst_dir / out_name
         shutil.copyfile(src, out_path)
         copied[out_name] = sha256_file(out_path)
+    if wow64_dir is not None:
+        for member_path, out_rel in OFFICIAL_WOW64_FILES:
+            base_name = member_path.split("\\")[-1].lower()
+            src = lookup.get(base_name)
+            if src is None:
+                continue
+            out_path = wow64_dir / out_rel
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, out_path)
+            copied[f"wow64/{out_rel}"] = sha256_file(out_path)
     return copied
 
 
@@ -576,7 +586,7 @@ def main():
     umd_hashes = {}
     if args.umd_dir is not None:
         print(f"[3b/4] Overriding user-mode bundle from {args.umd_dir}...")
-        umd_hashes = override_umd_from_dir(args.umd_dir.resolve(strict=True), vulkan_dir)
+        umd_hashes = override_umd_from_dir(args.umd_dir.resolve(strict=True), vulkan_dir, out / "wow64")
 
     print("[4/4] Building ARM64 libgsluser.dll A830 forwarding proxy & QcdxTraceDump.exe...")
     proxy_dll, trace_exe, export_count = build_user_tools(args.sdk, args.kit, vulkan_dir, tmp_dir)
