@@ -12,13 +12,13 @@
 
 | 层级 | 文件 / 路径 | 职责说明 |
 | --- | --- | --- |
-| 开源 WDDM KMD 核心 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | WDDM 2.9 驱动入口、服务注册表参数加载、`QcdxEnsureUmdRegistryDefaults`、`QcdxVsyncWorker`、`QcdxDisplayWorker` |
+| 开源 WDDM KMD 核心 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | WDDM 2.9 驱动入口、服务注册表参数加载、`QcdxEnsureUmdRegistryDefaults`、`CmRegisterCallbackEx` 32 位 WoW64 注册表透明重定向、`QcdxVsyncWorker`、`QcdxDisplayWorker` |
 | 适配器与 ABI 上报 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
 | 内存与 SMMU 页表 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
 | 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
 | 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP） |
 | 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.72`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫，`NOCLOBBER` 保护升级不覆写注册表参数） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.73`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫与 32 位 WoW64 注册表隔离，`NOCLOBBER` 保护升级不覆写注册表参数） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -38,7 +38,7 @@
 
 ---
 
-## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.72`）
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.73`）
 
 ### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
 - 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
@@ -164,6 +164,24 @@
 | FurMark 2 `furmark-knot-vk` `1280×720` | Score `198`（20 FPS，min 19 / max 26） | **Score `224`（23 FPS，min 22 / max 28）** | **+13.1%** |
 | FurMark 2 `furmark-vk` `1920×1080` | Score `265`（27 FPS，min 26 / max 32） | **Score `290`（30 FPS，min 28 / max 34）** | **+9.4%** |
 | 32 位 WoW64 `FurMark 1.39.3.0` (`1254×649`, 10s) | — | **`595` 帧（`59.5 FPS`），`fault = 0`** | PASS（零回归） |
+
+### 阶段十：32 位 WoW64（FurMark 1 / 32 位 DX11 & DX12）背景与图块花屏根因定位与彻底修复（`31.0.8750.73`）
+- **故障现象**：
+  - 开启 64 位原生 Adreno 830（`ChipIdOverride = 0x70D500` + `EnableVerifiedNative830Ubwc = 1`）后，无论 `EnableDpuUbwc` 为 `0` 或 `1`，32 位 WoW64 `FurMark 1.39.3.0`（OpenGL-on-D3D12）背景出现严重 `4×4`/`8×4` 像素块花屏（甜甜圈主体正常）；同机编写最小无头复现器 `D3d11Suite32.exe`（纯 32 位原生 DX11 离屏 RT → Staging 回读）与 `Gl2Fast32.exe`（32 位 OpenGLOn12 `glReadPixels`）均在进入 DWM/DPU 前即复现同样图块错误（纯色通过，含多插值变量的非纯色图块出错 `5,302 ~ 6,112 / 16,384` 像素），100% 排除 DPU、DWM 与 `OpenGLOn12` DXIL 问题。
+- **真正根因**：
+  - 高通 32 位 `qcdx12x86um.dll` / `qcdx12chpeum.dll` 在 `A8xSettings::InitChipOverrides`（`0x100c3142`）及 `qcdx11x86um.dll` 的芯片映射表（`0x1011ec41`）中均未编译 `0x70D500`（`a8xx_gen1` / UBWC 5.0），故 KMD 在 `qcdx_adapter_info.c` 通过 `IoIs32bitProcess(NULL)` 为 32 位进程返回兼容 ID `0x70D600`（`a8xx_gen2` / **UBWC 6.0**），并在 `HKLM\SOFTWARE\WOW6432Node\QCOM\Drivers\{Dx11UMD,Dx12UMD}` 写入 `0x8fc519b3 = 0` 以期关闭 32 位 UBWC 6.0。
+  - 然而反汇编证实：`qcdx11x86um.dll` 与 `qcdx12x86um.dll` 中全部 `RegOpenKeyExA("Software\\QCOM\\Drivers\\Dx1[12]UMD", ...)` 均显式传入 **`samDesired = 0x101`（`KEY_QUERY_VALUE | KEY_WOW64_64KEY`）**，**直接绕过 `WOW6432Node`** 读取了 64 位原生 UBWC 5.0 注册表树（其中 `0x8fc519b3` 已删除 = 默认开启 UBWC）！
+  - 于是 32 位进程在物理 Adreno 830（UBWC 5.0）硬件上错误启用了 `a8xx_gen2` **UBWC 6.0** 压缩：纯色块走常量快速清除元数据不暴露，非纯色块在 UBWC 6.0 编码与物理 UBWC 5.0 解压间失配，表现为 `4×4`/`8×4` 块花屏。
+- **修复方案（零 UMD 魔改、零 64 位性能妥协）**：
+  - 在 `qcdx_miniport.c` 中注册微软 WDK 标准内核注册表回调 `CmRegisterCallbackEx`（`QcdxWow64UmdRegCallback` + `RegNtPreOpenKeyEx` + `STATUS_CALLBACK_BYPASS`，卸载时由 `CmUnRegisterCallback` 干净注销）：
+    - 仅当 `ChipIdOverride == 0x70D500`、调用方为 32 位用户态进程（`CheckAccessMode == UserMode && IoIs32bitProcess(NULL)`）且为只读打开精确的 64 位键 `\REGISTRY\MACHINE\SOFTWARE\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}` 时，透明重定向至 `\REGISTRY\MACHINE\SOFTWARE\WOW6432Node\QCOM\Drivers\{Dx11UMD,Dx12UMD,VKUMD}`（其中 `0x8fc519b3 = 0`）；
+    - 对 64 位进程、内核打开及写操作零拦截零开销，64 位继续完整保持原生 Adreno 830 UBWC 5.0 + DPU 12.0 全链路 UBWC 5.0 硬件解压直扫。
+- **实机验收结果（`31.0.8750.73` + `32.0.141.366` UMD，`ChipIdOverride=0x70D500`、`EnableVerifiedNative830Ubwc=1`、`EnableDpuUbwc=1`）**：
+  - 32 位 `D3d11Suite32.exe` 全部 7/7 项：`ok = 16384 / 16384`（`badR = badG = badB = badA = 0`）；
+  - 64 位 `D3d11Suite64.exe` 全部 7/7 项：`ok = 16384 / 16384`（零错误）；
+  - 32 位 Session 1 `Gl2Fast32.exe`（OpenGLOn12）：从 `bad = 5302` 降至 **`bad = 0`**；
+  - 32 位 `FurMark 1.39.3.0`（`800×600`，`72 FPS`）实机截屏验证：金色立体隧道背景、甜甜圈主体、左下角标志与半透明 HUD 框完全清晰锐利、零花屏；
+  - 紧接 64 位 `FurMark 2`（VK + GL）与全套验收后 `QcdxTraceDump` 遥测：**`submit = 19,877`、`fault = 0`、`mode = 2`、`ubwcFlips = 5,128 / 5,129`、`ubwcErr = 0x00000000`、`gopFallbacks = 0`**。
 
 ---
 
