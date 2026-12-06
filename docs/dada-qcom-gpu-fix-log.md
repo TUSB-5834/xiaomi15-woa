@@ -1,0 +1,198 @@
+# 小米 15（`dada` / SM8750-AB / Adreno 830）高通官方 GPU 驱动适配与修复记录
+
+本文档系统记录了在 **小米 15（`dada`，SM8750-AB / Adreno 830 `0x44050001`）** 运行 **Windows 11 ARM64 (`26300`)** 平台上，通过**开源 WDDM 2.9 内核驱动 `qcdxkm8750.sys` + 原装未修改高通官方 UMD（DX11 / DX12 / Vulkan）+ 开源用户态转发代理 `libgsluser.dll`**，从零打通桌面合成（DWM）、DX11/DX12、OpenGL-on-D3D12 以及原生 Vulkan 1.4.351 硬件加速与性能优化的完整排查过程、关键根因、已排除弯路与后续继续修复路线图。
+
+> 更细粒度的二进制结构体偏移与报文布局规范见英文 ABI 规格书：[QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md)。
+
+---
+
+## 1. 总体架构与仓库模块划分
+
+全部改动严格限定于独立开发仓库 `xiaomi15-woa-qcom-adreno`（分支 `feat/dada-qcom-adreno`）及其子仓库 `sources/woa-oneplus-ace5-pro`（分支 `feat/dada-qcom-adreno`），**不触碰只读基线仓库 `xiaomi15-woa` 及受保护驱动文件**。
+
+| 层级 | 文件 / 路径 | 职责说明 |
+| --- | --- | --- |
+| 开源 WDDM KMD 核心 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | WDDM 2.9 驱动入口、服务注册表参数加载、`QcdxEnsureUmdRegistryDefaults`、`QcdxVsyncWorker`、`QcdxDisplayWorker` |
+| 适配器与 ABI 上报 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
+| 内存与 SMMU 页表 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
+| 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
+| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | 统一 UEFI GOP 线性帧缓冲扫描（60 Hz 解耦）、120 Hz 高精度 VSync、实验性 SM8750 DPU12 直扫（默认关闭） |
+| 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
+| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.62`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`） |
+| GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
+| Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
+| 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
+
+---
+
+## 2. 硬件契约与必须遵守的安全红线
+
+- **目标硬件**：Qualcomm Snapdragon 8 Elite (`SM8750-AB`) / Adreno 830 (`chip_id = 0x44050001`, `chipId = 0x70D500`, `chipRevId = 0xD5000014`, 12 MiB GMEM, 6 Shader Pipes, `highest_bank_bit = 16`, 39-bit SMMUv2, 最高频率 `1100 MHz`)。
+- **PnP 要求**：高通官方 `libgsluser.dll` 要求 `VendorID == 0x4D4F4351` (`"QCOM"`)，因此 UEFI/DSDT 暴露 `ACPI\QCOM0F36\0`（同时 INF 兼容 `ACPI\DADG0830`）。
+- **严格红线**：
+  1. **严禁部署任何闭源高通 KMD**（如小米平板 8 Pro 提取的闭源 `qcdxkm8750.sys`），仅允许作离线静态逆向参考；
+  2. **严禁对闭源高通 UMD DLL 做二进制打补丁**（`qcdx11arm64xum.dll`、`qcdx12arm64xum.dll`、`qcvkarm64xum.dll`、`libgsluser_qcom.dll` 等必须原封不动）；
+  3. **严禁直接部署无代理的 `libgsluser_qcom.dll` 冒充 `libgsluser.dll`**，必须经由开源 `gsl_proxy.c` 转发；
+  4. **每次修改 Windows 磁盘文件、驱动或注册表后必须执行 `Write-VolumeCache C`**，防止硬重启丢配置；
+  5. **打包后必须跑通 `python3 tools/check_qcdxkm8750.py --artifact artifacts/m3-qcdxkm8750-stage/driver`（输出 `ALL CHECKS PASSED`）** 才允许部署到实机。
+
+---
+
+## 3. 分阶段排查与修复全历程（M1 → `31.0.8750.62`）
+
+### 阶段一：KMD/UMD 二进制 ABI 逆向与开源原型（M1 + M2，`81cfa08` / `efcfb58`）
+- 逆向分析高通官方 `qcdxkm8480.sys` / `qcdxkm8750.sys` 与 `qcdx11/12`、`qcvk`、`libgsluser.dll`，完整建立 [QCOM_ADRENO_KMD_UMD_ABI.md](./QCOM_ADRENO_KMD_UMD_ABI.md) 协议文档与编译期静态断言头文件 `qcdx_abi.h`：
+  - `DXGKQAITYPE_UMDRIVERPRIVATE` 精确 `1840B` (`0x730`)，`abiMajor = 4, abiMinor = 0x3F`；
+  - `QCTALLOCATIONINFO` 精确 `304B`（含多子资源扩展 `228 + 76 * N`）；
+  - `SubmitCommandVirtual` 私有数据三层 TLV：`0xCCAABBEE` → `0xFADCAB02` → `0xCCCC0001`（IB1 链式提交，支持 `flags & 4` 打包偏移）、`0xCCCC0002`（时间戳）、`0xEEEE0002`（TLB 刷新）。
+- 搭建独立开源 WDDM 2.9 驱动 `qcdxkm8750.sys`，并新增 `tools/check_qcdxkm8750.py` 与 `tools/package-qcdxkm8750-m3.py`。
+
+### 阶段二：打通 WDDM 2.9 启动、崩溃修复与桌面点亮（M3.0–M3.2，`edd8597` → `af3dcf7`）
+- **新增诊断通道（`edd8597`）**：实现内核环形日志 Escape `0xDD87` 与用户态抓取工具 `QcdxTraceDump.exe`，使每次 `QueryAdapterInfo`、`CreateAllocation`、`SubmitCommandVirtual`、GPU 频率与 `gpuFault` 均可无串口实时观测。
+- **修复 `0x3B` VidMm 空指针蓝屏（`cde8a17`）**：修复 GpuMmu Node 0 上 VidMm DMA 池初始化空引用崩溃。
+- **修复 Aperture 段集合与系统上下文 Present（`0e12388`）**：无条件配置 `DmaBufferSegmentSet = 2`，支持 `SystemContext` Present。
+- **统一 UEFI GOP 线性显示层（`372052f` / `af3dcf7`）**：整合线性帧缓冲扫描输出；实现 `OpenAllocation` 私有数据回写（仅在 `Flags.Create` 时重写，避免破坏跨 API 共享纹理布局）；对齐 `FlagsWddm2`（`CpuVisible`、`Cached`、`AccessedPhysically`、`HardwareProtected`、共享主表面不可 CPU 可见不变量）。
+- **解决官方 DX11/DX12 编译器芯片 ID 兼容**：公开版 `qcdx8480` 的 `qcgpuarm64xcompilercore.DLL` 缺少 `0x70D500` 分支，直接报 `0x70D500` 会导致 DX11/DX12 着色器编译失败。在 KMD 中配对上报 `chipId = 0x70D600` + 真实 `chipRevId = 0xD5000014`，并在 `Dx11UMD`/`Dx12UMD` 默认关闭 `0x8fc519b3 = 0`（禁用 gen2 UBWC 6.0，避免与物理 Adreno 830 UBWC 5.0 硬件不匹配导致 DWM 花屏/TDR），同时上报 `hwFeatureBits = 0`（宣告 Feature Level `12_1`，匹配 39-bit SMMU 限制）和 `gpuVaMode = 49`（关闭 DX12 47-bit 1:1 SVM，彻底解决 `VirtualAlloc2` 死循环泄漏 VAD）。
+
+### 阶段三：打通 `libgsluser.dll` 转发代理与 `vulkaninfo`（`31.0.8750.4`，`893722e`）
+- **根因定位**：
+  1. 官方 `libgsluser.dll` 的 `conv_revid_to_chipid`（`0x1802B0838`）不包含 `0xD5000014`，导致 GSL 打开设备直接失败；
+  2. 官方 `libgsluser.dll` 存在两处 `STATUS_PENDING` (`0x103`) Bug（`0x180598e70` 与 `0x180598b78`：`tbnz w0, #0x1f` 在检查 `0x103` 之前，因 `NT_SUCCESS(STATUS_PENDING) == TRUE` 导致永不等待 `PagingFenceValue`，GPU 抢先读未写完的页表引发 SMMU Fault）；
+  3. `VKUMD` 与 `Dx11UMD`/`Dx12UMD`（`REG_DWORD`）不同，`qcvkarm64xum.dll` 严格要求注册表项类型为 **`REG_SZ`**。
+- **开源修复（`tools/qcdx_m3/gsl_proxy.c`）**：
+  - 通过 IAT / ARM64EC AuxIAT 仅拦截 `libgsluser_qcom.dll` 内部的 `D3DKMTQueryAdapterInfo`、`D3DKMTCreatePagingQueue`、`D3DKMTReserveGpuVirtualAddress`、`D3DKMTMapGpuVirtualAddress`、`D3DKMTOpenResourceFromNtHandle`；
+  - 仅对 `libgsluser_qcom.dll` 改写兼容 `rev_id`，随后在 `gsl_device_getinfo(_ext)` 中恢复真实 Adreno 830 身份（`0x44050001`、12 MiB GMEM、`highest_bank_bit = 16`）；
+  - 拦截 `STATUS_PENDING` 并等待 `PagingFenceValue` 后再返回 `0`；为 `[0x140000000, +64 MiB)` 零页保留区加护栏，防止与同进程 D3D12 WSI 冲突。
+- **里程碑**：官方 `vulkaninfo --summary` 首次无错通过。
+
+### 阶段四：打通原生 Vulkan 1.4.351 3D 渲染、GMEM 分块与跨 API 稳定共存（`31.0.8750.49`，`0f23618` / `a004aae`）
+本阶段彻底解决了此前 Vulkan 渲染触发 GPU Fault、DWM 崩溃、花屏与应用闪退的全部关键 Bug：
+1. **`pfp_ucode_ver` 16 位截断 Bug**：`libgsluser_qcom.dll` (`0x1802B69B8`) 使用 16 位 `ldrh` 读取 `UMDRIVERPRIVATE+0x19C`，把 32 位 SQE 微码版本 `0x01500081` 截断成 `0x0081`，低于 `qcvk` 阈值 `0x01500052`（`0x180429240`）导致 GMEM `CP_SET_DRAW_STATE` 缓冲未分配。在 KMD 中保持 `+0x19C = 0`，并在 `gsl_proxy.c` 的 `gsl_device_getinfo_ext` 中补回完整 32 位 `0x01500081`，原生 **12 MiB GMEM 硬件分块** 正常工作。
+2. **Gen8 跨 API `PREA` 寄存器隔离（`gpu.c`）**：`qcdx11`（DWM）和 `qcdx12` 仅在创建上下文时发送一次 `PREA` 初始寄存器，而 `qcvk` 每次 3D 提交都会改写 `0xB309`/`0xAB00`/`0x980B` 及 bindless 基址。无隔离时 DWM 纹理采样必现 `TPL1 (FSYNR1 = 4)` 越界页表错误。修复方案：在 `GpuSubmitRootBatch` 上下文/根页表切换时，按 Gen8 管线归属（`CP_THREAD_CONTROL = 3` 对应 `BOTH`，`= 1` 对应 `BR`）发射 `CP_CONTEXT_REG_BUNCH (0x5C)` 恢复 DX11/DX12 默认值并清零残留指针。
+3. **ARM64 SMMU 页表缓存一致性（`qcdx_memory.c`）**：SMMUv2 `CB0_TCR = 0x803019`（`IRGN0=0, ORGN0=0`）直接读 DRAM 不监听 CPU Cache，而 Windows ARM64 下 `KeFlushIoBuffers` 为空操作。新增 `QcdxFlushPageTable` 对修改过的页表逐缓存行执行 `dc cvac` + `dsb sy`，并在 `QcdxWorker` 跨进程切换 `RootPhysical` 时串行化与刷 TLB。
+4. **Vulkan 隐式兼容层（`qcdx_vk_layer.c`）**：对部分应用未判空直接调用的 `vkCmdSetPolygonModeEXT` 等扩展函数提供安全空桩，并对 ARM64/x64 重复枚举的 Adreno 830 设备去重。
+5. **跨 API 共享资源回填（`gsl_proxy.c` `fixup_shared_alloc_priv`）**：修复 `D3DKMTOpenResourceFromNtHandle` 跨 DXGI/Vulkan WSI 共享纹理时 `+0x20/+0x30/+0xB8/+0xC8` 为零的问题。
+- **里程碑**：FurMark 2 Vulkan 720p/1080p 与桌面 DWM 稳定共存，实现 **`fault = 0`**。
+
+### 阶段五：基础调度、120 Hz 异步扫描与 1100 MHz DCVS（`31.0.8750.52`，`3b46543`）
+- 用户态根页表常驻、中断级（DIRQL）Fence 信号通知、异步 120 Hz 扫描框架与最高 1100 MHz GPU 动态调频（DCVS）。
+
+### 阶段六：原生 Vulkan 性能深度优化（解决“Vulkan 比 OpenGL 还慢”，`31.0.8750.62`，`b622fb5` / `f34e818`）
+
+#### 6.1 初始现象
+- 同为 FurMark 2 `1280x720`，原生 `furmark-vk` 仅 **28–30 FPS**（`320x180` 仅 **33 FPS**，`furmark-knot-vk` 仅 **17 FPS**），反而远低于经 Mesa OpenGL-on-D3D12 转译的 `furmark-gl`（720p **43–49 FPS**，320p **79–82 FPS**，knot **22 FPS**）。
+
+#### 6.2 二分隔离与根因定位
+1. **先彻底排除 KMD / WSI / DXGI / DWM / Present 瓶颈**：
+   - 将 120 Hz 高精度 VSync 通知线程（`QcdxVsyncWorker`）与 60 Hz 线性 GOP 拷贝线程（`QcdxDisplayWorker`）彻底解耦，并优化 `EvaluateLegacyMonitoredFences`、`QcdxWaitGpuIdleForUnmap`（`25 us`）及跳过冗余 DIRQL 同步；
+   - 实测 `vk_wsi_clear` 720p 达 **4,848 FPS**（`MAILBOX`）/ **4,320 FPS**（`IMMEDIATE`）/ **119.4 FPS**（`FIFO`）；
+   - 通过诊断 Vulkan 层 `vk_prof2` 跳过 128 层毛发 `vkCmdDrawIndexed(240000)`（保留全部 RenderPass、背景与真实 WSI Present），`furmark-vk` 实测达 **`320x180` = 5,090 FPS (`0.196 ms`)**、**`1280x720` = 3,068 FPS (`0.326 ms`)**、**`1920x1080` = 1,559 FPS (`0.641 ms`)**；
+   - 绘制数量线性缩放测试（320p）：0 层 = `0.196 ms`、64 层 = `15.87 ms`（`0.245 ms/draw`）、128 层 = `30.30 ms`（`0.235 ms/draw`），**100% 证明瓶颈完全在 GPU 3D 执行模式，而非 KMD/WSI**。
+2. **锁定主根因（+35% ~ +109% 增益）—— `qcvk` 并发分块可见性流溢出 vs `qcdx12` 自动直渲**：
+   - `QcdxTrace` 抓到 `furmark-vk` 运行期间连续出现 `CREATE_ALLOC` 扩容：`1 MiB → 4 MiB → 8 MiB → 17 MiB → 34 MiB`（`a2 = 0x108000 → 0x420000 → 0x840000 → 0x1080000 → 0x2100000`），证实 1,024 万三角形撑爆可见性流（Visibility Stream）并被迫执行两遍顶点几何；
+   - 逆向 `qcvkarm64xum.dll` 的 `A8xWorkload::DetermineRenderMode`（`0x180A87000..0x180A87A60`）与设置哈希函数（`h = ((h << 5) ^ (h >> 27)) ^ tolower(c)`，种子 `0x425534B3`），找到：
+     - `0xe6ffd49a`（`forcePunt`）：强制全局直渲；
+     - `0x25518fd7`（`enableConcurrentBinning`）：关闭并发分块仅恢复串行分块（320p 仅 33 → 42 FPS）；
+     - **`0xbf4e2477`（`A8xSettings+0x196c`，默认 `0` 禁用）**：在 `0x180A875D4` 判断 `[x26+0x20] != 0` 且 `drawCount / [x26+0x20] <= threshold` 时自动切入 DirectRender（Reason 3）。设为 `"1"` 时，FurMark 类重几何纹理负载自动切直渲，而普通无纹理/混合负载保留 GMEM 分块。
+3. **修复 `gsl_proxy` 与 `UMDRIVERPRIVATE` 两处 ABI 偏差**：
+   - `libgsluser_qcom.dll`（`0x1802B6988`）实际从 **`UMDRIVERPRIVATE+0x36C`**（而非 `+0x388`）读取 `highest_bank_bit`；在 `qcdx_adapter_info.c` 同时填充 `+0x36C = 16`；
+   - 原 `GSL_COMPAT_REVID_A8X = 0xD600010A` 经 `conv_revid_to_chipid` 映射为 `0x44060010`，未命中 `get_ubwc_mode_from_chip_id`（`0x1802B6B64`）导致打印错误日志并回落 `ubwc_mode = 2`；改为 **`0xD600020A`**（映射 `0x44060020`）后命中 A8xx 列表并正确返回 `ubwc_mode = 8`。
+
+#### 6.3 已通过实机 A/B 验证排除的无效/负向方向（避免后续重复踩坑）
+| 尝试方向 | 实机 A/B 结果 | 结论 |
+| --- | --- | --- |
+| `KgslRegFix = 1`（`UCHE_CACHE_WAYS=0x80000`, `TPL1_DBG_ECO_CNTL1=0x724`, 跳过 `RB_CCU_DBG_ECO_CNTL=0x2200`） | 320p CB 34→34 FPS，直渲 68→68 FPS（同频 967 MHz） | 无增益，不启用 |
+| `KgslRegFix = 2`（强制全部 `Cached=0` / PTE `0xE43`） | 320p 直渲 68 → 61 FPS（**-10.3%**） | 负向；证明 `allocFlags & 0x80` 启用 `0xE47` 写回缓存有效 |
+| `KgslRegFix = 4 / 12`（强制全部 Segment 2 `Cached=1` / PTE `0xE47`） | 320p 直渲 68 → 61–63 FPS（**-7% ~ -10%**） | 负向；对 `0x02000000` 流式/私有缓冲强开 CPU 缓存监听反而增加延迟，现有 `allocFlags & 0x80` 规则最优 |
+| `vkAllocateMemory` 强行把 `memType=0` 重映射为 `memType=4 (HOST_CACHED)` | 320p 34 → 34 FPS | 无增益 |
+| `gsl_proxy` 上报 `chip_id = 0x44060020`（gen2 编译器）代替 `0x44050001` | 320p 直渲 68 → 66 FPS | 略慢，保持原生 `0x44050001` |
+| `preemptionCaps = 0`（关闭抢占能力位） | 320p CB 34→34 FPS，直渲 68→68 FPS | 无增益 |
+| `VKUMD` `forceWaveSize` (`0x788644e5` = `1/2/3`)、`a8xLRZMode` (`0x3156226a` = `0/1/3`)、`enableConservativeZ` / `disableFastMath=0` | 均持平或略低于默认 `0`（自动） | 默认自动最优 |
+| Mesa Dozen（`furmark-vk --gpu-index 1`，Vulkan-on-D3D12） | 720p 仅 **2 FPS**，320p 仅 **5 FPS** | 原生 `qcvk` 快 15–20 倍 |
+
+---
+
+## 4. 实机冷机验收结果（`31.0.8750.62`，全局 UBWC 关闭）
+
+测试环境：小米 15 Windows 11 ARM64 (`26300`)、可见桌面 Session 1、每轮 10 秒压测、轮间冷却 12 秒、零手工注册表改动、累计 `14,107` 次 GPU 提交 **`fault = 0`**、零 TDR/蓝屏：
+
+| 测试项 | 优化前 `furmark-vk` | 优化后 `furmark-vk` (`31.0.8750.62`) | 对比 `furmark-gl` (Mesa D3D12) | 变化说明 |
+| --- | --- | --- | --- | --- |
+| `furmark 320x180` | 33 FPS | **69 FPS**（min 66 / max 74） | 79 FPS | **+109%** |
+| `furmark 1280x720` | 28–30 FPS | **38 FPS**（**min 33** / max 45，Score **366**） | 43 FPS（min 28 / max 52，Score 392） | **+35%**，最低帧反超 GL |
+| `furmark-knot 1280x720` | 17 FPS（max 18） | **21 FPS**（min 16 / **max 26**，Score **196**） | 22 FPS（min 19 / max 26，Score 213） | 峰值 **+44%**，追平 GL |
+| `furmark 1920x1080` | 24 FPS | **25 FPS**（min 24 / max 31，Score **243**） | 28 FPS（min 25 / max 34，Score 253） | 分数差收窄至 4% |
+
+> **剩余 ~4%–6.6% `furmark` 差距说明**：`furmark-gl` 在 trace 中每帧仅提交单个 `0x30E` 字 IB（经 Mesa NIR 优化后转译 DXIL），而 `furmark-vk` 显式提交 128 次独立 `vkCmdDrawIndexed(240000)`；两者在更复杂的 `furmark-knot` 上峰值已完全持平（26 FPS）。
+
+---
+
+## 5. 常用构建、校验、部署与调试速查表
+
+### 5.1 本地一键构建与校验（Linux 宿主机）
+```bash
+cd /home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno
+python3 tools/package-qcdxkm8750-m3.py
+python3 tools/check_qcdxkm8750.py --artifact artifacts/m3-qcdxkm8750-stage/driver
+```
+产物位于 `artifacts/m3-qcdxkm8750-stage/`：
+- `driver/`：`qcdxkm8750.sys`、`qcdxkm8750.inf`、`qcdxkm8750.cat`
+- `vulkan/`：ARM64 官方原装 Vulkan DLL + 开源 `libgsluser.dll` 代理 + 兼容层
+- `vulkan_x64/`：x64 官方原装 Vulkan DLL + 开源 `libgsluser.dll` 代理 + 兼容层
+- `QcdxTraceDump.exe`：内核 trace 读取工具
+
+### 5.2 实机热部署与状态检查（Windows 11 ARM64）
+```powershell
+pnputil /add-driver C:\Dada\M3\driver62\qcdxkm8750.inf /install
+Write-VolumeCache C
+# 如需不重启重新加载驱动参数：
+pnputil /restart-device "ACPI\QCOM0F36\0"
+# 实时查看 GPU 状态、频率与 fault 计数：
+C:\Dada\M3\QcdxTraceDump.exe
+```
+
+### 5.3 关键注册表项速查
+- **KMD 服务参数**（`HKLM\SYSTEM\CurrentControlSet\Services\qcdxkm8750`，`REG_DWORD`）：
+  - `EnableVerifiedNative830Ubwc`：默认 `0`（原生 830 UBWC 5.0 开关，带 120 秒启动守卫，**当前暂停**）
+  - `ChipIdOverride` / `ChipRevIdOverride`：默认 `0`
+  - `EnableDpuDirectScanout`：默认 `0`（实验性 DPU12 直扫开关）
+  - `EnableRefRegInit` / `KgslRegFix`：默认 `0`
+  - `GopScanoutHz`：默认 `60`（线性 GOP 扫描频率，与 120 Hz VSync 解耦）
+- **UMD 默认项**（由 KMD `QcdxEnsureUmdRegistryDefaults` 自动写入，不覆盖用户手动修改）：
+  - `HKLM\SOFTWARE\QCOM\Drivers\Dx11UMD`（`REG_DWORD`）：`0xf0181c04 = 0`、`0xdc994e62 = 0`、`0x8fc519b3 = 0`
+  - `HKLM\SOFTWARE\QCOM\Drivers\Dx12UMD`（`REG_DWORD`）：`0xdb692cfd = 0`、`0x8fc519b3 = 0`
+  - `HKLM\SOFTWARE\QCOM\Drivers\VKUMD`（**必须是 `REG_SZ`**）：`0x8fc519b3 = "0"`（关 UBWC）、`0xbf4e2477 = "1"`（高顶点纹理比自动直渲）
+- **其他已破译 `VKUMD` 调试哈希**（`REG_SZ`，日常无需设置）：
+  - `0xe6ffd49a`：`forcePunt`（`"1"` 强制全局直渲）
+  - `0x25518fd7`：`enableConcurrentBinning`（`"0"` 关闭并发分块）
+  - `0x1fd41fd8`：`RenderMode`
+  - `0xda809592`：`gpuPuntThresholdFactor`
+  - `0x788644e5`：`forceWaveSize`
+  - `0x3156226a`：`a8xLRZMode`
+
+---
+
+## 6. 当前已知限制与后续继续修复路线图
+
+为方便后续随时接续推进，按优先级列出尚未完成或暂停的模块：
+
+### 路线 1：全局 UBWC 5.0 硬件压缩恢复（当前已暂停）
+- **现状与卡点**：
+  - UBWC 必须在 DX11（DWM）、DX12（WSI Swapchain）与 Vulkan 之间**全局统一开启或统一关闭**，无法“仅在 Vulkan 渲染时局部开启”，因为跨 API 共享表面（`NtHandle` / DXGI Swapchain）的平面/压缩布局必须收发两端严格一致；
+  - 当前 KMD 为了兼容公开版 `qcdx8480` 的 `qcgpuarm64xcompilercore.DLL`（该 DLL 缺少 `0x70D500` 分支），向 DX11/DX12 上报了 `chipId = 0x70D600`（a8xx_gen2 / UBWC 6.0），而物理 Adreno 830 是 a8xx_gen1 / UBWC 5.0；直接开 UBWC 会因 UBWC 6.0 与 5.0 元数据/swizzle 不一致引发花屏或 TDR。
+- **后续安全突破思路**：
+  1. 排查/验证具备原生 `0x70D500` 支持的官方 SM8750 编译核心或对齐 gen1 UBWC 5.0 寄存器初始化（`EnableVerifiedNative830Ubwc` + 120 秒自动回滚保护 `UbwcBootAttempts` 已内置于 `qcdx_miniport.c`）；
+  2. 先在 `displayCaps = 0`（Segment 1 主表面保持线性供 GOP 扫描，仅 Segment 2 离屏与共享渲染目标走 UBWC 5.0）下完成长稳压测，确认零花屏、零 TDR 后再与 DPU 直扫对接。
+
+### 路线 2：SM8750 DPU12 原生硬件直扫（`qcdx_dpu.c`）
+- **现状**：当前桌面显示走 60 Hz 解耦的 UEFI GOP 线性帧缓冲 CPU 拷贝（`QcdxDisplayWorker`），虽已不影响 3D/Vulkan 渲染帧率，但存在额外内存带宽拷贝开销、物理刷新被限制在 60 Hz 且无法直接扫描 UBWC 主表面。
+- **后续方向**：完善 `src/qcom-gpu/wddm/qcdx_dpu.c`（`EnableDpuDirectScanout = 1`），打通 DPU12 原生 TE/VSync 中断与主平面物理地址切换，实现零拷贝 120 Hz 显示输出，并为后续全链路 UBWC 5.0 扫描铺平道路。
+
+### 路线 3：更多真实 3D 游戏与图形基准验证
+- 在 3DMark、DXVK/vkd3d、GravityMark、真实 PC/ARM64 游戏等负载下持续检验：
+  - 验证 `VKUMD\0xbf4e2477 = "1"` 对典型游戏（大量低顶点数绘制 + 高过绘场景）是否如预期保留 GMEM 分块，若个别游戏需微调阈值，可结合 `DetermineRenderMode` 的高顶点数阈值（`A8x+0x2bf8`）进一步精细化；
+  - 评估 Shader 磁盘缓存命中率与首帧编译卡顿；
+  - 观测高负载温控降频曲线（当前约 10–20 秒内从 `1100 → 967 → 832 → 660 MHz`），在安全温度范围内评估散热/温控策略。
+
+### 路线 4：WDDM 硬件调度（`HwQueue`）与并发抢占
+- 当前 `engines[0].engineFlags = 0` 走经典 `SubmitCommandVirtual` 路径，已非常稳定（`fault = 0`）；后续可在功能稳定后按需评估 `SubmitCommandToHwQueue` 硬件队列调度以进一步降低高 DrawCall 场景的 CPU 提交开销。
