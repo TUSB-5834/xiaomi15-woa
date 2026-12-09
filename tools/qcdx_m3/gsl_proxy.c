@@ -483,6 +483,13 @@ static int WINAPI hooked_D3DKMTQueryAdapterInfo(const d3dkmt_queryadapterinfo_wi
              * cleanly with D3D12Swapchain without zero-page aperture collisions.
              */
             *(uint32_t *)(priv + 0x014u) = GSL_COMPAT_REVID_A8X;
+            /*
+             * Mask engines[0].engineFlags bit 0 (HwQueue) for libgsluser_qcom.dll:
+             * when bit 0 is set, libgsluser_qcom.dll calls D3DKMTSubmitCommandToHwQueue
+             * without creating an HwQueue. Clearing bit 0 keeps Vulkan/OpenCL on the
+             * legacy virtual-context path (transparently bridged by dxgkrnl under HAGS).
+             */
+            *(uint32_t *)(priv + 0x018u) &= ~1u;
             *(uint16_t *)(priv + 0x19Cu) = 0u; /* avoid 16-bit ldrh truncation; full 0x01500081 set in getinfo_ext */
             if (g_reserve_zero) {
                 *(uint32_t *)(priv + 0x3C0u) = 0u;
