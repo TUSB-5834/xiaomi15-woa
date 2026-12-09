@@ -268,6 +268,8 @@ void mainCRTStartup(void) {
                 out_str("\r\n");
                 out_str("      DPU flips: queued="); out_dec((uint32_t)g_dpu.queuedFlips);
                 out_str(" applied="); out_dec((uint32_t)g_dpu.appliedFlips);
+                out_str(" directFlips="); out_dec((uint32_t)g_dpu.directFlips);
+                out_str(" mpoFlips="); out_dec((uint32_t)g_dpu.mpoFlips);
                 out_str(" ubwcFlips="); out_dec((uint32_t)g_dpu.ubwcFlips);
                 out_str(" gopFallbacks="); out_dec((uint32_t)g_dpu.gopFallbacks);
                 out_str(" teEdges="); out_dec((uint32_t)g_dpu.teEdges);
