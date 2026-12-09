@@ -204,6 +204,13 @@ int main(void) {
     assert(QCT_A8X_TLB_FLUSH_ALLOWED_API == 0);
     assert(sizeof(qct_a8x_tlb_flush_block_t) == 32u);
 
+    /* 7. Phase 2-4 M3 ABI regressions (powerStateSustained & DPU flip counters) */
+    assert(sizeof(qct_escape_powerstate_endregion_t) == 1108u);
+    assert(offsetof(qct_escape_powerstate_endregion_t, powerStateSustained) == 0x50u);
+    assert(sizeof(qct_escape_dada_dpu_info_t) == 480u);
+    assert(offsetof(qct_escape_dada_dpu_info_t, directFlips) == 0x1D0u);
+    assert(offsetof(qct_escape_dada_dpu_info_t, mpoFlips) == 0x1D8u);
+
     printf("check_qcdxkm8750 C17 regression: ALL CHECKS PASSED\n");
     return 0;
 }
@@ -332,6 +339,90 @@ def check_static_invariants():
         bad = [r for r in returns if r.strip() != "STATUS_SUCCESS"]
         if bad:
             raise AssertionError(f"{fn} must only return STATUS_SUCCESS, found: {bad}")
+
+    # M3 Regression 1: powerStateSustained polarity in qcdx_escape.c (1=sustained, 0=overridden)
+    esc_src = strip_c_comments((WDDM_DIR / "qcdx_escape.c").read_text())
+    if not re.search(
+        r"esc->powerStateSustained\s*=\s*a->GgpmPowerRegionOverridden\s*\?\s*0u\s*:\s*1u\s*;",
+        esc_src,
+    ):
+        raise AssertionError(
+            "qcdx_escape.c must set esc->powerStateSustained = a->GgpmPowerRegionOverridden ? 0u : 1u"
+        )
+
+    # M3 Regression 2: qcdx_trace_dump.c prints directFlips= and mpoFlips= in DPU flips line
+    td_src = strip_c_comments((ROOT / "tools/qcdx_m3/qcdx_trace_dump.c").read_text())
+    if "directFlips=" not in td_src or "mpoFlips=" not in td_src:
+        raise AssertionError("qcdx_trace_dump.c must print directFlips= and mpoFlips=")
+
+    # M3 Regression 3: DXGK_OPERATION_NOTIFY_FENCE_RESIDENCY & NativeFenceNotifyArray bounds guard
+    mem_stripped = strip_c_comments(mem_src)
+    paging_body = extract_c_function_body(mem_stripped, "NTSTATUS APIENTRY QcdxBuildPagingBuffer(")
+    if "DXGK_OPERATION_NOTIFY_FENCE_RESIDENCY" not in paging_body or "QcdxNotifyNativeFenceResidency(" not in paging_body:
+        raise AssertionError(
+            "qcdx_memory.c QcdxBuildPagingBuffer must handle DXGK_OPERATION_NOTIFY_FENCE_RESIDENCY via QcdxNotifyNativeFenceResidency"
+        )
+
+    notify_body = extract_c_function_body(sched_src, "static VOID NotifySignaledNativeFencesDirql(")
+    guard_match = re.search(
+        r"if\s*\(\s*nfCount\s*<\s*RTL_NUMBER_OF\s*\(\s*a->NativeFenceNotifyArray\s*\)\s*\)\s*\{([^}]*)\}",
+        notify_body,
+        flags=re.S,
+    )
+    if not guard_match:
+        raise AssertionError("NotifySignaledNativeFencesDirql missing nfCount < RTL_NUMBER_OF(a->NativeFenceNotifyArray) guard")
+    if "LastNotifiedMonitored" not in guard_match.group(1):
+        raise AssertionError("NotifySignaledNativeFencesDirql must update LastNotifiedMonitored inside the bounds-checked branch")
+    outside_guard = notify_body.replace(guard_match.group(0), "")
+    if re.search(r"InterlockedExchange64\s*\(\s*&f->LastNotifiedMonitored", outside_guard):
+        raise AssertionError("NotifySignaledNativeFencesDirql must not update LastNotifiedMonitored outside bounds check")
+
+    # M3 Regression 4: 5 registry gates default to 0 in qcdxkm8750.inf & qcdx_miniport.c, zero .dll/.exe in INF
+    src_inf_txt = (SUBMODULE / "src/dada-accelerators/qcdxkm8750.inf").read_text()
+    src_inf_nc = "\n".join(line.split(";", 1)[0] for line in src_inf_txt.splitlines())
+    if re.search(r"\.(dll|exe)\b", src_inf_nc, re.IGNORECASE):
+        raise AssertionError("sources qcdxkm8750.inf must not reference any .dll or .exe")
+    miniport_src = strip_c_comments((WDDM_DIR / "qcdx_miniport.c").read_text())
+    m3_gates = (
+        ("EnableDirectFlipMpo", "enableDirectFlipMpo"),
+        ("EnableMultiNode", "enableMultiNode"),
+        ("EnableNativeGpuFence", "enableNativeGpuFence"),
+        ("EnableGgpmCounters", "enableGgpmCounters"),
+        ("EnableLtpoVrr", "enableLtpoVrr"),
+    )
+    for reg_name, var_name in m3_gates:
+        if not re.search(rf"^\s*HKR,Parameters,{reg_name},0x00010003,0\s*$", src_inf_nc, re.M):
+            raise AssertionError(f"qcdxkm8750.inf [RenderParameters] missing default-0 gate for {reg_name}")
+        if not re.search(
+            rf"\bULONG\s+{var_name}\s*=\s*0u?\s*;\s*\(\s*VOID\s*\)\s*QcdxReadServiceDwordParam\s*\(\s*L\"{reg_name}\"\s*,\s*&{var_name}\s*\)",
+            miniport_src,
+        ):
+            raise AssertionError(f"qcdx_miniport.c must default {var_name} to 0 before QcdxReadServiceDwordParam(L\"{reg_name}\")")
+
+    # M3 Regression 5: m3_ab_vulkan_bench.ps1 Parse-TraceDumpOutput & $managedFiles
+    bench_ps1 = (ROOT / "tools/windows11/m3_ab_vulkan_bench.ps1").read_text()
+    mf_match = re.search(r"\$managedFiles\s*=\s*@\(([^)]*)\)", bench_ps1, flags=re.S)
+    if not mf_match or "qcgpuarm64xcompilercore_qcom.DLL" not in mf_match.group(1):
+        raise AssertionError("m3_ab_vulkan_bench.ps1 $managedFiles must include qcgpuarm64xcompilercore_qcom.DLL")
+    pt_match = re.search(r"function\s+Parse-TraceDumpOutput\s*\{(.*?)\r?\n\}", bench_ps1, flags=re.S)
+    if not pt_match:
+        raise AssertionError("m3_ab_vulkan_bench.ps1 missing Parse-TraceDumpOutput function")
+    pt_body = pt_match.group(1)
+    sample_line = "DPU flips: queued=1 applied=2 directFlips=3 mpoFlips=4 ubwcFlips=5 gopFallbacks=6"
+    dpu_line_rx = next((r for r in re.findall(r"\$Text\s*-match\s*'([^']+)'", pt_body) if "DPU flips:" in r), None)
+    if not dpu_line_rx:
+        raise AssertionError("Parse-TraceDumpOutput missing 'DPU flips:' regex")
+    lm = re.search(dpu_line_rx, sample_line)
+    if not lm:
+        raise AssertionError("Parse-TraceDumpOutput 'DPU flips:' regex failed to match QcdxTraceDump sample line")
+    dpu_flips_seg = lm.group(1)
+    for key, expected in (("queued", "1"), ("applied", "2"), ("directFlips", "3"), ("mpoFlips", "4"), ("ubwcFlips", "5"), ("gopFallbacks", "6")):
+        sub_rxs = [r for r in re.findall(r"\$dpuFlipsLine\s*-match\s*'([^']+)'", pt_body) if f"{key}=" in r]
+        if not sub_rxs:
+            raise AssertionError(f"Parse-TraceDumpOutput missing '{key}=' sub-regex inside $dpuFlipsLine block")
+        km = re.search(sub_rxs[0], dpu_flips_seg)
+        if not km or km.group(1) != expected:
+            raise AssertionError(f"Parse-TraceDumpOutput failed to parse {key}={expected} from '{dpu_flips_seg}'")
 
     changed = run_cmd(["git", "-C", SUBMODULE, "diff", "--name-only"]).stdout.splitlines()
     touched_protected = [p for p in changed if p in DADA_ADRENO_PROTECTED]
