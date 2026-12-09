@@ -223,6 +223,7 @@ static pq_track_slot_t g_pq_slots[MAX_TRACKED_PQ];
 static int g_passthrough = 0;
 static int g_reserve_zero = 0;
 static int g_hook_ok = 0; /* fail closed: never run libgsluser_qcom.dll unproxied */
+static int g_is_141_gsl = 0;
 
 static LONG atomic_cmpxchg(volatile LONG *dst, LONG exch, LONG comp) {
     __atomic_compare_exchange_n(dst, &comp, exch, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -484,12 +485,14 @@ static int WINAPI hooked_D3DKMTQueryAdapterInfo(const d3dkmt_queryadapterinfo_wi
              */
             *(uint32_t *)(priv + 0x014u) = GSL_COMPAT_REVID_A8X;
             /*
-             * Mask engines[0].engineFlags bit 0 (HwQueue) for libgsluser_qcom.dll:
-             * when bit 0 is set, libgsluser_qcom.dll calls D3DKMTSubmitCommandToHwQueue
-             * without creating an HwQueue. Clearing bit 0 keeps Vulkan/OpenCL on the
-             * legacy virtual-context path (transparently bridged by dxgkrnl under HAGS).
+             * Mask engines[0].engineFlags bit 0 (HwQueue) ONLY on 32.0.141.0:
+             * 141.0 libgsluser_qcom.dll lacks D3DKMTCreateHwQueue and must stay on the
+             * legacy virtual-context path. 32.0.181.0 (0x00759000) natively implements
+             * D3DKMTCreateHwQueue (0x1802ba338) and requires bit 0 intact under HAGS.
              */
-            *(uint32_t *)(priv + 0x018u) &= ~1u;
+            if (g_is_141_gsl) {
+                *(uint32_t *)(priv + 0x018u) &= ~1u;
+            }
             *(uint16_t *)(priv + 0x19Cu) = 0u; /* avoid 16-bit ldrh truncation; full 0x01500081 set in getinfo_ext */
             if (g_reserve_zero) {
                 *(uint32_t *)(priv + 0x3C0u) = 0u;
@@ -545,6 +548,7 @@ static void install_gsl_qai_hook(HMODULE mod) {
         }
     }
     if (!lay) return;
+    g_is_141_gsl = (size_of_image == 0x00597000u);
 
     void **iat_slot = (void **)(base + lay->iat_rva);
 #if defined(__aarch64__) || defined(_M_ARM64)
