@@ -125,7 +125,22 @@ static void zero_mem(void *p, size_t n) {
 
 static qct_escape_dada_dump_trace_t g_dump;
 static qct_escape_dada_dpu_info_t g_dpu;
+static qct_escape_dada_iris_info_t g_iris;
 static D3DKMT_ADAPTERINFO g_adapters[32];
+
+static int str_contains(const char *hay, const char *needle) {
+    if (!hay || !needle || !*needle) return 0;
+    for (; *hay; hay++) {
+        const char *h = hay;
+        const char *n = needle;
+        while (*h && *n && *h == *n) {
+            h++;
+            n++;
+        }
+        if (!*n) return 1;
+    }
+    return 0;
+}
 
 static void out_hex64(uint64_t v) {
     out_hex32((uint32_t)(v >> 32));
@@ -141,6 +156,13 @@ static void out_hex64(uint64_t v) {
 
 void mainCRTStartup(void) {
     g_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    const char *cmd = GetCommandLineA();
+    uint32_t iris_action = 0u;
+    if (str_contains(cmd, "--iris-boot")) {
+        iris_action = 1u;
+    } else if (str_contains(cmd, "--iris-stop")) {
+        iris_action = 2u;
+    }
 
     D3DKMT_ENUMADAPTERS2 en;
     zero_mem(&en, sizeof(en));
@@ -297,6 +319,54 @@ void mainCRTStartup(void) {
                     out_str(" f48="); out_hex32(pi->origFetchConfig48);
                     out_str("\r\n");
                 }
+            }
+
+            zero_mem(&g_iris, sizeof(g_iris));
+            g_iris.hdr.headerSize = sizeof(qct_escape_header_t);
+            g_iris.hdr.escapeCode = QCT_ESCAPE_DADA_IRIS_INFO;
+            g_iris.hdr.status = 0xFFFFFFFFu;
+            g_iris.action = iris_action;
+            D3DKMT_ESCAPE iesc;
+            zero_mem(&iesc, sizeof(iesc));
+            iesc.hAdapter = h;
+            iesc.Type = 0;
+            iesc.pPrivateDriverData = &g_iris;
+            iesc.PrivateDriverDataSize = sizeof(g_iris);
+            if (D3DKMTEscape(&iesc) >= 0 && g_iris.hdr.status == 0u &&
+                (iris_action != 0u || g_iris.enabled != 0u)) {
+                out_str("      IRIS VPU: enabled="); out_dec(g_iris.enabled);
+                out_str(" state="); out_dec(g_iris.state);
+                out_str(" step="); out_dec(g_iris.lastStep);
+                out_str(" initSt="); out_hex32((uint32_t)g_iris.initStatus);
+                out_str(" scmSt="); out_hex32((uint32_t)g_iris.scmStatus);
+                out_str(" scmRes="); out_hex64(g_iris.scmResult);
+                out_str("\r\n");
+                out_str("      IRIS HW:  ctrlSt="); out_hex32(g_iris.ctrlStatus);
+                out_str(" intrSt="); out_hex32(g_iris.intrStatus);
+                out_str(" pwrSt="); out_hex32(g_iris.corePowerSt);
+                out_str(" pll="); out_hex32(g_iris.pllMode);
+                out_str(" mvs0c="); out_hex32(g_iris.mvs0cGdscr);
+                out_str(" mvs0="); out_hex32(g_iris.mvs0Gdscr);
+                out_str("\r\n");
+                out_str("      IRIS HFI: initOk="); out_dec(g_iris.hfiInitOk);
+                out_str(" msg="); out_dec(g_iris.hfiMsgCount);
+                out_str(" dbg="); out_dec(g_iris.hfiDbgCount);
+                out_str(" lastType="); out_hex32(g_iris.lastMsgType);
+                out_str(" lastFlags="); out_hex32(g_iris.lastMsgFlags);
+                out_str(" smmu=("); out_dec(g_iris.smmuSlots[0]);
+                out_str(","); out_dec(g_iris.smmuSlots[1]);
+                out_str(" r="); out_dec(g_iris.smmuReason); out_str(")");
+                out_str("\r\n");
+                out_str("      IRIS MEM: qPhys="); out_hex64(g_iris.queuePhys);
+                out_str(" fwBytes="); out_dec(g_iris.fwBytes);
+                out_str(" phNum="); out_dec(g_iris.fwPhNum);
+                if (g_iris.fwVersion[0]) {
+                    out_str(" fwVer=\""); out_str(g_iris.fwVersion); out_str("\"");
+                }
+                if (g_iris.sfrText[0]) {
+                    out_str(" sfr=\""); out_str(g_iris.sfrText); out_str("\"");
+                }
+                out_str("\r\n");
             }
 
             uint32_t n = g_dump.returnedCount;
