@@ -53,7 +53,7 @@ static void PrintNode3Diagnostics(void) {
         qai.Type = KMTQAITYPE_PHYSICALADAPTERDEVICEIDS;
         qai.pPrivateDriverData = &ids;
         qai.PrivateDriverDataSize = sizeof(ids);
-        if (D3DKMTQueryAdapterInfo(&qai) >= 0 && ids.DeviceIds.VendorID == 0x5143u) {
+        if (D3DKMTQueryAdapterInfo(&qai) >= 0 && (ids.DeviceIds.VendorID == 0x4D4F4351u || ids.DeviceIds.VendorID == 0x5143u)) {
             int foundVideoNode = 0;
             UINT totalNodes = 0;
             for (UINT node = 0; node < 8; ++node) {
@@ -129,7 +129,7 @@ int main(void) {
         if (IDXGIFactory4_EnumAdapters1(factory, i, &cand) == DXGI_ERROR_NOT_FOUND) break;
         DXGI_ADAPTER_DESC1 desc;
         if (SUCCEEDED(IDXGIAdapter1_GetDesc1(cand, &desc))) {
-            if (desc.VendorId == 0x5143u && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter) {
+            if ((desc.VendorId == 0x4D4F4351u || desc.VendorId == 0x5143u) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter) {
                 qcomAdapter = cand;
                 printf("DXGI Adapter: \"%ls\" VendorId=0x%04X DeviceId=0x%04X SubSysId=0x%08X\n",
                        desc.Description, desc.VendorId, desc.DeviceId, desc.SubSysId);
@@ -141,7 +141,7 @@ int main(void) {
     IDXGIFactory4_Release(factory);
 
     if (!qcomAdapter) {
-        printf("[FAIL] Qualcomm DXGI adapter (VendorId == 0x5143) not found.\n");
+        printf("[FAIL] Qualcomm DXGI adapter (VendorId == 0x4D4F4351 or 0x5143) not found.\n");
         return 1;
     }
 

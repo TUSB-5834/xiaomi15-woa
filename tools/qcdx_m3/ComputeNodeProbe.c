@@ -111,7 +111,7 @@ static int QueryKmtDiagnostics(void) {
             printf("KMT Adapter[%lu]: VendorID=0x%04X DeviceID=0x%04X SubSysID=0x%08X Sources=%lu\n",
                    (unsigned long)i, devIds.DeviceIds.VendorID, devIds.DeviceIds.DeviceID,
                    devIds.DeviceIds.SubSystemID, (unsigned long)adapters[i].NumOfSources);
-            if (devIds.DeviceIds.VendorID == 0x5143u) {
+            if (devIds.DeviceIds.VendorID == 0x4D4F4351u || devIds.DeviceIds.VendorID == 0x5143u) {
                 foundQcom = 1;
 
                 D3DKMT_ADAPTERTYPE atype;
@@ -256,7 +256,7 @@ int main(void) {
         if (IDXGIFactory4_EnumAdapters1(factory, i, &cand) == DXGI_ERROR_NOT_FOUND) break;
         DXGI_ADAPTER_DESC1 desc;
         if (SUCCEEDED(IDXGIAdapter1_GetDesc1(cand, &desc))) {
-            if (desc.VendorId == 0x5143u && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter) {
+            if ((desc.VendorId == 0x4D4F4351u || desc.VendorId == 0x5143u) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter) {
                 qcomAdapter = cand;
                 printf("DXGI Adapter: \"%ls\" VendorId=0x%04X DeviceId=0x%04X SubSysId=0x%08X\n",
                        desc.Description, desc.VendorId, desc.DeviceId, desc.SubSysId);
@@ -268,7 +268,7 @@ int main(void) {
     IDXGIFactory4_Release(factory);
 
     if (!qcomAdapter) {
-        printf("[FAIL] Qualcomm DXGI adapter (VendorId == 0x5143) not found.\n");
+        printf("[FAIL] Qualcomm DXGI adapter (VendorId == 0x4D4F4351 or 0x5143) not found.\n");
         return 1;
     }
 

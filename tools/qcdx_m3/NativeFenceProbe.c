@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
         qai.pPrivateDriverData = &ids;
         qai.PrivateDriverDataSize = sizeof(ids);
 
-        if (D3DKMTQueryAdapterInfo(&qai) >= 0 && ids.DeviceIds.VendorID == 0x5143u && !qcomAdapter) {
+        if (D3DKMTQueryAdapterInfo(&qai) >= 0 && (ids.DeviceIds.VendorID == 0x4D4F4351u || ids.DeviceIds.VendorID == 0x5143u) && !qcomAdapter) {
             qcomAdapter = adapters[i].hAdapter;
             qcomIds = ids;
         } else {
@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
     free(adapters);
 
     if (!qcomAdapter) {
-        printf("[FAIL] No Qualcomm WDDM adapter (VendorID == 0x5143) found.\n");
+        printf("[FAIL] No Qualcomm WDDM adapter (VendorID == 0x4D4F4351 or 0x5143) found.\n");
         return 1;
     }
 

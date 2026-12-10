@@ -147,6 +147,8 @@ static bool CreateBuffer(
     return true;
 }
 
+static DML_EXECUTION_FLAGS g_execFlags = DML_EXECUTION_FLAG_NONE;
+
 static bool ExecuteCompiledDmlOp(
     DmlContext& ctx,
     const char* name,
@@ -158,17 +160,19 @@ static bool ExecuteCompiledDmlOp(
     ComPtr<IDMLOperator> dmlOp;
     HRESULT hr = ctx.dmlDevice->CreateOperator(&opDesc, IID_PPV_ARGS(dmlOp.GetAddressOf()));
     if (FAILED(hr)) {
-        printf("[FAIL] %s: IDMLDevice::CreateOperator failed: 0x%08lX\n", name, (unsigned long)hr);
+        printf("[FAIL] %s: IDMLDevice::CreateOperator failed: 0x%08lX (RemovedReason=0x%08lX)\n",
+               name, (unsigned long)hr, (unsigned long)ctx.device->GetDeviceRemovedReason());
         return false;
     }
 
     ComPtr<IDMLCompiledOperator> compiledOp;
     hr = ctx.dmlDevice->CompileOperator(
         dmlOp.Get(),
-        DML_EXECUTION_FLAG_NONE,
+        g_execFlags,
         IID_PPV_ARGS(compiledOp.GetAddressOf()));
     if (FAILED(hr)) {
-        printf("[FAIL] %s: IDMLDevice::CompileOperator failed: 0x%08lX\n", name, (unsigned long)hr);
+        printf("[FAIL] %s: IDMLDevice::CompileOperator failed: 0x%08lX (RemovedReason=0x%08lX)\n",
+               name, (unsigned long)hr, (unsigned long)ctx.device->GetDeviceRemovedReason());
         return false;
     }
 
@@ -203,6 +207,7 @@ static bool ExecuteCompiledDmlOp(
     std::vector<ComPtr<ID3D12Resource>> inputDefault(inputs.size());
     std::vector<ComPtr<ID3D12Resource>> inputUpload(inputs.size());
     for (size_t i = 0; i < inputs.size(); ++i) {
+        if (!inputs[i]) continue;
         uint64_t bytes = (uint64_t)inputs[i]->size() * sizeof(float);
         if (!CreateBuffer(ctx.device.Get(), bytes, D3D12_HEAP_TYPE_DEFAULT,
                           D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
@@ -284,6 +289,8 @@ static bool ExecuteCompiledDmlOp(
         return false;
     }
 
+    DML_BINDING_DESC noneBinding = { DML_BINDING_TYPE_NONE, nullptr };
+    bindingTable->BindInputs(0, nullptr);
     if (initProps.TemporaryResourceSize > 0) {
         DML_BUFFER_BINDING tempBinding = { tempRes.Get(), 0, initProps.TemporaryResourceSize };
         DML_BINDING_DESC desc = { DML_BINDING_TYPE_BUFFER, &tempBinding };
@@ -293,12 +300,15 @@ static bool ExecuteCompiledDmlOp(
         DML_BUFFER_BINDING persistBinding = { persistentRes.Get(), 0, execProps.PersistentResourceSize };
         DML_BINDING_DESC desc = { DML_BINDING_TYPE_BUFFER, &persistBinding };
         bindingTable->BindOutputs(1, &desc);
+    } else {
+        bindingTable->BindOutputs(1, &noneBinding);
     }
 
     ctx.recorder->RecordDispatch(ctx.cmdList.Get(), ctx.initializer.Get(), bindingTable.Get());
 
     // Upload input buffers during init batch
     for (size_t i = 0; i < inputs.size(); ++i) {
+        if (!inputs[i]) continue;
         uint64_t bytes = (uint64_t)inputs[i]->size() * sizeof(float);
         ctx.cmdList->CopyBufferRegion(inputDefault[i].Get(), 0, inputUpload[i].Get(), 0, AlignUp(bytes, 4));
         D3D12_RESOURCE_BARRIER b = {};
@@ -349,11 +359,16 @@ static bool ExecuteCompiledDmlOp(
     std::vector<DML_BUFFER_BINDING> inBufBindings(inputs.size());
     std::vector<DML_BINDING_DESC> inBindings(inputs.size());
     for (size_t i = 0; i < inputs.size(); ++i) {
-        inBufBindings[i].Buffer = inputDefault[i].Get();
-        inBufBindings[i].Offset = 0;
-        inBufBindings[i].SizeInBytes = AlignUp((uint64_t)inputs[i]->size() * sizeof(float), 16);
-        inBindings[i].Type = DML_BINDING_TYPE_BUFFER;
-        inBindings[i].Desc = &inBufBindings[i];
+        if (!inputs[i]) {
+            inBindings[i].Type = DML_BINDING_TYPE_NONE;
+            inBindings[i].Desc = nullptr;
+        } else {
+            inBufBindings[i].Buffer = inputDefault[i].Get();
+            inBufBindings[i].Offset = 0;
+            inBufBindings[i].SizeInBytes = AlignUp((uint64_t)inputs[i]->size() * sizeof(float), 16);
+            inBindings[i].Type = DML_BINDING_TYPE_BUFFER;
+            inBindings[i].Desc = &inBufBindings[i];
+        }
     }
     bindingTable->BindInputs((UINT)inBindings.size(), inBindings.data());
 
@@ -518,7 +533,7 @@ static bool TestConv2D(DmlContext& ctx) {
     convDesc.FusedActivation = nullptr;
 
     DML_OPERATOR_DESC opDesc = { DML_OPERATOR_CONVOLUTION, &convDesc };
-    std::vector<const std::vector<float>*> inVecs = { &input, &filter };
+    std::vector<const std::vector<float>*> inVecs = { &input, &filter, nullptr };
     if (!ExecuteCompiledDmlOp(ctx, "Conv2D", opDesc, inVecs, outCount, got)) return false;
     return VerifyResult("Conv2D (1x16x16x16 * 16x16x3x3 FP32)", got, expected, 1e-4f);
 }
@@ -563,7 +578,7 @@ static bool TestGemm(DmlContext& ctx) {
     gemmDesc.FusedActivation = nullptr;
 
     DML_OPERATOR_DESC opDesc = { DML_OPERATOR_GEMM, &gemmDesc };
-    std::vector<const std::vector<float>*> inVecs = { &a, &b };
+    std::vector<const std::vector<float>*> inVecs = { &a, &b, nullptr };
     if (!ExecuteCompiledDmlOp(ctx, "GEMM", opDesc, inVecs, count, got)) return false;
     return VerifyResult("MatMul/GEMM (64x64 FP32)", got, expected, 1e-4f);
 }
@@ -598,8 +613,14 @@ static bool TestElementWiseAdd(DmlContext& ctx) {
     return VerifyResult("ElementWiseAdd (1x16x16x16 FP32)", got, expected, 1e-4f);
 }
 
-int main(void) {
-    printf("=== DirectMLProbe (SM8750 / Adreno 830) ===\n");
+int main(int argc, char** argv) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--disable-meta") == 0) {
+            g_execFlags = DML_EXECUTION_FLAG_DISABLE_META_COMMANDS;
+        }
+    }
+    printf("=== DirectMLProbe (SM8750 / Adreno 830, execFlags=0x%X) ===\n", (unsigned)g_execFlags);
 
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     bool comInit = SUCCEEDED(hr);
@@ -620,14 +641,14 @@ int main(void) {
         if (SUCCEEDED(cand->GetDesc1(&desc))) {
             printf("DXGI Adapter %u: Description=\"%ls\" VendorId=0x%04X DeviceId=0x%04X SubSysId=0x%08X Flags=0x%X\n",
                    i, desc.Description, desc.VendorId, desc.DeviceId, desc.SubSysId, desc.Flags);
-            if (desc.VendorId == 0x5143 && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter.Get()) {
+            if ((desc.VendorId == 0x4D4F4351u || desc.VendorId == 0x5143u) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !qcomAdapter.Get()) {
                 qcomAdapter = std::move(cand);
             }
         }
     }
 
     if (!qcomAdapter.Get()) {
-        printf("[FAIL] No Qualcomm DXGI hardware adapter (VendorId == 0x5143) found.\n");
+        printf("[FAIL] No Qualcomm DXGI hardware adapter (VendorId == 0x4D4F4351 or 0x5143) found.\n");
         if (comInit) CoUninitialize();
         return 1;
     }
@@ -647,7 +668,9 @@ int main(void) {
         if (comInit) CoUninitialize();
         return 1;
     }
-    printf("[OK] IDMLDevice created via DMLCreateDevice\n");
+    printf("[OK] IDMLDevice created via DMLCreateDevice (qcdxdml=%p qcdxdml_qcom=%p)\n",
+           (void*)GetModuleHandleW(L"qcdxdmlarm64x.dll"),
+           (void*)GetModuleHandleW(L"qcdxdmlarm64x_qcom.dll"));
 
     D3D12_COMMAND_QUEUE_DESC qDesc = {};
     qDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
