@@ -687,7 +687,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
 
 
 def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tmp: Path):
-    """Compile & link all 4 standalone ARM64 (0xAA64) verification probes into tools/."""
+    """Compile & link all 5 standalone ARM64 (0xAA64) verification probes into tools/."""
     clang20 = env_root / "llvm20-root/usr/bin/clang-20"
     lld_link = env_root / "mesa-bin/lld-link"
     for tool in (clang20, lld_link):
@@ -744,6 +744,13 @@ def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tm
         (
             "VideoProcProbe.c",
             "VideoProcProbe.exe",
+            ["-std=c17", "-Wall", "-Wextra", "-Werror"],
+            ["d3d11.lib", "dxgi.lib", "dxguid.lib", "gdi32.lib",
+             "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
+        ),
+        (
+            "VideoDecodeProbe.c",
+            "VideoDecodeProbe.exe",
             ["-std=c17", "-Wall", "-Wextra", "-Werror"],
             ["d3d11.lib", "dxgi.lib", "dxguid.lib", "gdi32.lib",
              "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
@@ -998,7 +1005,7 @@ def main():
         args.env_root, vulkan_dir, vulkan_x64_dir, system32_dir, tmp_dir
     )
 
-    print("[6/6] Building 4 standalone ARM64 probes & staging Windows M3 scripts...")
+    print("[6/6] Building 5 standalone ARM64 probes & staging Windows M3 scripts...")
     probes_hashes = build_arm64_probes(args.env_root, args.kit, tools_dir, tmp_dir)
     scripts_hashes = stage_windows_scripts(scripts_dir)
 
@@ -1030,7 +1037,7 @@ def main():
         "scripts": scripts_hashes,
     }
     (out / "stage_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    print(f"OK: M3 staging bundle ready at {out} (5 ARM64X proxies, {gsl_export_count} libgsluser exports, 4 ARM64 probes, 3 scripts)")
+    print(f"OK: M3 staging bundle ready at {out} (5 ARM64X proxies, {gsl_export_count} libgsluser exports, 5 ARM64 probes, 3 scripts)")
 
 
 if __name__ == "__main__":
