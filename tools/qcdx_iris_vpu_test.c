@@ -15,6 +15,8 @@
 
 #define QCDX_HOST_TEST 1
 #include "qcdx_iris_vpu.h"
+#include "qcdx_iris_bs_synth.h"
+#include "qcdx_iris_av1_synth.h"
 
 #define TEST_ASSERT(cond) do { \
     if (!(cond)) { \
@@ -251,18 +253,20 @@ static int TestRealCommandFramingRegressions(void) {
     bh->cmdSize = 0x44u + sizeof(ved_cmd_hdr_t);
     uint32_t numBatch = 1u;
     memcpy(batchCmd + 0x40u, &numBatch, sizeof(numBatch));
-    ved_cmd_hdr_t *sub = (ved_cmd_hdr_t *)(batchCmd + 0x44u);
-    sub->major = QCT_VED_API_MAJOR;
-    sub->minor = QCT_VED_API_MINOR;
-    sub->cmdId = VED_CMD_START_SESSION;
-    sub->cmdSize = sizeof(ved_cmd_hdr_t);
-    sub->sessionHandle = 1u;
+    ved_cmd_hdr_t sub = {0};
+    sub.major = QCT_VED_API_MAJOR;
+    sub.minor = QCT_VED_API_MINOR;
+    sub.cmdId = VED_CMD_START_SESSION;
+    sub.cmdSize = sizeof(ved_cmd_hdr_t);
+    sub.sessionHandle = 1u;
+    memcpy(batchCmd + 0x44u, &sub, sizeof(sub));
 
     uint32_t outNum = 0u, outFirst = 0u, outEnd = 0u;
     TEST_ASSERT(QcdxIrisParseBatchHeaderPure(batchCmd, sizeof(batchCmd), &outNum, &outFirst, &outEnd) == 1);
     TEST_ASSERT(outNum == 1u && outFirst == 0x44u && outEnd == 0x44u + sizeof(ved_cmd_hdr_t));
-    const ved_cmd_hdr_t *subAtOff = (const ved_cmd_hdr_t *)(batchCmd + outFirst);
-    TEST_ASSERT(subAtOff->major == QCT_VED_API_MAJOR && subAtOff->cmdId == VED_CMD_START_SESSION);
+    ved_cmd_hdr_t subAtOff = {0};
+    memcpy(&subAtOff, batchCmd + outFirst, sizeof(subAtOff));
+    TEST_ASSERT(subAtOff.major == QCT_VED_API_MAJOR && subAtOff.cmdId == VED_CMD_START_SESSION);
     return 0;
 }
 
@@ -285,7 +289,8 @@ static int TestRealKmdDma32AndIntBufBounds(void) {
 
     TEST_ASSERT(QcdxIrisCalcDecIntBufSizesPure(3840u, 2160u, DX_VED_CODEC_AV1, 11u,
                                                types, sizes, &count) == 1);
-    TEST_ASSERT(count == 4u && types[3] == IRIS_HFI_BUF_PERSIST_1 && sizes[3] == 0x100000u);
+    TEST_ASSERT(count == 3u && types[0] == IRIS_HFI_BUF_SCRATCH_1 && types[1] == IRIS_HFI_BUF_PERSIST &&
+                types[2] == IRIS_HFI_BUF_SCRATCH && sizes[1] >= 0x1D0000u);
 
     TEST_ASSERT(QcdxIrisCalcDecIntBufSizesPure(8192u, 4320u, DX_VED_CODEC_HEVC_10BIT, 17u,
                                                types, sizes, &count) == 1);
@@ -304,12 +309,360 @@ static int TestRealKmdDma32AndIntBufBounds(void) {
     return 0;
 }
 
+/* ---- 6. Multi-Codec 0x1003 Extraction + DPB[64] Cache + Annex-B Synthesis ---- */
+static int TestMultiCodecAndBsSynth(void) {
+    /* Verify packed DXVA struct sizes match Windows SDK <dxva.h> */
+    TEST_ASSERT(sizeof(qcdx_dxva_picparams_h264_t) == 0xE6u);
+    TEST_ASSERT(sizeof(qcdx_dxva_qmatrix_h264_t) == 0xE0u);
+    TEST_ASSERT(sizeof(qcdx_dxva_picparams_hevc_t) == 0xE8u);
+    TEST_ASSERT(sizeof(qcdx_dxva_qmatrix_hevc_t) == 0x3E8u);
+
+    /* 6a. VP9 0x1368 decode command + Frame 1 cached DPB lookup (dpbValid == 0) */
+    uint8_t vp9Cmd[DX_VED_PROCESS_FRAME_DEC_VP9_SIZE];
+    memset(vp9Cmd, 0, sizeof(vp9Cmd));
+    ved_cmd_hdr_t *vh = (ved_cmd_hdr_t *)vp9Cmd;
+    vh->major = QCT_VED_API_MAJOR;
+    vh->minor = QCT_VED_API_MINOR;
+    vh->cmdId = VED_CMD_PROCESS_FRAME;
+    vh->cmdSize = DX_VED_PROCESS_FRAME_DEC_VP9_SIZE;
+    vh->sessionHandle = 1u;
+    vp9Cmd[0x40u] = 3u; /* currPic = 3 */
+    uint32_t w = 1920u, h = 1080u;
+    memcpy(vp9Cmd + 0x44u, &w, 4u);
+    memcpy(vp9Cmd + 0x48u, &h, 4u);
+    uint64_t bsVa = 0x20001000ULL;
+    uint32_t bsSz = 4096u, bsOff = 16u;
+    memcpy(vp9Cmd + 0x160u, &bsVa, 8u);
+    memcpy(vp9Cmd + 0x160u + 0x24u, &bsSz, 4u);
+    memcpy(vp9Cmd + 0x160u + 0x28u, &bsOff, 4u);
+    uint32_t dpbValid = 1u;
+    memcpy(vp9Cmd + 0x1E0u, &dpbValid, 4u);
+    uint64_t dpbBase = 0x50000000ULL;
+    uint32_t lumaOff = 0x300000u, chromaOff = 0x501000u;
+    memcpy(vp9Cmd + 0x1E8u + 3u * 0x40u + 0x00u, &dpbBase, 8u);
+    memcpy(vp9Cmd + 0x1E8u + 3u * 0x40u + 0x08u, &lumaOff, 4u);
+    memcpy(vp9Cmd + 0x1E8u + 3u * 0x40u + 0x28u, &chromaOff, 4u);
+
+    uint64_t dpbCache[64] = {0};
+    uint32_t chromaCache[64] = {0};
+    qcdx_iris_dec_0x1003_info_t info;
+    TEST_ASSERT(QcdxIrisExtractDecode0x1003ExPure(vp9Cmd, sizeof(vp9Cmd), DX_VED_CODEC_VP9_8BIT,
+                                                  dpbCache, chromaCache, &info) == 1);
+    TEST_ASSERT(info.codec == DX_VED_CODEC_VP9_8BIT);
+    TEST_ASSERT(info.widthPx == 1920u && info.heightPx == 1080u);
+    TEST_ASSERT(info.inBs.gpuVa == bsVa && info.inBs.offset == 16u && info.inBs.size == 4096u);
+    TEST_ASSERT(info.outYuv.gpuVa == dpbBase && info.outYuv.offset == lumaOff);
+    TEST_ASSERT(info.chromaDelta == (chromaOff - lumaOff));
+    TEST_ASSERT(dpbCache[3] == dpbBase + lumaOff);
+
+    /* Frame 1: UMD clears dpbValid=0 and zeroes DPB[64]; KMD must resolve from dpbCache[3]! */
+    memset(vp9Cmd + 0x1E0u, 0, 0x1008u);
+    TEST_ASSERT(QcdxIrisExtractDecode0x1003ExPure(vp9Cmd, sizeof(vp9Cmd), DX_VED_CODEC_VP9_8BIT,
+                                                  dpbCache, chromaCache, &info) == 1);
+    TEST_ASSERT(info.outYuv.gpuVa == dpbBase + lumaOff && info.outYuv.offset == 0u);
+    TEST_ASSERT(info.chromaDelta == (chromaOff - lumaOff));
+
+    /* 6b. HEVC 0x1728 decode command extraction */
+    uint8_t hevcCmd[DX_VED_PROCESS_FRAME_DEC_HEVC_SIZE];
+    memset(hevcCmd, 0, sizeof(hevcCmd));
+    vh = (ved_cmd_hdr_t *)hevcCmd;
+    vh->major = QCT_VED_API_MAJOR;
+    vh->minor = QCT_VED_API_MINOR;
+    vh->cmdId = VED_CMD_PROCESS_FRAME;
+    vh->cmdSize = DX_VED_PROCESS_FRAME_DEC_HEVC_SIZE;
+    vh->sessionHandle = 2u;
+    uint16_t minCbW = 240u, minCbH = 135u; /* 1920x1080 with minCB=8 (minus3=0) */
+    memcpy(hevcCmd + 0x40u, &minCbW, 2u);
+    memcpy(hevcCmd + 0x42u, &minCbH, 2u);
+    hevcCmd[0x46u] = 2u; /* currPic = 2 */
+    memcpy(hevcCmd + 0x520u, &bsVa, 8u);
+    memcpy(hevcCmd + 0x520u + 0x24u, &bsSz, 4u);
+    memcpy(hevcCmd + 0x5A0u, &dpbValid, 4u);
+    memcpy(hevcCmd + 0x5A8u + 2u * 0x40u, &dpbBase, 8u);
+    TEST_ASSERT(QcdxIrisExtractDecode0x1003ExPure(hevcCmd, sizeof(hevcCmd), DX_VED_CODEC_HEVC_8BIT,
+                                                  NULL, NULL, &info) == 1);
+    TEST_ASSERT(info.codec == DX_VED_CODEC_HEVC_8BIT);
+    TEST_ASSERT(info.widthPx == 1920u && info.heightPx == 1080u);
+    TEST_ASSERT(info.qmatrixOff == 0x128u && info.qmatrixLen == 0x3E8u);
+
+    /* 6c. H.264 Annex-B header synthesis + scanner + slice pps_id */
+    qcdx_dxva_picparams_h264_t hpp;
+    memset(&hpp, 0, sizeof(hpp));
+    hpp.wFrameWidthInMbsMinus1 = 119u;  /* 1920 */
+    hpp.wFrameHeightInMbsMinus1 = 67u;  /* 1088 */
+    hpp.num_ref_frames = 4u;
+    hpp.wBitFields = (1u << 4) | (1u << 12) | (1u << 13); /* 4:2:0, frame_mbs_only, 8x8 */
+    hpp.entropy_coding_mode_flag = 1u;  /* CABAC */
+    hpp.direct_8x8_inference_flag = 1u;
+    hpp.deblocking_filter_control_present_flag = 1u;
+
+    /* Minimal H.264 IDR slice with first_mb=0 (ue=1), slice_type=7 (ue=0001000), pps_id=3 (ue=00100) */
+    uint8_t sliceOnly[16] = { 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x40, 0x00 };
+    int hasSps = 1, hasPps = 1;
+    QcdxIrisH264ScanHeadersPure(sliceOnly, 8u, &hasSps, &hasPps);
+    TEST_ASSERT(!hasSps && !hasPps);
+    uint32_t parsedPps = 99u;
+    /* Encode slice header explicitly with writer so pps_id=3 is exact */
+    uint8_t slRbsp[8] = {0};
+    qcdx_bs_writer_t sw;
+    QcdxBsWriterInit(&sw, slRbsp, sizeof(slRbsp));
+    QcdxBsWriteUe(&sw, 0u); /* first_mb */
+    QcdxBsWriteUe(&sw, 7u); /* slice_type = I */
+    QcdxBsWriteUe(&sw, 3u); /* pps_id = 3 */
+    QcdxBsWriteRbspTrailing(&sw);
+    uint32_t slRbspLen = QcdxBsWriterFinishBytes(&sw);
+    uint8_t slNal[16];
+    const uint8_t idrHdr = 0x65u;
+    uint32_t slNalLen = QcdxBsWrapAnnexBNal(slNal, sizeof(slNal), &idrHdr, 1u, slRbsp, slRbspLen);
+    TEST_ASSERT(slNalLen > 5u);
+    TEST_ASSERT(QcdxIrisH264ParseSlicePpsIdPure(slNal, slNalLen, &parsedPps) == 1 && parsedPps == 3u);
+
+    uint8_t synthH264[512];
+    uint32_t synthH264Len = QcdxIrisH264SynthHeadersPure((const uint8_t *)&hpp, sizeof(hpp),
+                                                         NULL, 0u, parsedPps, synthH264, sizeof(synthH264));
+    TEST_ASSERT(synthH264Len >= 20u);
+    QcdxIrisH264ScanHeadersPure(synthH264, synthH264Len, &hasSps, &hasPps);
+    TEST_ASSERT(hasSps && hasPps);
+
+    /* 6d. HEVC VPS+SPS+PPS synthesis + non-IDR slice RPS rewrite */
+    qcdx_dxva_picparams_hevc_t hevcPp;
+    memset(&hevcPp, 0, sizeof(hevcPp));
+    hevcPp.PicWidthInMinCbsY = 240u;
+    hevcPp.PicHeightInMinCbsY = 135u;
+    hevcPp.wFormatAndSequenceInfoFlags = 1u | (4u << 9); /* 4:2:0, log2_max_poc_lsb_minus4=4 (8-bit POC) */
+    hevcPp.sps_max_dec_pic_buffering_minus1 = 3u;
+    hevcPp.log2_diff_max_min_luma_coding_block_size = 3u; /* 64x64 CTB */
+    hevcPp.num_short_term_ref_pic_sets = 4u;
+    hevcPp.CurrPicOrderCntVal = 2;
+    memset(hevcPp.RefPicList, 0xFF, sizeof(hevcPp.RefPicList));
+    hevcPp.RefPicList[0] = 0u; /* short-term ref at slot 0 */
+    hevcPp.PicOrderCntValList[0] = 0;
+    memset(hevcPp.RefPicSetStCurrBefore, 0xFF, sizeof(hevcPp.RefPicSetStCurrBefore));
+    memset(hevcPp.RefPicSetStCurrAfter, 0xFF, sizeof(hevcPp.RefPicSetStCurrAfter));
+    memset(hevcPp.RefPicSetLtCurr, 0xFF, sizeof(hevcPp.RefPicSetLtCurr));
+    hevcPp.RefPicSetStCurrBefore[0] = 0u;
+
+    uint8_t synthHevc[1024];
+    uint32_t synthHevcLen = QcdxIrisHevcSynthHeadersPure((const uint8_t *)&hevcPp, sizeof(hevcPp),
+                                                         NULL, 0u, 2u, synthHevc, sizeof(synthHevc));
+    TEST_ASSERT(synthHevcLen >= 40u);
+    int hasVps = 0;
+    hasSps = 0;
+    hasPps = 0;
+    QcdxIrisHevcScanHeadersPure(synthHevc, synthHevcLen, &hasVps, &hasSps, &hasPps);
+    TEST_ASSERT(hasVps && hasSps && hasPps);
+
+    /* Build a minimal non-IDR TRAIL_R P-slice referencing SPS RPS idx 1 + 4 CABAC bytes */
+    uint8_t hSliceRbsp[32] = {0};
+    QcdxBsWriterInit(&sw, hSliceRbsp, sizeof(hSliceRbsp));
+    QcdxBsWriteBit(&sw, 1u);       /* first_slice_segment_in_pic_flag = 1 */
+    QcdxBsWriteUe(&sw, 2u);        /* pps_id = 2 */
+    QcdxBsWriteUe(&sw, 1u);        /* slice_type = P (1) */
+    QcdxBsWriteBits(&sw, 2u, 8u);  /* slice_pic_order_cnt_lsb = 2 */
+    QcdxBsWriteBit(&sw, 1u);       /* short_term_ref_pic_set_sps_flag = 1 */
+    QcdxBsWriteBits(&sw, 1u, 2u);  /* short_term_ref_pic_set_idx = 1 (ceil(log2(4))=2 bits) */
+    QcdxBsWriteBit(&sw, 0u);       /* num_ref_idx_active_override_flag = 0 */
+    QcdxBsWriteUe(&sw, 0u);        /* five_minus_max_num_merge_cand = 0 */
+    QcdxBsWriteSe(&sw, 0);         /* slice_qp_delta = 0 */
+    QcdxBsWriteRbspTrailing(&sw);  /* byte_alignment() */
+    uint32_t hHdrLen = QcdxBsWriterFinishBytes(&sw);
+    TEST_ASSERT(hHdrLen > 0u && hHdrLen + 4u <= sizeof(hSliceRbsp));
+    hSliceRbsp[hHdrLen + 0u] = 0xDEu;
+    hSliceRbsp[hHdrLen + 1u] = 0xADu;
+    hSliceRbsp[hHdrLen + 2u] = 0xBEu;
+    hSliceRbsp[hHdrLen + 3u] = 0xEFu;
+    uint8_t hSliceNal[64];
+    const uint8_t trailRHdr[2] = { 0x02u, 0x01u }; /* NAL type 1 (TRAIL_R) */
+    uint32_t hSliceNalLen = QcdxBsWrapAnnexBNal(hSliceNal, sizeof(hSliceNal), trailRHdr, 2u, hSliceRbsp, hHdrLen + 4u);
+    TEST_ASSERT(QcdxIrisHevcParseSlicePpsIdPure(hSliceNal, hSliceNalLen, &parsedPps) == 1 && parsedPps == 2u);
+
+    uint8_t rwHevc[128];
+    uint32_t rwLen = QcdxIrisHevcRewriteSlicesPure((const uint8_t *)&hevcPp, sizeof(hevcPp),
+                                                   hSliceNal, hSliceNalLen, rwHevc, sizeof(rwHevc));
+    TEST_ASSERT(rwLen > 10u);
+    /* Verify rewritten slice ends with verbatim CABAC payload DE AD BE EF */
+    TEST_ASSERT(rwHevc[rwLen - 4u] == 0xDEu && rwHevc[rwLen - 3u] == 0xADu &&
+                rwHevc[rwLen - 2u] == 0xBEu && rwHevc[rwLen - 1u] == 0xEFu);
+    return 0;
+}
+
+static int TestVcmAndAv1Synth(void) {
+    /* 7a. VCM IOVA allocator ([0x25800000..0xFFE00000) = 3,494 MiB, 4 KiB guard) */
+    qcdx_iris_vcm_alloc_t vcm;
+    QcdxIrisVcmInitPure(&vcm);
+    TEST_ASSERT(vcm.freeCount == 1u);
+    TEST_ASSERT(vcm.freeList[0].base == QCDX_IRIS_VCM_IOVA_BASE);
+
+    uint32_t qIova = QcdxIrisVcmAllocPure(&vcm, 0x100000u); /* 1 MiB HFI queue */
+    TEST_ASSERT(qIova == 0x25800000u);
+    uint32_t bin8k = QcdxIrisVcmAllocPure(&vcm, 200u * 1024u * 1024u);
+    uint32_t comv8k = QcdxIrisVcmAllocPure(&vcm, 128u * 1024u * 1024u);
+    TEST_ASSERT(bin8k >= 0x25901000u && comv8k >= bin8k + 200u * 1024u * 1024u + 4096u);
+
+    /* Allocate 16x 53 MiB 8K DPB + 3x 100 MiB 8K P010 StagingOut (~1.5 GiB total) */
+    uint32_t dpbs[16];
+    for (uint32_t i = 0u; i < 16u; i++) {
+        dpbs[i] = QcdxIrisVcmAllocPure(&vcm, 53u * 1024u * 1024u);
+        TEST_ASSERT(dpbs[i] >= QCDX_IRIS_VCM_IOVA_BASE && dpbs[i] < QCDX_IRIS_VCM_IOVA_END);
+    }
+    uint32_t outs[3];
+    for (uint32_t i = 0u; i < 3u; i++) {
+        outs[i] = QcdxIrisVcmAllocPure(&vcm, 100u * 1024u * 1024u);
+        TEST_ASSERT(outs[i] >= QCDX_IRIS_VCM_IOVA_BASE && outs[i] < QCDX_IRIS_VCM_IOVA_END);
+    }
+    /* Free out of order and verify full coalescing back to 1 free range */
+    for (uint32_t i = 0u; i < 3u; i++) {
+        TEST_ASSERT(QcdxIrisVcmFreePure(&vcm, outs[i], 100u * 1024u * 1024u) == 1);
+    }
+    for (int i = 15; i >= 0; i--) {
+        TEST_ASSERT(QcdxIrisVcmFreePure(&vcm, dpbs[i], 53u * 1024u * 1024u) == 1);
+    }
+    TEST_ASSERT(QcdxIrisVcmFreePure(&vcm, comv8k, 128u * 1024u * 1024u) == 1);
+    TEST_ASSERT(QcdxIrisVcmFreePure(&vcm, bin8k, 200u * 1024u * 1024u) == 1);
+    TEST_ASSERT(QcdxIrisVcmFreePure(&vcm, qIova, 0x100000u) == 1);
+    TEST_ASSERT(vcm.freeCount == 1u && vcm.usedBytes == 0u);
+    TEST_ASSERT(vcm.freeList[0].base == QCDX_IRIS_VCM_IOVA_BASE &&
+                vcm.freeList[0].size == (QCDX_IRIS_VCM_IOVA_END - QCDX_IRIS_VCM_IOVA_BASE));
+
+    /* 7b. 8K AV1 internal buffer sizing (3 bufs: COMV + PERSIST + BIN, NO NON_COMV) */
+    uint32_t types[4] = {0}, sizes[4] = {0}, cnt = 0u;
+    TEST_ASSERT(QcdxIrisCalcDecIntBufSizesPure(7680u, 4320u, DX_VED_CODEC_AV1, 11u, types, sizes, &cnt) == 1);
+    TEST_ASSERT(cnt == 3u && types[0] == IRIS_HFI_BUF_SCRATCH_1 && types[1] == IRIS_HFI_BUF_PERSIST && types[2] == IRIS_HFI_BUF_SCRATCH);
+    TEST_ASSERT(sizes[0] > 100u * 1024u * 1024u && sizes[2] > 180u * 1024u * 1024u);
+    TEST_ASSERT(QcdxIrisCalcDecNonComvBytesPure(7680u, 4320u, DX_VED_CODEC_AV1) == 0u);
+
+    /* 7c. AV1 OBU synthesizer: 8K sb64 (Level 5.1 = 13) vs sb128 (Level 6.1 = 17) Patch 22 + Patch 25d */
+    qcdx_iris_av1_state_t av1St;
+    QcdxIrisAv1StateInitPure(&av1St);
+
+    qcdx_dxva_picparams_av1_t pic;
+    memset(&pic, 0, sizeof(pic));
+    pic.width = 7680u;
+    pic.height = 4320u;
+    pic.max_width = 7680u;
+    pic.max_height = 4320u;
+    pic.CurrPicTextureIndex = 0u;
+    pic.bitdepth = 8u;
+    pic.seq_profile = 0u;
+    pic.tile_cols = 2u;
+    pic.tile_rows = 1u;
+    pic.tile_widths[0] = 60u;  /* 7680 / 64 = 120 sb64 cols -> 60 + 60 */
+    pic.tile_widths[1] = 60u;
+    pic.tile_heights[0] = 68u; /* ceil(4320 / 64) = 68 sb64 rows */
+    pic.coding = (1u << 9) | (1u << 10); /* sb64 (bit0=0), cdef, restoration */
+    pic.format = 0u | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 5); /* keyframe, show=1, 4:2:0 */
+    pic.order_hint_bits = 8u;
+    pic.primary_ref_frame = 7u;
+    pic.q_base_qindex = 64u;
+    pic.q_qm_y = 0xFFu;
+    memset(pic.RefFrameMapTextureIndex, 0xFF, sizeof(pic.RefFrameMapTextureIndex));
+
+    qcdx_dxva_tile_av1_t tiles[2];
+    memset(tiles, 0, sizeof(tiles));
+    tiles[0].DataOffset = 0u;  tiles[0].DataSize = 12u;
+    tiles[1].DataOffset = 12u; tiles[1].DataSize = 16u;
+    uint8_t rawTileData[28];
+    for (uint32_t i = 0u; i < sizeof(rawTileData); i++) rawTileData[i] = (uint8_t)(0xA0u + i);
+
+    uint8_t obuOut[2048];
+    uint8_t showFrame = 0u, dualFbd = 0u;
+    uint32_t obuLen = QcdxIrisAv1SynthFramePure(&av1St, &pic, tiles, 2u, rawTileData, sizeof(rawTileData),
+                                                obuOut, sizeof(obuOut), &showFrame, &dualFbd);
+    TEST_ASSERT(obuLen > 40u && showFrame == 1u && dualFbd == 0u);
+    /* Verify TD OBU (0x12 0x00) + SEQ_HDR OBU (0x0A) */
+    TEST_ASSERT(obuOut[0] == 0x12u && obuOut[1] == 0x00u && obuOut[2] == 0x0Au);
+    /* Verify Patch 22: seq_level_idx[0] at bit offset 3+1+1+1+1+5+12=24 inside seqHdr payload -> byte[3] >> 3 == 13 (sb64) */
+    uint32_t seqPayloadOff = 4u;
+    uint32_t lvlSb64 = (uint32_t)(obuOut[seqPayloadOff + 3u] >> 3) & 0x1Fu;
+    TEST_ASSERT(lvlSb64 == 13u);
+
+    /* Now test sb128 at 8K -> must emit Level 6.1 (17) */
+    QcdxIrisAv1StateInitPure(&av1St);
+    pic.coding |= 1u; /* use_128x128_superblock = 1 */
+    pic.tile_widths[0] = 30u;
+    pic.tile_widths[1] = 30u;
+    pic.tile_heights[0] = 34u;
+    obuLen = QcdxIrisAv1SynthFramePure(&av1St, &pic, tiles, 2u, rawTileData, sizeof(rawTileData),
+                                       obuOut, sizeof(obuOut), &showFrame, &dualFbd);
+    TEST_ASSERT(obuLen > 40u);
+    uint32_t lvlSb128 = (uint32_t)(obuOut[seqPayloadOff + 3u] >> 3) & 0x1Fu;
+    TEST_ASSERT(lvlSb128 == 17u);
+
+    /* Next frame: hidden inter frame (frame_type=1, show_frame=0, showable_frame=1) -> must append show_existing_frame OBU & set dualFbd=1 (Patch 25d) */
+    pic.CurrPicTextureIndex = 1u;
+    pic.format = 1u | (1u << 3) | (1u << 4) | (1u << 5); /* INTER, show=0, showable=1 */
+    pic.order_hint = 2u;
+    pic.RefFrameMapTextureIndex[0] = 0u;
+    for (uint32_t r = 0u; r < 7u; r++) pic.frame_refs[r].Index = 0u;
+    obuLen = QcdxIrisAv1SynthFramePure(&av1St, &pic, tiles, 2u, rawTileData, sizeof(rawTileData),
+                                       obuOut, sizeof(obuOut), &showFrame, &dualFbd);
+    TEST_ASSERT(obuLen > 30u && showFrame == 1u && dualFbd == 1u);
+    /* Trailing OBU_FRAME_HEADER (type=3 -> 0x1A, len=1, byte = 0x88 | (slot<<4)) */
+    TEST_ASSERT(obuOut[obuLen - 3u] == 0x1Au && obuOut[obuLen - 2u] == 0x01u && (obuOut[obuLen - 1u] & 0x8Fu) == 0x88u);
+
+    /* 7d. AV1 VED_CMD_PROCESS_FRAME (0x1003) extractor (32-bit width/height + tile list at 0x15D4/0x15D8) */
+    uint8_t av1Cmd[0x1600];
+    memset(av1Cmd, 0, sizeof(av1Cmd));
+    ved_cmd_hdr_t *ch = (ved_cmd_hdr_t *)av1Cmd;
+    ch->major = QCT_VED_API_MAJOR;
+    ch->minor = QCT_VED_API_MINOR;
+    ch->cmdSize = 0x15F8u;
+    ch->cmdId = VED_CMD_PROCESS_FRAME;
+    ch->sessionHandle = 1u;
+    uint32_t aw = 7680u, ah = 4320u, nTiles = 2u;
+    uint64_t bsVa = 0x0000010000001000ULL, yuvVa = 0x0000010002000000ULL;
+    memcpy(av1Cmd + 0x40u, &aw, 4u);
+    memcpy(av1Cmd + 0x44u, &ah, 4u);
+    memcpy(av1Cmd + 0x3D0u, &bsVa, 8u);
+    uint32_t bsSz = 4096u;
+    memcpy(av1Cmd + 0x3F0u, &bsSz, 4u);
+    memcpy(av1Cmd + 0x1458u, &yuvVa, 8u);
+    memcpy(av1Cmd + 0x15D4u, &nTiles, 4u);
+    qcdx_iris_dec_0x1003_info_t info;
+    TEST_ASSERT(QcdxIrisExtractDecode0x1003ExPure(av1Cmd, sizeof(av1Cmd), DX_VED_CODEC_AV1, NULL, NULL, &info) == 1);
+
+    /* 7e. AV1 HFI_BUFFER_PARTIAL_DATA (IBC) & UBWC DPB exact SM8750 sizing */
+    TEST_ASSERT(IRIS_HFI_BUF_PARTIAL_DATA == 5u);
+    TEST_ASSERT(QcdxIrisCalcAv1PartialBytesPure(1920u, 1088u) == 0x404000u);
+    TEST_ASSERT(QcdxIrisCalcAv1PartialBytesPure(3840u, 2160u) == 0xFF6000u);
+    TEST_ASSERT(QcdxIrisCalcAv1PartialBytesPure(7680u, 4320u) == 0x3F95000u);
+    TEST_ASSERT(QcdxIrisCalcUbwcPlaneBytesPure(7680u, 4320u, 0) < QcdxIrisCalcUbwcPlaneBytesPure(7680u, 4320u, 1));
+    TEST_ASSERT(QcdxIrisCalcUbwcPlaneBytesPure(7680u, 4320u, 1) == 0x3F95000u);
+    TEST_ASSERT(info.widthPx == 7680u && info.heightPx == 4320u);
+    TEST_ASSERT(info.av1TilesOff == 0x15D8u && info.av1NumTiles == 2u);
+
+    /* 7f. AV1 deferred reference slot eviction (vpufix16 FN_22b000 + FN_22c9c8 + mode=1/2) */
+    for (uint32_t s = 0u; s < 8u; s++) av1St.slotTexIdx[s] = (uint8_t)(10u + s);
+    for (uint32_t i = 0u; i < 8u; i++) pic.RefFrameMapTextureIndex[i] = (uint8_t)(10u + i);
+    pic.CurrPicTextureIndex = 20u;
+    pic.format = 1u | (1u << 2) | (1u << 4) | (1u << 5); /* INTER, show=1 */
+    uint8_t rf = 0xAAu;
+    /* All 8 slots occupied -> must defer (return 0, rf=0) instead of clobbering slot 0 */
+    TEST_ASSERT(QcdxAv1ComputeRefreshFlagsEx(&av1St, &pic, NULL, &rf) == 0 && rf == 0u);
+    /* Pass 1: mode=1, refreshFlags=0 -> visible decode, slots untouched */
+    obuLen = QcdxIrisAv1SynthFrameModePure(&av1St, &pic, 0u, 1u, tiles, 2u, rawTileData, sizeof(rawTileData),
+                                           obuOut, sizeof(obuOut), &showFrame, &dualFbd);
+    TEST_ASSERT(obuLen > 30u && showFrame == 1u && dualFbd == 0u);
+    TEST_ASSERT(av1St.slotTexIdx[0] == 10u && av1St.slotTexIdx[5] == 15u);
+    /* Next frame replaces texture 15 with 20 -> must resolve exact evicted slot 5 (bit 5 = 0x20) */
+    uint8_t nextMap[8] = { 10u, 11u, 12u, 13u, 14u, 20u, 16u, 17u };
+    TEST_ASSERT(QcdxAv1ComputeRefreshFlagsEx(&av1St, &pic, nextMap, &rf) == 1 && rf == (1u << 5));
+    /* Pass 2: mode=2, refreshFlags=0x20 -> hidden DPB update (show=0, dualFbd=0) updates slot 5 */
+    obuLen = QcdxIrisAv1SynthFrameModePure(&av1St, &pic, rf, 2u, tiles, 2u, rawTileData, sizeof(rawTileData),
+                                           obuOut, sizeof(obuOut), &showFrame, &dualFbd);
+    TEST_ASSERT(obuLen > 30u && showFrame == 0u && dualFbd == 0u);
+    TEST_ASSERT(av1St.slotTexIdx[5] == 20u && av1St.slotTexIdx[0] == 10u);
+    return 0;
+}
+
 int main(void) {
     if (TestAbiLayouts() != 0) return 1;
     if (TestRealKmdTopologyAndCaps() != 0) return 1;
     if (TestRealKmdVedEscapeSupport() != 0) return 1;
     if (TestRealCommandFramingRegressions() != 0) return 1;
     if (TestRealKmdDma32AndIntBufBounds() != 0) return 1;
+    if (TestMultiCodecAndBsSynth() != 0) return 1;
+    if (TestVcmAndAv1Synth() != 0) return 1;
     printf("qcdx_iris_vpu_test: ALL TESTS PASSED\n");
     return 0;
 }

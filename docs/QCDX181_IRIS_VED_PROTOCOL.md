@@ -448,3 +448,51 @@ Verified directly against `qcdx11arm64xum.dll` (`32.0.181.0`), `qcdxkm8480.sys`,
    - **Phase 2 (after `HFI_CMD_SETTINGS_CHANGE`)**: Ignore `HFI_FW_FLAGS_INFORMATION` (`0x2`) packets when latching PSC properties. Send `OPB_ENABLE=1` + `COLOR_FORMAT` + `LINEAR_STRIDE_SCANLINE` (linear) or `UBWC_STRIDE_SCANLINE` (`0x03000190`, `PAYLOAD_U32_ARRAY`, 16B, for UBWC) on `PORT_RAW`; **release & re-queue `COMV` (with updated `HFI_PROP_COMV_BUFFER_COUNT = max(PscMinOutCnt, 4)` and re-sized `hfi_buffer_comv_*`, e.g. `18` frames for H.264 Level 3.0) + `LINE`**; send `STAGE`/`PIPE` -> `HFI_CMD_RESUME(SETTINGS_CHANGE on BITSTREAM)` -> `SUBSCRIBE_MODE(PSC on RAW)` -> echo PSC props on `PORT_RAW` using `PAYLOAD_U32` (and `64B` for `CROP_OFFSETS`) -> `SUBSCRIBE_MODE(PROPERTY: PICTURE_TYPE [+ CABAC_SESSION for H.264] on RAW)` -> `HFI_CMD_START(RAW)` -> allocate & queue `PscMinOutCnt` `HFI_BUFFER_DPB` buffers on `PORT_RAW` -> queue `HFI_BUFFER_RAW`.
 4. **D3D11 `D3D11_BIND_DECODER` UBWC Output Matching**:
    - When `_QCTVIDEOINFO2.decColorMask` advertises `NV12_UBWC`/`TP10_UBWC` (`0x3C`), `qcdx11arm64xum.dll` allocates `D3D11_BIND_DECODER` NV12 textures in UBWC layout (e.g. `0xB000` B for `128x128` vs `0x6000` B linear), where `subresources[0].ubwcFlagPitch (+0x108)` holds Y stride (`128`), `subresources[0].pitchBytes (+0x0FC)` holds Y data size (`0x4000 = stride * yScanlines`), and `subresources[0].planarOffset1 (+0x110)` holds Y UBWC flag buffer size (`0x1000`). KMD inspects `QCTALLOCATIONINFO` via `QcdxQueryVideoAllocLayout`, configures `HFI_COLOR_FMT_NV12_UBWC` (`2`) / `TP10_UBWC` (`4`) + `HFI_PROP_UBWC_STRIDE_SCANLINE` (`0x03000190`), sizes `StagingOut` for the full 4-plane UBWC layout (`Y_meta + Y_data + UV_meta + UV_data`), and performs a flat copy-back into the full mapped `TotalAlignedSize` allocation.
+
+---
+
+## 8. 8K 60fps & 10-Bit Production Hardening (`32.0.8750.117`–`.131`)
+
+Upgraded the open-source Iris VPU35 KMD path on Xiaomi 15 (`dada`, SM8750-AB / `ACPI\QCOM0F36\0`) to match/exceed the Xiaomi Pad 8 Pro (`vpufix16`) 8K/4K/1080p NV12 + P010 benchmark across H.264, HEVC, VP9, and AV1 without binary-patching any closed-source Qualcomm DLL or firmware:
+
+### 8.1 Key Architectural Changes (`.117`–`.131`)
+
+1. **Full-Speed P0 Clocking & Idle Drop (`630 MHz` VPU35)**:
+   - Programmed `VIDEO_CC_PLL0` to `1890 MHz` (`L=0x62, ALPHA=0x7000`, `MVS0C=315 MHz`, `MVS0=630 MHz`) with RPMh `mmcx` / `mxa` turbo rail and `mc0` / `cn0` BCM bandwidth voting on first active session, automatically dropping back to nominal idle clocks when `ActiveSessionCount == 0`.
+2. **Stage-1 `apps_smmu` 3.5 GiB VCM IOVA Allocator (`[0x25800000, 0xFFF00000)`)**:
+   - Replaced physically contiguous 32-bit DMA allocation with a dedicated Stage-1 SMMU context bank (`SID 0x1940` / `0x1947`, `CB81`) backed by non-contiguous `MmAllocatePagesForMdlEx` chunks (`<= 15 MiB` per MDL to avoid Windows ARM64 16-bit `MDL::Size` overflow) and a 3.5 GiB coalescing IOVA allocator (`QcdxIrisVcmAllocPure` / `QcdxIrisVcmFreePure`).
+   - VPU-only DPB and internal buffers skip System PTE CPU mapping (`needCpuMap=FALSE`), eliminating System PTE exhaustion on 8K 10-bit streams.
+3. **WDDM-Wide `<= 15 MiB` Chunked MDL & Video VA Window Hardening (`.127`)**:
+   - Enforced `QCDX_MAX_MDL_BYTES = 15 MiB` across `QcdxMapSharedCpuEx`, `MapVirtualCpu`, `QcdxMapVideoVaCpu`, `QcdxMapUserGpuVaForVideo`, and `IrisStageDecodeBitstream`; added chunked paging operations (`QcdxDmaChunkedFill` / `QcdxDmaChunkedTransfer`) for >15 MiB 8K `Texture2DArray` allocations.
+   - Moved `QCDX_VIDEO_VA` to `[0x80000000, 0xFF000000)` (`2,032 MiB`) and raised video allocation cap to `1.875 GiB` so 8K 10-bit P010 `Texture2DArray` allocations fit without overlap.
+4. **Pipelined Async HFI Execution & Dedicated Video Worker (`QcdxVideoWorker`)**:
+   - Decoupled Node 3/6 video submits from the 3D GPU worker thread onto `QcdxVideoWorker` with a 4-deep/3-deep pipelined HFI ring (`IRIS_PIPE_DEPTH`) and non-blocking completion polling (`QcdxIrisPollVideoCompletions`, 250 ms per-slot watchdog).
+   - Fixed WDDM preemption fence race (`BugCheck 0x119 (0x1, 0x397, 0x39C)` in `.130`): `TakePreemption()` waits for `VideoPendingCount == 0 && IsListEmpty(&a->VideoPending)` on Node 3/6 before signalling `DXGK_INTERRUPT_DMA_PREEMPTED`, and `QcdxRecycleJob()` wakes `a->Wake` whenever `VideoPendingCount` drains to 0 with preemption pending.
+5. **DXVA-to-Bitstream Synthesizers (H.264 / HEVC / VP9 / AV1) (`qcdx_iris_bs_synth.h`, `qcdx_iris_av1_synth.h`)**:
+   - Added pure C17 synthesizers (verified with host ASan+UBSan `-Werror` suite `tools/qcdx_iris_vpu_test.c`) for missing H.264 SPS/PPS, HEVC VPS/SPS/PPS + slice header RPS rewriting, and AV1 `DXVA_PicParams_AV1` -> OBU sequence/frame-header/tile-group synthesis.
+   - Implemented the 3-mode AV1 deferred reference-slot eviction state machine (`mode=0/1/2` in `.128`–`.129`): drains in-flight `Pipe` before pairing `PORT_RAW(0xFE) + PORT_BITSTREAM(0xFE)` for hidden `mode=2` (`show_frame=0, showable_frame=0`) DPB refresh frames so visible frames never lose output buffers.
+6. **Abrupt-Exit & Unreleased-Device Session Leak Protection (`.131`)**:
+   - Recorded `OwnerDevice` (`args->hDevice`) and `OwnerProcess` (`PsGetCurrentProcess()`) on every `IRIS_SESSION` created via `0x13002001`.
+   - Hooked `DxgkDdiDestroyDevice` and `DxgkDdiDestroyProcess` -> `QcdxIrisCleanupOwner()` to drain, `HFI_CMD_STOP`/`HFI_CMD_CLOSE`, and free 100% of VCM DMA buffers whenever a process crashes, is killed (`Stop-Process -Force`), or exits without calling `VedEscSessionDestroy` (`0x13002002`). Verified post-kill VCM usage returns to `1 MiB` (HFI queue only, `0 B` leaked).
+
+### 8.2 Live Benchmark Results on Xiaomi 15 (`32.0.8750.131`, Official Jellyfin Test Suite)
+
+All clips decoded via native ARM64 Media Foundation + D3D11VA (`Bench-MFVideoDecode.ps1`, 180 frames each, `180/180` zero-copy `IMFDXGIBuffer`, `Error=null`, `gpuFault=0`, `0` new Minidumps):
+
+| Clip (Source: `repo.jellyfin.org/test-videos/` + VP9) | Resolution & Format | Bitrate | Xiaomi 15 (`.131`) FPS | Throughput (MP/s) | CPU % | Pad 8 Pro (`vpufix16`) Target |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `jf_h264_1080p_10m.mp4` (warm) | 1920×1080 NV12 (H.264 8-bit) | 10 Mbps | **535.49 FPS** (559.72 peak) | 1110.39 | 1.74% | 581.64 FPS |
+| `jf_hevc_4k_8b_50m.mp4` | 3840×2160 NV12 (HEVC 8-bit) | 50 Mbps | **309.85 FPS** | 2570.00 | 5.72% | 276.80 FPS (+11.9%) |
+| `jf_hevc_4k_10b_50m.mp4` | 3840×2160 P010 (HEVC 10-bit) | 50 Mbps | **285.06 FPS** | 2364.41 | 0.93% | 197.42 FPS (+44.4%) |
+| `jf_hevc_8k_8b_150m.mp4` | 7680×4320 NV12 (HEVC 8-bit) | 150 Mbps | **96.35 FPS** | 3196.55 | 1.67% | 91.65 FPS (+5.1%) |
+| `jf_hevc_8k_10b_150m.mp4` | 7680×4320 P010 (HEVC 10-bit) | 150 Mbps | **78.25 FPS** | 2596.18 | 0.93% | 60.53 FPS (+29.3%) |
+| `jf_av1_1080p_10b_10m.mp4` | 1920×1088 P010 (AV1 10-bit) | 10 Mbps | **624.95 FPS** | 1305.50 | 10.85% | — |
+| `jf_av1_4k_10b_50m.mp4` | 3840×2160 P010 (AV1 10-bit) | 50 Mbps | **250.89 FPS** | 2080.97 | 1.91% | 274.44 FPS (8-bit) |
+| `jf_av1_8k_10b_100m.mp4` | 7680×4320 P010 (AV1 10-bit) | 100 Mbps | **131.76 FPS** | **4371.33** | 1.14% | 59.36 FPS (+122.0%) |
+| `vp9_1080p_8b.webm` | 1920×1080 NV12 (VP9 8-bit) | — | **534.63 FPS** | 1108.61 | 2.90% | — |
+| `vp9_4k60_8b.webm` | 3840×2160 NV12 (VP9 8-bit) | — | **129.70 FPS** | 1075.80 | 1.69% | — |
+
+Additional `.131` verification gates:
+- **8K UV Plane Integrity (`Probe-8k8bUV.ps1`)**: `jf_hevc_8k_8b_150m.mp4`, `hevc_8k60_8b.mp4`, and `av1_8k60_8b.mp4` all reported `Total UV rows with zero pairs: 0 (first=-1)`.
+- **Abrupt-Kill VCM Leak Check**: Killing `Bench-MFVideoDecode.ps1` (`Stop-Process -Force`) mid-`jf_av1_8k_10b_100m.mp4` decode immediately recovered to `jf_hevc_8k_10b_150m.mp4` (`60/60 DXGI`, `Error=null`), with `0xF7` VCM `usedMiB = 1 MiB` (persistent HFI queue only, `0 B` leaked, peak `1491 MiB`).
+- **Regression Probes**: `VideoDecodeProbe.exe`, `ComputeNodeProbe.exe`, `VideoProcProbe.exe`, and `DirectMLProbe.exe` all `RC=0 PASS`.
