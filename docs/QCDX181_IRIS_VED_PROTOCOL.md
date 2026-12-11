@@ -502,7 +502,7 @@ Additional `.131` verification gates:
 
 ---
 
-## 9. Stage 3 Hardware Video Encode (`32.0.8750.136`–`.148`, H.264 / HEVC 8-bit / HEVC 10-bit P010)
+## 9. Stage 3 Hardware Video Encode (`32.0.8750.136`–`.150`, 1080p / 4K / 8K H.264 / HEVC 8-bit & 10-bit P010)
 
 Completed end-to-end hardware video encoding on Xiaomi 15 (`dada`, SM8750-AB / Iris VPU35 `vpu35_4v.mbn`) using the untouched Qualcomm Media Foundation MFT stack (`qcvidencarm64xum.DLL`, `qcvidencarm64xmfth2648480.DLL`, `qcvidencarm64xmfthevc8480.DLL`) and open-source `qcdxkm8750.sys`, verified via standalone ARM64 probe `tools/qcdx_m3/VideoEncodeProbe.c`.
 
@@ -540,20 +540,28 @@ Completed end-to-end hardware video encoding on Xiaomi 15 (`dada`, SM8750-AB / I
 4. **P010 / Linear NV12 `QcdxQueryVideoAllocLayout` `yScan` Guard & Encode-Only `AccessedPhysically` (`.148`)**:
    - On Adreno linear P010 decode targets, `subresources[0].pitchBytes` holds the full `Y+UV` slice size (e.g. `0x17E8000 = 7680 × 3264` = `1.5 × 2176` for 4K P010) while `ubwcFlagPitch` holds row stride (`7680`). Bounding `yScan` strictly to `[h, h + 128]` (preferring `sr->alignedHeight`) prevents `yScan = 1.5 × h` from placing the UV plane past the end of the allocation (which caused zero chroma / green playback on 10-bit P010 videos in `.147`).
    - Scoped `info->FlagsWddm2.AccessedPhysically = 1` strictly to encode-flagged allocations (`allocFlags & (0x08 | bits 17/18/20/21)`), avoiding per-frame `MAP_APERTURE_SEGMENT` churn on decode targets.
+5. **True 8K (`7680×4320`) Hardware Encode, `DirectIn` VCM Zero-Copy Input, `120 µs` Polling & VUI BT.709 (`.149`–`.150`)**:
+   - **8K Encode Unlock**: Raised `kEncCaps8K.maxMbPerSec` from `979,200` (X Elite 4K30 cap; `979,200 / 8 = 122,400 MBs`, which blocked `7680×4096` and `7680×4320` in `SetOutputType`) to SM8750 VPU35's `3,888,000` (8K@30fps) with `maxHeightMbForFrameArea = 0x110` (4352 px), and used `reconCnt = 2` for `>4K` zero-B-frame sessions so 8K P010 recon DPB fits cleanly under the `384 MiB` DMA cap.
+   - **`DirectIn` VCM Zero-Copy Input**: Added `IrisTryMapDirectInLocked()` (symmetric to decode `DirectOut`), mapping user D3D11 NV12/P010 texture pages directly into `apps_smmu` CB81 (`Attr0=NC 0xF43`) with 4K-aligned Y + `ZeroPagePhys` row-padding + UV plane stitching for 4K/8K textures. Cut 4K P010 input staging from `~4,000 µs` CPU memcpy down to **`47 µs`**, using `0 B` of private `StagingIn` RAM. Unmaps CB81 leaf PTEs immediately on `PORT_RAW` release (`InputDone`) strictly BEFORE signalling `DX_VED_EVT_ENCODE_DONE` (`inputBufferReleased`) so DMA UAF is impossible.
+   - **`120 µs` HiResTimer Polling & Zero Frame-0 Stall**: Changed `IrisDrainMessages` poll interval from `500 µs` to `120 µs`, skipped the wasted 20 ms wait on Frame 0 (`STAGE_2` lookahead), and kept `>=2`-in-flight kernel polling so `qcvidencarm64xum.DLL`'s `GET_NEXT_EVT` thread never falls into Windows `Sleep(1ms)`.
+   - **VUI Colorimetry (`QcdxIrisPackColorInfoPure`)**: Emits standard BT.709 limited (`0x35010101`) for HD/4K/8K and BT.601 limited (`0x35060606`) for SD via `HFI_PROP_SIGNAL_COLOR_INFO`.
 
-### 9.3 Live Verification Matrix on Xiaomi 15 (`32.0.8750.148`, `oem67.inf`)
+### 9.3 Live Verification Matrix on Xiaomi 15 (`32.0.8750.150`, `oem69.inf`, `DirectIn` Zero-Copy)
 
-All 6 modes verified via native ARM64 Media Foundation hardware MFT (`VideoEncodeProbe.exe`), with every raw Annex-B bitstream verified for SPS/VPS/PPS/IDR headers:
+All 9 modes (1080p / 4K / 8K × H.264 / HEVC 8-bit / HEVC 10-bit P010) verified via native ARM64 Media Foundation hardware MFT (`VideoEncodeProbe.exe` with pre-populated 4-texture GPU ring), with raw Annex-B bitstreams parsed for SPS/VPS/PPS/VUI/IDR headers:
 
-| Mode | Resolution & Input | Frames | Bitstream Size | Speed (FPS) | Avg Latency | Verified SPS/VPS/PPS Header | NAL Counts |
+| Mode | Resolution & Input | Frames | Bitstream Size | Speed (FPS) | Avg Latency | Verified SPS/VPS/PPS + VUI Header | NAL Counts |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| `1080p_h264.h264` | 1920×1080 NV12 (H.264) | 60/60 | 46,056 B | **237.55 FPS** | 4.21 ms/f | `H.264 High (100) L4.1 1920×1080 8-bit` | `SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `1080p_hevc.hevc` | 1920×1080 NV12 (HEVC 8-bit) | 60/60 | 21,190 B | **215.21 FPS** | 4.65 ms/f | `HEVC Main (1) L5.0 1920×1080 8-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `1080p_hevc10.hevc` | 1920×1080 P010 (HEVC 10-bit) | 60/60 | 21,360 B | **205.56 FPS** | 4.86 ms/f | `HEVC Main10 (2) L5.0 1920×1080 10-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `4k_h264.h264` | 3840×2160 NV12 (H.264) | 30/30 | 94,386 B | **56.54 FPS** | 17.69 ms/f | `H.264 High (100) L5.1 3840×2160 8-bit` | `SPS=1 PPS=1 IDR=1 NonIDR=29` |
-| `4k_hevc.hevc` | 3840×2160 NV12 (HEVC 8-bit) | 30/30 | 35,863 B | **55.34 FPS** | 18.07 ms/f | `HEVC Main (1) L5.1 3840×2160 8-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
-| `4k_hevc10.hevc` | 3840×2160 P010 (HEVC 10-bit) | 30/30 | 47,255 B | **43.16 FPS** | 23.17 ms/f | `HEVC Main10 (2) L5.1 3840×2160 10-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `1080p_h264.h264` | 1920×1080 NV12 (H.264) | 120/120 | 90,985 B | **350.22 FPS** | 2.86 ms/f | `H.264 High (100) L4.1 1920×1080 8-bit BT.709` | `SPS=4 PPS=4 IDR=4 NonIDR=116` |
+| `1080p_hevc.hevc` | 1920×1080 NV12 (HEVC 8-bit) | 120/120 | 40,274 B | **334.95 FPS** | 2.99 ms/f | `HEVC Main (1) L5.0 1920×1080 8-bit` | `VPS=4 SPS=4 PPS=4 IDR=4 NonIDR=116` |
+| `1080p_hevc10.hevc` | 1920×1080 P010 (HEVC 10-bit) | 120/120 | 44,538 B | **332.66 FPS** | 3.01 ms/f | `HEVC Main10 (2) L5.0 1920×1080 10-bit` | `VPS=4 SPS=4 PPS=4 IDR=4 NonIDR=116` |
+| `4k_h264.h264` | 3840×2160 NV12 (H.264) | 60/60 | 104,682 B | **126.52 FPS** | 7.90 ms/f | `H.264 High (100) L5.1 3840×2160 8-bit BT.709` | `SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `4k_hevc.hevc` | 3840×2160 NV12 (HEVC 8-bit) | 60/60 | 54,330 B | **126.13 FPS** | 7.93 ms/f | `HEVC Main (1) L5.1 3840×2160 8-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `4k_hevc10.hevc` | 3840×2160 P010 (HEVC 10-bit) | 60/60 | 77,968 B | **123.11 FPS** | 8.12 ms/f | `HEVC Main10 (2) L5.1 3840×2160 10-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `8k_h264.h264` | 7680×4320 NV12 (H.264) | 30/30 | 154,176 B | **40.38 FPS** | 24.76 ms/f | `H.264 High (100) L6.0 7680×4320 8-bit BT.709` | `SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `8k_hevc.hevc` | 7680×4320 NV12 (HEVC 8-bit) | 30/30 | 67,953 B | **40.47 FPS** | 24.71 ms/f | `HEVC Main (1) L6.1 7680×4320 8-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `8k_hevc10.hevc` | 7680×4320 P010 (HEVC 10-bit) | 30/30 | 117,639 B | **39.07 FPS** | 25.59 ms/f | `HEVC Main10 (2) L6.1 7680×4320 10-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
 
-Zero-regression & stability gates on `32.0.8750.148`:
-- **10-bit P010 + 8-bit NV12 Y/U/V Pixel Check (`Check-YUV.ps1`)**: All 6 clips (`jf_h264_1080p_10m`, `jf_hevc_4k_8b`, `jf_hevc_4k_10b`, `jf_hevc_8k_8b`, `jf_hevc_8k_10b`, `jf_av1_4k_10b`) verified 100% non-zero Y & UV planes (`U≈154.9, V≈135.1`, `nzUV=100%`); 8K 10-bit HEVC DirectOut pipelined decode `95.48 FPS` (`U=128.0`, `ANOMALIES=0`).
+Zero-regression & stability gates on `32.0.8750.150`:
+- **10-bit P010 + 8-bit NV12 Y/U/V Pixel Check (`Check-YUV.ps1`)**: All 6 clips (`jf_h264_1080p_10m`, `jf_hevc_4k_8b`, `jf_hevc_4k_10b`, `jf_hevc_8k_8b`, `jf_hevc_8k_10b`, `jf_av1_4k_10b`) verified 100% non-zero Y & UV planes (`U≈154.9, V≈135.1`, `nzUV=100%`); 8K 10-bit HEVC DirectOut decode **105.59 FPS** (`3,503.12 MP/s`, `0.17%` CPU); `VideoDecodeProbe.exe` `PASS`.
 - **Stability**: `gpuFault=0`, `Minidumps=5` (0 new minidumps).

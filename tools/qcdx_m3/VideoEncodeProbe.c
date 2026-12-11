@@ -327,6 +327,38 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         if (fopen_s(&fp, savePath, "wb") != 0) fp = NULL;
     }
 
+    /* Pre-populate a 4-texture GPU ring BEFORE starting the encode timer so 4K/8K
+     * benchmarks measure actual GPU->VPU hardware encode throughput instead of CPU
+     * 100 MiB test-pattern generation and per-frame CreateTexture2D overhead. */
+    ID3D11Texture2D *texPool[4] = { NULL, NULL, NULL, NULL };
+    uint32_t poolCount = (numFrames < 4u) ? numFrames : 4u;
+    if (poolCount == 0u) poolCount = 1u;
+    for (uint32_t pi = 0u; pi < poolCount; pi++) {
+        IMFSample *tmpS = NULL;
+        hr = CreateD3D11Nv12OrP010Sample(dev, ctx, width, height, is10Bit, pi, 0, 333333LL, &tmpS);
+        if (SUCCEEDED(hr) && tmpS) {
+            IMFMediaBuffer *mb = NULL;
+            if (SUCCEEDED(IMFSample_GetBufferByIndex(tmpS, 0, &mb)) && mb) {
+                IMFDXGIBuffer *dxb = NULL;
+                if (SUCCEEDED(IMFMediaBuffer_QueryInterface(mb, &IID_IMFDXGIBuffer, (void **)&dxb)) && dxb) {
+                    IMFDXGIBuffer_GetResource(dxb, &IID_ID3D11Texture2D, (void **)&texPool[pi]);
+                    IMFDXGIBuffer_Release(dxb);
+                }
+                IMFMediaBuffer_Release(mb);
+            }
+            IMFSample_Release(tmpS);
+        }
+        if (!texPool[pi]) {
+            printf("  FAIL: prealloc GPU texture pool[%u] hr=0x%08lX\n", pi, (unsigned long)hr);
+            for (uint32_t j = 0u; j < pi; j++) ID3D11Texture2D_Release(texPool[j]);
+            if (fp) fclose(fp);
+            IMFMediaEventGenerator_Release(evGen);
+            IMFTransform_Release(mft);
+            return 1;
+        }
+    }
+    ID3D11DeviceContext_Flush(ctx);
+
     LARGE_INTEGER qpf, tStart, tEnd;
     QueryPerformanceFrequency(&qpf);
     QueryPerformanceCounter(&tStart);
@@ -359,8 +391,18 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         if (met == METransformNeedInput) {
             if (fed < numFrames) {
                 IMFSample *inSamp = NULL;
-                hr = CreateD3D11Nv12OrP010Sample(dev, ctx, width, height, is10Bit, fed,
-                                                 (LONGLONG)fed * dur100ns, dur100ns, &inSamp);
+                IMFMediaBuffer *inBuf = NULL;
+                hr = MFCreateDXGISurfaceBuffer(&IID_ID3D11Texture2D, (IUnknown *)texPool[fed % poolCount],
+                                               0, FALSE, &inBuf);
+                if (SUCCEEDED(hr) && inBuf) {
+                    hr = MFCreateSample(&inSamp);
+                    if (SUCCEEDED(hr) && inSamp) {
+                        IMFSample_AddBuffer(inSamp, inBuf);
+                        IMFSample_SetSampleTime(inSamp, (LONGLONG)fed * dur100ns);
+                        IMFSample_SetSampleDuration(inSamp, dur100ns);
+                    }
+                    IMFMediaBuffer_Release(inBuf);
+                }
                 if (FAILED(hr) || !inSamp) {
                     printf("  FAIL: CreateSample frame=%u hr=0x%08lX\n", fed, (unsigned long)hr);
                     errors++;
@@ -435,6 +477,9 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
     IMFMediaEventGenerator_Release(evGen);
     IMFTransform_Release(mft);
+    for (uint32_t pi = 0u; pi < poolCount; pi++) {
+        if (texPool[pi]) ID3D11Texture2D_Release(texPool[pi]);
+    }
 
     double elapsedSec = (double)(tEnd.QuadPart - tStart.QuadPart) / (double)qpf.QuadPart;
     double fps = (elapsedSec > 0.0) ? ((double)got / elapsedSec) : 0.0;

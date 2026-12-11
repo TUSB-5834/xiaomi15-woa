@@ -315,9 +315,18 @@ static int TestRealKmdDma32AndIntBufBounds(void) {
     TEST_ASSERT(count == 4u &&
                 types[1] == IRIS_HFI_BUF_SCRATCH && sizes[1] >= 0x4000000u &&
                 sizes[1] <= 0xA000000u);
+    TEST_ASSERT(QcdxIrisCalcEncIntBufSizesExPure(7680u, 4320u, DX_VED_CODEC_HEVC_10BIT, 2u,
+                                                 types, sizes, &count) == 1);
+    TEST_ASSERT(count == 4u && types[1] == IRIS_HFI_BUF_SCRATCH && sizes[1] <= 0xA000000u);
     TEST_ASSERT(QcdxIrisCalcEncLineBytesPure(1920u, 1080u, DX_VED_CODEC_H264, 0) >= 0x300000u);
+    TEST_ASSERT(QcdxIrisCalcEncLineBytesPure(7680u, 4320u, DX_VED_CODEC_HEVC_10BIT, 1) >= 0xC00000u);
     TEST_ASSERT(QcdxIrisCalcEncDpbBytesPure(1920u, 1080u, 0, 3u) >= 0x900000u);
     TEST_ASSERT(QcdxIrisCalcEncDpbBytesPure(3840u, 2160u, 1, 3u) >= 0x2000000u);
+    TEST_ASSERT(QcdxIrisCalcEncDpbBytesPure(7680u, 4320u, 1, 2u) <= QCDX_IRIS_MAX_DMA_ALLOC_BYTES);
+    TEST_ASSERT(QcdxIrisMapVedEncLevelPure(DX_VED_CODEC_HEVC_10BIT, 0u, 7680u, 4320u) == 11u);
+    TEST_ASSERT(QcdxIrisPackColorInfoPure(1u, 1u, 1u, 0) == 0x35010101u);
+    TEST_ASSERT(QcdxIrisPackColorInfoPure(6u, 6u, 6u, 0) == 0x35060606u);
+    TEST_ASSERT(QcdxIrisPackColorInfoPure(9u, 16u, 9u, 0) == 0x35091009u);
 
     /* Stage 3 Encode 0x1003 parser & Annex-B SPS/PPS/VPS extractor */
     {
