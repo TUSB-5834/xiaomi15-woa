@@ -502,7 +502,7 @@ Additional `.131` verification gates:
 
 ---
 
-## 9. Stage 3 Hardware Video Encode (`32.0.8750.136`–`.147`, H.264 / HEVC 8-bit / HEVC 10-bit P010)
+## 9. Stage 3 Hardware Video Encode (`32.0.8750.136`–`.148`, H.264 / HEVC 8-bit / HEVC 10-bit P010)
 
 Completed end-to-end hardware video encoding on Xiaomi 15 (`dada`, SM8750-AB / Iris VPU35 `vpu35_4v.mbn`) using the untouched Qualcomm Media Foundation MFT stack (`qcvidencarm64xum.DLL`, `qcvidencarm64xmfth2648480.DLL`, `qcvidencarm64xmfthevc8480.DLL`) and open-source `qcdxkm8750.sys`, verified via standalone ARM64 probe `tools/qcdx_m3/VideoEncodeProbe.c`.
 
@@ -537,21 +537,23 @@ Completed end-to-end hardware video encoding on Xiaomi 15 (`dada`, SM8750-AB / I
    - `QcdxIrisMapVedEncProfilePure` maps H.264 `vedProfile == 4` (`eAVEncH264VProfile_High`) to HFI `4` (`H264_HIGH`, CABAC enabled).
 3. **HEVC 10-bit P010 Pixel-Unit Stride (`HFI_PROP_LINEAR_STRIDE_SCANLINE`, `.147`)**:
    - `IrisStartEncodeSession` passes `hfiLinStride = is10Bit ? (strideY / 2u) : strideY` (stride in **pixels**, not bytes) in `HFI_PROP_LINEAR_STRIDE_SCANLINE`, matching mainline `iris_hfi_gen2_command.c:520` and preventing 2× luma over-read / VPU watchdog `0x05000002` on P010 surfaces.
+4. **P010 / Linear NV12 `QcdxQueryVideoAllocLayout` `yScan` Guard & Encode-Only `AccessedPhysically` (`.148`)**:
+   - On Adreno linear P010 decode targets, `subresources[0].pitchBytes` holds the full `Y+UV` slice size (e.g. `0x17E8000 = 7680 × 3264` = `1.5 × 2176` for 4K P010) while `ubwcFlagPitch` holds row stride (`7680`). Bounding `yScan` strictly to `[h, h + 128]` (preferring `sr->alignedHeight`) prevents `yScan = 1.5 × h` from placing the UV plane past the end of the allocation (which caused zero chroma / green playback on 10-bit P010 videos in `.147`).
+   - Scoped `info->FlagsWddm2.AccessedPhysically = 1` strictly to encode-flagged allocations (`allocFlags & (0x08 | bits 17/18/20/21)`), avoiding per-frame `MAP_APERTURE_SEGMENT` churn on decode targets.
 
-### 9.3 Live Verification Matrix on Xiaomi 15 (`32.0.8750.147`, `oem66.inf`)
+### 9.3 Live Verification Matrix on Xiaomi 15 (`32.0.8750.148`, `oem67.inf`)
 
-All 6 modes verified via native ARM64 Media Foundation hardware MFT (`VideoEncodeProbe.exe`), with every raw Annex-B bitstream pulled and parsed for SPS/VPS/PPS/IDR headers:
+All 6 modes verified via native ARM64 Media Foundation hardware MFT (`VideoEncodeProbe.exe`), with every raw Annex-B bitstream verified for SPS/VPS/PPS/IDR headers:
 
 | Mode | Resolution & Input | Frames | Bitstream Size | Speed (FPS) | Avg Latency | Verified SPS/VPS/PPS Header | NAL Counts |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
-| `1080p_h264.h264` | 1920×1080 NV12 (H.264) | 60/60 | 46,056 B | **176.29 FPS** | 5.67 ms/f | `H.264 High (100) L4.1 1920×1080 8-bit` | `SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `1080p_hevc.hevc` | 1920×1080 NV12 (HEVC 8-bit) | 60/60 | 21,190 B | **170.57 FPS** | 5.86 ms/f | `HEVC Main (1) L5.0 1920×1080 8-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `1080p_hevc10.hevc` | 1920×1080 P010 (HEVC 10-bit) | 60/60 | 21,360 B | **157.43 FPS** | 6.35 ms/f | `HEVC Main10 (2) L5.0 1920×1080 10-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
-| `4k_h264.h264` | 3840×2160 NV12 (H.264) | 30/30 | 94,386 B | **54.72 FPS** | 18.28 ms/f | `H.264 High (100) L5.1 3840×2160 8-bit` | `SPS=1 PPS=1 IDR=1 NonIDR=29` |
-| `4k_hevc.hevc` | 3840×2160 NV12 (HEVC 8-bit) | 30/30 | 35,863 B | **45.66 FPS** | 21.90 ms/f | `HEVC Main (1) L5.1 3840×2160 8-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
-| `4k_hevc10.hevc` | 3840×2160 P010 (HEVC 10-bit) | 30/30 | 47,255 B | **39.17 FPS** | 25.53 ms/f | `HEVC Main10 (2) L5.1 3840×2160 10-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `1080p_h264.h264` | 1920×1080 NV12 (H.264) | 60/60 | 46,056 B | **237.55 FPS** | 4.21 ms/f | `H.264 High (100) L4.1 1920×1080 8-bit` | `SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `1080p_hevc.hevc` | 1920×1080 NV12 (HEVC 8-bit) | 60/60 | 21,190 B | **215.21 FPS** | 4.65 ms/f | `HEVC Main (1) L5.0 1920×1080 8-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `1080p_hevc10.hevc` | 1920×1080 P010 (HEVC 10-bit) | 60/60 | 21,360 B | **205.56 FPS** | 4.86 ms/f | `HEVC Main10 (2) L5.0 1920×1080 10-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `4k_h264.h264` | 3840×2160 NV12 (H.264) | 30/30 | 94,386 B | **56.54 FPS** | 17.69 ms/f | `H.264 High (100) L5.1 3840×2160 8-bit` | `SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `4k_hevc.hevc` | 3840×2160 NV12 (HEVC 8-bit) | 30/30 | 35,863 B | **55.34 FPS** | 18.07 ms/f | `HEVC Main (1) L5.1 3840×2160 8-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `4k_hevc10.hevc` | 3840×2160 P010 (HEVC 10-bit) | 30/30 | 47,255 B | **43.16 FPS** | 23.17 ms/f | `HEVC Main10 (2) L5.1 3840×2160 10-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
 
-Zero-regression & stability gates on `32.0.8750.147`:
-- **Full Stage 2 Decode Suite (`Verify-133.ps1`)**: All 10 Jellyfin/VP9 clips passed (`ANOMALIES=0`, `zero pairs=0`, abrupt-kill recovery passed).
-- **Regression Probes**: `VideoDecodeProbe.exe`, `ComputeNodeProbe.exe`, `VideoProcProbe.exe`, and `DirectMLProbe.exe` all `RC=0 PASS` (`NativeFenceProbe.exe` `RC=0 SKIP`).
-- **VCM Leak & Crash Check**: `0xF7` `usedMiB = 1 MiB` (persistent HFI queue only, `0 B` leaked, peak `1680 MiB`), `IRIS HFI: initOk=1 msg=5837 dbg=0`, `fault=0`, `MinidumpsFinal = 5` (0 new minidumps).
+Zero-regression & stability gates on `32.0.8750.148`:
+- **10-bit P010 + 8-bit NV12 Y/U/V Pixel Check (`Check-YUV.ps1`)**: All 6 clips (`jf_h264_1080p_10m`, `jf_hevc_4k_8b`, `jf_hevc_4k_10b`, `jf_hevc_8k_8b`, `jf_hevc_8k_10b`, `jf_av1_4k_10b`) verified 100% non-zero Y & UV planes (`U≈154.9, V≈135.1`, `nzUV=100%`); 8K 10-bit HEVC DirectOut pipelined decode `95.48 FPS` (`U=128.0`, `ANOMALIES=0`).
+- **Stability**: `gpuFault=0`, `Minidumps=5` (0 new minidumps).
