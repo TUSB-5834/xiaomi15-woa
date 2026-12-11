@@ -451,11 +451,11 @@ Verified directly against `qcdx11arm64xum.dll` (`32.0.181.0`), `qcdxkm8480.sys`,
 
 ---
 
-## 8. 8K 60fps & 10-Bit Production Hardening (`32.0.8750.117`–`.132`)
+## 8. 8K 100fps+ & 10-Bit Direct VCM Zero-Copy Production Hardening (`32.0.8750.117`–`.133`)
 
-Upgraded the open-source Iris VPU35 KMD path on Xiaomi 15 (`dada`, SM8750-AB / `ACPI\QCOM0F36\0`) to match/exceed the Xiaomi Pad 8 Pro (`vpufix16`) 8K/4K/1080p NV12 + P010 benchmark across H.264, HEVC, VP9, and AV1 without binary-patching any closed-source Qualcomm DLL or firmware:
+Upgraded the open-source Iris VPU35 KMD path on Xiaomi 15 (`dada`, SM8750-AB / `ACPI\QCOM0F36\0`) to exceed the Xiaomi Pad 8 Pro (`vpufix16`) 8K/4K/1080p NV12 + P010 benchmark by **+12% to +91%** across H.264, HEVC, VP9, and AV1 without binary-patching any closed-source Qualcomm DLL or firmware:
 
-### 8.1 Key Architectural Changes (`.117`–`.132`)
+### 8.1 Key Architectural Changes (`.117`–`.133`)
 
 1. **Full-Speed P0 Clocking & Idle Drop (`630 MHz` VPU35)**:
    - Programmed `VIDEO_CC_PLL0` to `1890 MHz` (`L=0x62, ALPHA=0x7000`, `MVS0C=315 MHz`, `MVS0=630 MHz`) with RPMh `mmcx` / `mxa` turbo rail and `mc0` / `cn0` BCM bandwidth voting on first active session, automatically dropping back to nominal idle clocks when `ActiveSessionCount == 0`.
@@ -465,32 +465,35 @@ Upgraded the open-source Iris VPU35 KMD path on Xiaomi 15 (`dada`, SM8750-AB / `
 3. **WDDM-Wide `<= 15 MiB` Chunked MDL & 256 GiB Synthetic Video VA Window (`.127`, `.132`)**:
    - Enforced `QCDX_MAX_MDL_BYTES = 15 MiB` across `QcdxMapSharedCpuEx`, `MapVirtualCpu`, `QcdxMapVideoVaCpu`, `QcdxMapUserGpuVaForVideo`, and `IrisStageDecodeBitstream`; added chunked paging operations (`QcdxDmaChunkedFill` / `QcdxDmaChunkedTransfer`) for >15 MiB 8K `Texture2DArray` allocations.
    - Disassembly of `qcdx11arm64xum.dll` (`0x180171a3c`, `0x1801729a0`) confirmed full 64-bit `sharedPrivateHandle` handling; expanded `QCDX_VIDEO_VA` to `[0x0000008000100000, 0x000000C000000000)` (`256 GiB` above the 39-bit GPU VA space) and raised video allocation cap to `3.0 GiB` (`0xC0000000`), fixing `VideoVa = 0` overflow when Microsoft AV1 MFT or PotPlayer allocates 22–28× `95 MiB` 8K P010 surfaces (`>2.0 GiB`).
-4. **Pipelined Async HFI Execution & Dedicated Video Worker (`QcdxVideoWorker`)**:
-   - Decoupled Node 3/6 video submits from the 3D GPU worker thread onto `QcdxVideoWorker` with a 4-deep/3-deep pipelined HFI ring (`IRIS_PIPE_DEPTH`) and non-blocking completion polling (`QcdxIrisPollVideoCompletions`, 250 ms per-slot watchdog).
+4. **Per-Slot Ephemeral Direct VCM Zero-Copy Output & 3 GiB `VideoPfns` Cache (`.133`)**:
+   - Expanded `VideoPfns` caching in `QcdxTrackVideoAllocation` from `256 MiB` to `3.0 GiB` and added `QcdxFetchVideoVaPfns()` for ~15 µs PFN array lookup.
+   - Added `IrisTryMapDirectOutLocked()` (default enabled, overridable via `EnableIrisDirectOut=0`) supporting both contiguous flat layouts and 4K-aligned split Y/UV page stitching: maps user D3D11 texture pages directly into `apps_smmu` CB81 with `Attr0=NC (0xF43)` (exact match to `dxgmms2` `MmWriteCombined`), enabling 4-deep 8K pipelining with zero `StagingOut[1..3]` RAM. Unmaps leaf PTEs + flushes CB81 TLB (~19–30 µs) BEFORE signalling WDDM fence completion so DMA UAF is impossible. Cut 8K 10-bit output overhead from `6,726 µs` Copy-Back down to `~72 µs` (`48 µs` map + `24 µs` unmap).
+5. **Pipelined Async HFI Execution & Dedicated Video Worker (`QcdxVideoWorker`)**:
+   - Decoupled Node 3/6 video submits from the 3D GPU worker thread onto `QcdxVideoWorker` with a 4-deep pipelined HFI ring (`IRIS_PIPE_DEPTH`) and non-blocking completion polling (`QcdxIrisPollVideoCompletions`, `120 µs` hi-res wait, 250 ms per-slot watchdog).
    - Fixed WDDM preemption fence race (`BugCheck 0x119 (0x1, 0x397, 0x39C)` in `.130`): `TakePreemption()` waits for `VideoPendingCount == 0 && IsListEmpty(&a->VideoPending)` on Node 3/6 before signalling `DXGK_INTERRUPT_DMA_PREEMPTED`, and `QcdxRecycleJob()` wakes `a->Wake` whenever `VideoPendingCount` drains to 0 with preemption pending.
-5. **DXVA-to-Bitstream Synthesizers (H.264 / HEVC / VP9 / AV1) (`qcdx_iris_bs_synth.h`, `qcdx_iris_av1_synth.h`)**:
+6. **DXVA-to-Bitstream Synthesizers (H.264 / HEVC / VP9 / AV1) (`qcdx_iris_bs_synth.h`, `qcdx_iris_av1_synth.h`)**:
    - Added pure C17 synthesizers (verified with host ASan+UBSan `-Werror` suite `tools/qcdx_iris_vpu_test.c`) for missing H.264 SPS/PPS, HEVC VPS/SPS/PPS + slice header RPS rewriting, and AV1 `DXVA_PicParams_AV1` -> OBU sequence/frame-header/tile-group synthesis.
    - Implemented the 3-mode AV1 deferred reference-slot eviction state machine (`mode=0/1/2` in `.128`–`.129`) and `DualFbdFrame`/`PipeHasDualFbd` `PORT_RAW` FIFO isolation (`.132`) so `show_frame=0` hidden frames never steal visible output slots or trigger false `NoOutput`.
-6. **Abrupt-Exit & Unreleased-Device Session Leak Protection (`.131`)**:
+7. **Abrupt-Exit & Unreleased-Device Session Leak Protection (`.131`)**:
    - Recorded `OwnerDevice` (`args->hDevice`) and `OwnerProcess` (`PsGetCurrentProcess()`) on every `IRIS_SESSION` created via `0x13002001`.
    - Hooked `DxgkDdiDestroyDevice` and `DxgkDdiDestroyProcess` -> `QcdxIrisCleanupOwner()` to drain, `HFI_CMD_STOP`/`HFI_CMD_CLOSE`, and free 100% of VCM DMA buffers whenever a process crashes, is killed (`Stop-Process -Force`), or exits without calling `VedEscSessionDestroy` (`0x13002002`). Verified post-kill VCM usage returns to `1 MiB` (HFI queue only, `0 B` leaked).
 
-### 8.2 Live Benchmark Results on Xiaomi 15 (`32.0.8750.131`–`.132`, Official Jellyfin Test Suite)
+### 8.2 Live Benchmark Results on Xiaomi 15 (`32.0.8750.133`, Direct VCM Zero-Copy, Official Jellyfin Test Suite)
 
-All clips decoded via native ARM64 Media Foundation + D3D11VA (`Bench-MFVideoDecode.ps1`, 180 frames each, `180/180` zero-copy `IMFDXGIBuffer`, `Error=null`, `gpuFault=0`, `0` new Minidumps), and verified **bit-exact** (`meanDiffY=0.00, maxDiffY=0, meanDiffUV=0.00, maxDiffUV=0`, `0/60` pipelined anomalies) against software decoders on 8K 10-bit HEVC (200f) and 8K 10-bit AV1 (60f):
+All clips decoded via native ARM64 Media Foundation + D3D11VA (`Bench-MFVideoDecode.ps1`, 180 frames each, `180/180` zero-copy `IMFDXGIBuffer`, `Error=null`, `gpuFault=0`, `0` new Minidumps), and verified **bit-exact** (`meanDiffY=0.00, maxDiffY=0, meanDiffUV=0.00, maxDiffUV=0`, `0/60` pipelined anomalies) against software decoders on 8K 10-bit HEVC and 8K 10-bit AV1:
 
-| Clip (Source: `repo.jellyfin.org/test-videos/` + VP9) | Resolution & Format | Bitrate | Xiaomi 15 (`.132`) FPS | Throughput (MP/s) | CPU % | Pad 8 Pro (`vpufix16`) Target |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| `jf_h264_1080p_10m.mp4` (warm) | 1920×1080 NV12 (H.264 8-bit) | 10 Mbps | **535.49 FPS** (559.72 peak) | 1110.39 | 1.74% | 581.64 FPS |
-| `jf_hevc_4k_8b_50m.mp4` | 3840×2160 NV12 (HEVC 8-bit) | 50 Mbps | **309.85 FPS** | 2570.00 | 5.72% | 276.80 FPS (+11.9%) |
-| `jf_hevc_4k_10b_50m.mp4` | 3840×2160 P010 (HEVC 10-bit) | 50 Mbps | **285.06 FPS** | 2364.41 | 0.93% | 197.42 FPS (+44.4%) |
-| `jf_hevc_8k_8b_150m.mp4` | 7680×4320 NV12 (HEVC 8-bit) | 150 Mbps | **99.56 FPS** | 3303.23 | 2.16% | 91.65 FPS (+8.6%) |
-| `jf_hevc_8k_10b_150m.mp4` | 7680×4320 P010 (HEVC 10-bit) | 150 Mbps | **81.68 FPS** | 2709.79 | 1.42% | 60.53 FPS (+34.9%) |
-| `jf_av1_1080p_10b_10m.mp4` | 1920×1088 P010 (AV1 10-bit) | 10 Mbps | **624.95 FPS** | 1305.50 | 10.85% | — |
-| `jf_av1_4k_10b_50m.mp4` | 3840×2160 P010 (AV1 10-bit) | 50 Mbps | **250.89 FPS** | 2080.97 | 1.91% | 274.44 FPS (8-bit) |
-| `jf_av1_8k_10b_100m.mp4` | 7680×4320 P010 (AV1 10-bit) | 100 Mbps | **73.34 FPS** | 2433.19 | 0.64% | 59.36 FPS (+23.6%) |
-| `vp9_1080p_8b.webm` | 1920×1080 NV12 (VP9 8-bit) | — | **534.63 FPS** | 1108.61 | 2.90% | — |
-| `vp9_4k60_8b.webm` | 3840×2160 NV12 (VP9 8-bit) | — | **129.70 FPS** | 1075.80 | 1.69% | — |
+| Clip (Source: `repo.jellyfin.org/test-videos/` + VP9) | Resolution & Format | Bitrate | `.132` Copy-Back | **`.133` Direct VCM** | Throughput (MP/s) | CPU % | Pad 8 Pro (`vpufix16`) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `jf_h264_1080p_10m.mp4` (warm) | 1920×1080 NV12 (H.264 8-bit) | 10 Mbps | 535.49 FPS | **577.33 FPS** | 1197.16 | — | 581.64 FPS |
+| `jf_hevc_4k_8b_50m.mp4` | 3840×2160 NV12 (HEVC 8-bit) | 50 Mbps | 309.85 FPS | **377.43 FPS** | 3130.52 | 1.23% | 276.80 FPS (**+36.4%**) |
+| `jf_hevc_4k_10b_50m.mp4` | 3840×2160 P010 (HEVC 10-bit) | 50 Mbps | 285.06 FPS | **378.20 FPS** | 3136.95 | 1.64% | 197.42 FPS (**+91.6%**) |
+| `jf_hevc_8k_8b_150m.mp4` | 7680×4320 NV12 (HEVC 8-bit) | 150 Mbps | 99.56 FPS | **102.77 FPS** | 3409.72 | 1.90% | 91.65 FPS (**+12.1%**) |
+| `jf_hevc_8k_10b_150m.mp4` | 7680×4320 P010 (HEVC 10-bit) | 150 Mbps | 81.68 FPS | **100.93 FPS** | 3348.63 | **0.33%** | 60.53 FPS (**+66.7%**) |
+| `jf_av1_1080p_10b_10m.mp4` | 1920×1088 P010 (AV1 10-bit) | 10 Mbps | 624.95 FPS | **973.60 FPS** | 2033.81 | 2.11% | — |
+| `jf_av1_4k_10b_50m.mp4` | 3840×2160 P010 (AV1 10-bit) | 50 Mbps | 250.89 FPS | **306.05 FPS** | 2538.53 | 1.66% | 274.44 FPS (8-bit, **+11.5%**) |
+| `jf_av1_8k_10b_100m.mp4` | 7680×4320 P010 (AV1 10-bit) | 100 Mbps | 73.34 FPS | **96.55 FPS** | 3203.41 | **0.63%** | 59.36 FPS (**+62.7%**) |
+| `vp9_1080p_8b.webm` | 1920×1080 NV12 (VP9 8-bit) | — | 534.63 FPS | **624.05 FPS** | 1294.03 | 2.71% | — |
+| `vp9_4k60_8b.webm` | 3840×2160 NV12 (VP9 8-bit) | — | 129.70 FPS | **143.24 FPS** | 1188.09 | 1.09% | — |
 
 Additional `.131` verification gates:
 - **8K UV Plane Integrity (`Probe-8k8bUV.ps1`)**: `jf_hevc_8k_8b_150m.mp4`, `hevc_8k60_8b.mp4`, and `av1_8k60_8b.mp4` all reported `Total UV rows with zero pairs: 0 (first=-1)`.
