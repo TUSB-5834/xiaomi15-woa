@@ -279,3 +279,54 @@ Implemented and live-verified on Xiaomi 15 (`oem70.inf`, `fault=0`, `Minidumps=5
 - `VideoDecodeProbe.exe`: PASS
 - `VideoEncodeProbe.exe hevc10 3840 2160 60`: PASS (**120.64 FPS**, `fed=60 got=60`)
 - `QcdxTraceDump.exe`: `gpuFault=0x00000000`, `lastFailed=0x00000000`, `fault=0`, `Minidumps=5`.
+
+---
+
+## 6. Live-Verified Batch 2 Results (`32.0.8750.154` — Adreno 830 Hardware Multi-Ring RB0–RB3 & Fine-Grained Preemption)
+
+### 6.1 Architecture & Implementation Summary
+Implemented full 4-ring hardware priority scheduling (`RB0` highest .. `RB3` lowest) and mid-IB1 Drawcall/Dispatch hardware preemption in open-source `qcdxkm8750.sys`:
+- **Protocol & Privileged GPU VA Layout** (`sources/woa-oneplus-ace5-pro/src/qcom-gpu/preempt-protocol.h`):
+  - `4` hardware rings (`32 KiB` / `8192` DWORDs each) at `0x40040000..0x4005FFFF`.
+  - Per-ring `GPU_SMMU_INFO` (`4 KiB`, `0x40060000..0x40063FFF`), KMD postamble (`4 KiB`, `0x40070000`), `CP_ME_INIT` `PwrupReglist` (`4 KiB`, `0x40071000`), and `13.5 MiB` `PreemptRecord` (`0x40100000..0x438FFFFF`, strictly `< 0x44000000` privileged `AP[1]=0` kernel aperture and `< 15 MiB` Windows MDL limit).
+  - Per-ring memstore slots in `g->Memory` (`0x40000000`): RB0 retains legacy offsets (`+0/+8/+64/+68`), while RB1–RB3 and live per-ring `Ttbr0`/`CtxIdr` occupy dedicated 64-byte cache lines at `0x800..0x8FF`, updated atomically via `CP_MEM_WRITE` immediately after `CP_SMMU_TABLE_UPDATE` (`GpuBuildPageTablePreambleFull`).
+- **DIRQL Preemption State Machine** (`gpu.c`, `hardware.c`):
+  - Serialized under WDDM interrupt synchronization (`DxgkCbSynchronizeExecution` -> `PreemptTriggerDirql` / `PreemptIrqDirql`).
+  - Handles `A8XX_RBBM_INT_0_CP_SW` (`1u << 8`) and `CP_CACHE_FLUSH_TS` (`1u << 20`), programs `GMU_PWR_COL_PREEMPT_KEEPALIVE`, `CP_CONTEXT_SWITCH_SMMU_INFO`, `CP_CONTEXT_SWITCH_PRIV_NON_SECURE_RESTORE`, `CP_CONTEXT_SWITCH_NON_PRIV_RESTORE`, and triggers `CP_CONTEXT_SWITCH_CNTL (0x08C0)` with `PreemptLevel` (`1` = Drawcall/Dispatch boundary).
+  - **Critical Adreno 830 Hardware Discovery (`PwrupReglist` & `IB1LIST` Markers)**:
+    1. Leaving `CP_ME_INIT`'s `pwrup_reglist` buffer zeroed caused SQE to drop non-context GMEM/UCHE/SP/TPL1/GRAS/PC/VFD/RB registers (`RB_GC_GMEM_PROTECT`, `UCHE_CCHE_GC_GMEM_RANGE_MIN`, `SP_HLSQ_GC_GMEM_RANGE_MIN`, `RB_CCU/CMP_NC_MODE_CNTL`, etc.) upon the first hardware preemption, silently producing all-zero `(0,0,0,0)` DIRECT/3D/DWM output while Compute still passed. Populating the 3-section `GPU_PWRUP_REGLIST_HDR` (`IfpcListLen`, `PreemptionListLen`, `DynamicListLen` pipe-aperture triplets) in `PatchPwrupReglist()` completely resolved all DIRECT/3D/DWM rendering.
+    2. Wrapping IB1 execution with `CP_SET_MARKER(0x00D)` (`RM6_IB1LIST_START`) / `CP_SET_MARKER(0x00E)` (`RM6_IB1LIST_END`) on BOTH BR+BV threads is required for SQE to preempt mid-IB1 between dispatches/drawcalls rather than waiting for `CP_CONTEXT_SWITCH_YIELD` at the end of the IB1.
+- **WDDM Scheduler & Telemetry** (`qcdx_scheduler.c`, `qcdx_miniport.c`, `qcdx_adapter_info.c`, `qcdx_escape.c`):
+  - Per-ring `RingIrq[4]` completion queues eliminate head-of-line blocking between low-priority background work (`RB2`/`RB3`) and high-priority/DWM/Focus work (`RB0`/`RB1`), with out-of-order `Inflight` job retirement and per-`HwQueue` ring affinity.
+  - Advertises `DXGK_GRAPHICS_PREEMPTION_PRIMITIVE_BOUNDARY` and `DXGK_COMPUTE_PREEMPTION_DISPATCH_BOUNDARY` when multi-ring is active.
+  - Added `QCT_ESCAPE_DADA_PREEMPT_STATS` (`0x0000DD8C`, 224 bytes) telemetry surfaced in `QcdxTraceDump.exe` and `PreemptProbe.exe`.
+  - Registry gates under `HKLM\SYSTEM\CurrentControlSet\Services\qcdxkm8750\Parameters`: `EnableMultiRing` (default `1`), `PreemptLevel` (default `1`), `EnableIb1ListMarker` (default `1`), `PreemptTimeoutMs` (default `2000`).
+
+### 6.2 Live `PreemptProbe.exe` Benchmarks (Xiaomi 15 SM8750, BEFORE vs AFTER)
+
+**Standard Benchmark (`PreemptProbe.exe --trials 10 --iters 1500 --dispatches 32`):**
+
+| Scenario | `.151` BEFORE (Single-Ring RB0) | `.154` AFTER (`RB0..RB3`, `EnableIb1ListMarker=1`) | Improvement |
+|---|---:|---:|---:|
+| **COMPUTE (RB3) vs DIRECT_HIGH (RB0)** — Urgent `p50` | `41.668 ms` | **`1.177 ms`** | **35.4× faster (`-97.2%`)** |
+| **COMPUTE (RB3) vs DIRECT_HIGH (RB0)** — Urgent `p95` / `max` | `47.292 ms` | **`1.640 ms`** | **28.8× faster (`-96.5%`)** |
+| **COMPUTE (RB3) vs DIRECT_HIGH (RB0)** — Preempted | `0 / 10` | **`10 / 10 (100%)`** | Mid-IB1 dispatch preemption |
+| **DIRECT_NORMAL (RB1/2) vs DIRECT_HIGH (RB0)** — Urgent `p50` | `42.478 ms` | **`1.178 ms`** | **36.1× faster (`-97.2%`)** |
+| **DIRECT_NORMAL (RB1/2) vs DIRECT_HIGH (RB0)** — Urgent `p95` / `max` | `48.623 ms` | **`1.379 ms`** | **35.3× faster (`-97.2%`)** |
+| **DIRECT_NORMAL (RB1/2) vs DIRECT_HIGH (RB0)** — Preempted | `0 / 10` | **`10 / 10 (100%)`** | Mid-IB1 dispatch preemption |
+| Data Integrity (65,536 elements × all concurrent trials) | PASS | **PASS (100% exact)** | Zero save/restore corruption |
+
+**Heavy Stress Benchmark (`PreemptProbe.exe --trials 30 --iters 2000 --dispatches 64`, Solo Heavy = `172.2 ms` / `144.1 ms`):**
+- **COMPUTE (RB3) preempted by DIRECT_HIGH (RB0)**: Urgent `p50 = 1.359 ms`, `p95 = 1.832 ms`, `max = 1.928 ms` (vs `HeavyRemaining p50 = 131.13 ms` — **96.5× lower latency**), **`Preempted = 30/30`**, `DataIntegrity = PASS`.
+- **DIRECT_NORMAL (RB2) preempted by DIRECT_HIGH (RB1)**: Urgent `p50 = 1.354 ms`, `p95 = 1.960 ms`, `max = 2.019 ms` (vs `HeavyRemaining p50 = 130.88 ms`), **`Preempted = 30/30`**, `DataIntegrity = PASS`.
+- **KMD Telemetry (`QcdxTraceDump.exe`)**: All 4 rings live (`RINGS sub=[195, 4771, 49, 43]`, `done=[196, 4780, 50, 43]`), `trig=458`, `done=458`, `fault=0`, `timeout=0`, `avgUs=352`, `gpuFault=0x00000000`, `Minidumps=5` (0 BSODs).
+
+### 6.3 Full Zero-Regression Suite on `32.0.8750.154` (`EnableIb1ListMarker=1`)
+- `Dx12RenderVerify.exe`: PASS (`BG=(32,64,191,255)`, `Tri=(0,255,64,255)`)
+- `VkComputeProbe.exe`: PASS (`FillBuffer 64/64`, `ComputeShader 64/64`)
+- `DirectMLProbe.exe`: PASS (`Conv2D`, `MatMul`, `ElementWiseAdd`, `max_abs_err=0`)
+- `ComputeNodeProbe.exe`: PASS (`4096 UAV + 64x64 3D RTV`)
+- `VideoProcProbe.exe`: PASS (all 4 NV12->BGRA quadrants)
+- `VideoDecodeProbe.exe`: PASS (Iris VPU H.264 IDR decode)
+- `VideoEncodeProbe.exe`: PASS (`H.264 1080p 217.89 FPS`, `HEVC 1080p 211.78 FPS`)
+- `HwQueueBench.exe`: Vulkan `serial=69.7 µs/op, burst=42.1 µs/submit`; D3D12 `serial=53.1 µs/op, burst=23.5 µs/submit`.

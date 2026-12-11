@@ -126,6 +126,7 @@ static void zero_mem(void *p, size_t n) {
 static qct_escape_dada_dump_trace_t g_dump;
 static qct_escape_dada_dpu_info_t g_dpu;
 static qct_escape_dada_iris_info_t g_iris;
+static qct_escape_dada_preempt_stats_t g_preempt;
 static D3DKMT_ADAPTERINFO g_adapters[32];
 
 static int str_contains(const char *hay, const char *needle) {
@@ -258,6 +259,46 @@ void mainCRTStartup(void) {
             out_str(" submit="); out_dec(g_dump.submitCount);
             out_str(" fault="); out_dec(g_dump.faultCount);
             out_str("\r\n");
+
+            zero_mem(&g_preempt, sizeof(g_preempt));
+            g_preempt.hdr.headerSize = sizeof(qct_escape_header_t);
+            g_preempt.hdr.escapeCode = QCT_ESCAPE_DADA_PREEMPT_STATS;
+            g_preempt.hdr.status = 0xFFFFFFFFu;
+            D3DKMT_ESCAPE pesc;
+            zero_mem(&pesc, sizeof(pesc));
+            pesc.hAdapter = h;
+            pesc.Type = 0;
+            pesc.pPrivateDriverData = &g_preempt;
+            pesc.PrivateDriverDataSize = sizeof(g_preempt);
+            if (D3DKMTEscape(&pesc) >= 0 && g_preempt.hdr.status == 0u) {
+                out_str("      PREEMPT: multiRing="); out_dec(g_preempt.enableMultiRing);
+                out_str(" nrRings="); out_dec(g_preempt.nrRings);
+                out_str(" level="); out_dec(g_preempt.preemptLevel);
+                out_str(" curRing="); out_dec(g_preempt.curRing);
+                out_str(" state="); out_dec(g_preempt.preemptState);
+                out_str(" gfxGran="); out_dec(g_preempt.gfxPreemptGranularity);
+                out_str(" cmpGran="); out_dec(g_preempt.computePreemptGranularity);
+                out_str("\r\n");
+                out_str("      RINGS sub=[");
+                out_dec((uint32_t)g_preempt.ringSubmitCount[0]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringSubmitCount[1]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringSubmitCount[2]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringSubmitCount[3]); out_str("] done=[");
+                out_dec((uint32_t)g_preempt.ringCompletedFence[0]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringCompletedFence[1]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringCompletedFence[2]); out_str(",");
+                out_dec((uint32_t)g_preempt.ringCompletedFence[3]); out_str("]\r\n");
+                uint32_t avgUs = g_preempt.preemptCompleteCount
+                                 ? (uint32_t)(g_preempt.preemptTotalUs / g_preempt.preemptCompleteCount) : 0u;
+                out_str("      PREEMPT cnt: trig="); out_dec((uint32_t)g_preempt.preemptTriggerCount);
+                out_str(" done="); out_dec((uint32_t)g_preempt.preemptCompleteCount);
+                out_str(" fault="); out_dec((uint32_t)g_preempt.preemptFaultCount);
+                out_str(" timeout="); out_dec((uint32_t)g_preempt.preemptTimeoutCount);
+                out_str(" avgUs="); out_dec(avgUs);
+                out_str(" maxUs="); out_dec((uint32_t)g_preempt.preemptMaxUs);
+                out_str(" lastUs="); out_dec((uint32_t)g_preempt.lastPreemptUs);
+                out_str("\r\n");
+            }
 
             zero_mem(&g_dpu, sizeof(g_dpu));
             g_dpu.hdr.headerSize = sizeof(qct_escape_header_t);

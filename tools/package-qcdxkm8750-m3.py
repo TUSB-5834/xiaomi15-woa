@@ -785,6 +785,12 @@ def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tm
             ["-std=c17", "-Wall", "-Wextra", "-Werror"],
             ["d3d12.lib", "dxgi.lib", "dxguid.lib", "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
         ),
+        (
+            "PreemptProbe.c",
+            "PreemptProbe.exe",
+            ["-std=c17", "-Wall", "-Wextra", "-Werror"],
+            ["d3d12.lib", "dxgi.lib", "dxguid.lib", "gdi32.lib", "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
+        ),
     ]
 
     probes_manifest = {}
