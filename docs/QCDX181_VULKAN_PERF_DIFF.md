@@ -239,3 +239,43 @@ At `52 FPS` vs `56 FPS`, the gap is **`1.37 ms/frame` (`7.7%`)**. Based on stati
    - Test removing the `if (g_is_141_gsl)` guard in `gsl_proxy.c:493-495` (or gating it via a registry/env toggle for `m3_ab_vulkan_bench.ps1`) to compare `D3DKMTSubmitCommand` vs `D3DKMTSubmitCommandToHwQueue` directly on `181.0`.
 4. **Compiler / Target Tuning (`H2`):**
    - Test `qcgpu_proxy.c` `QCC_OPT_ASIC_CHIP_ID` (`0x44050001` vs `0x44050A20`/`0x44060020`) and report `SubmitsDelta / AppliedFlipsDlt` + `GpuUtilMedPct` in `m3_ab_vulkan_bench.ps1` so CPU/KMD-bound vs shader-ALU-bound regressions are distinguished automatically in every A/B run.
+
+---
+
+## 5. Live-Verified Batch 1 Results (`32.0.8750.151`, Xiaomi 15 SM8750 / Windows 11 `26300.9974`)
+
+### 5.1 H1 KMD + `gsl_proxy.c` Synchronization Optimizations (`32.0.8750.151`)
+Implemented and live-verified on Xiaomi 15 (`oem70.inf`, `fault=0`, `Minidumps=5`):
+- **KMD (`qcdx_scheduler.c`, `qcdx_miniport.c`)**:
+  - `QcdxInterruptComplete` coalesces `DXGK_INTERRUPT_MONITORED_FENCE_SIGNALED` per node (`hwQueueNodeMask`) and emits at most one `DxgkCbQueueDpc` per completion batch instead of per `IrqRecords` slot.
+  - `QcdxSubmitCommandToHwQueue` adds a zero-allocation immediate-idle fast-path for `QcdxDmaSignalFence` / `QcdxDmaNop` when `IrqRead == IrqWrite` and GPU hardware fence has already retired (`completed >= Submitted`), avoiding `QCDX_JOB` allocation, `Inflight` insertion, `CpuBarriers`, and `QcdxWorker` wakeup.
+  - `DpcRoutine` invokes `DxgkCbNotifyDpc` **first** to wake waiting user threads with minimal latency, retires MDL-free fast-path jobs inline at `DISPATCH_LEVEL` via `QcdxRetireFastDpc`, and only wakes `QcdxWorker` when pending/complex work exists or the 20 ms DCVS governor interval (`PerfLast >= 200000`) elapses.
+- **`gsl_proxy.c` (`181.0` `libgsluser_qcom.dll`)**:
+  - Added a 16-slot lock-free 4-state anonymous manual-reset Event Pool hooking `CreateEventA` / `WaitForSingleObject` / `CloseHandle` (gated by `QCDX_GSL_NO_EVPOOL=1` / `QCDX_GSL_PASSTHROUGH=1`), eliminating per-wait kernel Event creation/teardown in `d3dkmt_syncobj_wait_from_cpu` (`0x1802b1fb0`) while evicting handles on `WAIT_TIMEOUT` to prevent cross-wait races.
+
+**Live `HwQueueBench.exe` Comparison (500× serial submit+wait, awake GPU):**
+
+| Configuration | Vulkan `serial_submit_wait` avg | Vulkan `p50` | Vulkan `p95` | D3D12 `serial_exec_sig_wait` `p50` |
+|---|---:|---:|---:|---:|
+| `.150` + baseline `gsl_proxy` (`EVPOOL OFF`) | `66.2–67.4 µs` | `66.6–69.4 µs` | `72.7–79.8 µs` | `43.6–46.7 µs` |
+| `.151` + `QCDX_GSL_NO_EVPOOL=1` (KMD-only) | `59.5–59.6 µs` | `54.6–56.2 µs` | `72.7–85.3 µs` | `45.3–46.6 µs` |
+| **`.151` + `gsl_proxy` Event Pool (default)** | **`49.3 µs`** (**`-26%`**) | **`48.6 µs`** (**`-27%`**) | **`59.7 µs`** | **`43.1 µs`** |
+
+### 5.2 OpenCL 3.0 + CLML Live Verification
+- `QUALCOMM Snapdragon(TM) | OpenCL 3.0 QUALCOMM build: 897.0` (`Compiler E17.52.13.01`, `CUs=12`, `MaxWG=1024`, `GlobalMem=7542 MiB`, `LocalMem=32 KiB`, `Img=1`) works natively out-of-the-box.
+- Confirmed extensions: `cl_khr_fp16`, `cl_khr_subgroups`, `cl_qcom_ml_ops` (`clQueryMLInterfaceVersionsQCOM` resolves non-NULL), `cl_khr_d3d11_sharing`, `cl_khr_external_semaphore_dx_fence`.
+- Live kernel compile & execution verified (`maxErr=0.0`, FP32 FMA `84.8 GFLOPS`, FP16 FMA `104.0 GFLOPS`).
+
+### 5.3 WDDM 3.2 `NativeGpuFence` OS Gate Proof (`dxgkrnl.sys` `26300.9974`)
+- KMD `qcdxkm8750.sys` implements `GUID_WDDM_INTERFACE_FEATURE` v2 (`QueryFeatureSupport2`), `DXGKQAITYPE_NATIVE_FENCE_CAPS` (`case 37`), `D3DKMDT_STANDARDALLOCATION_FENCESTORAGE`, and all 8 `DxgkDdi*NativeFence*` DDIs (active when `EnableNativeGpuFence=1`).
+- Disassembly of live `C:\Windows\System32\drivers\dxgkrnl.sys` (`26300.9974`) confirms `DXGFEATUREMANAGER::IsFeatureSupportedByOs` (`0x14020ebd8`) hardcodes `cmp w2, #0x25 (DXGK_FEATURE_NATIVE_FENCE) -> b.eq 0x14020ec38 (mov w0, #0)`, causing `0x14039e358 (cbz w27)` to unconditionally return `Result.Enabled = 0` before any registry override. KMD keeps `NativeGpuFence` negotiation intact so newer Windows builds that lift this OS gate activate it automatically.
+
+### 5.4 Full Zero-Regression Verification on `32.0.8750.151`
+- `VkComputeProbe.exe`: PASS (`64/64`)
+- `Dx12RenderVerify.exe`: PASS
+- `DirectMLProbe.exe`: PASS (all 3 operator classes, `max_abs_err=0`)
+- `ComputeNodeProbe.exe`: PASS (`D2C=1 C2D=1 Done=1`)
+- `VideoProcProbe.exe`: PASS (all 4 NV12->BGRA quadrants)
+- `VideoDecodeProbe.exe`: PASS
+- `VideoEncodeProbe.exe hevc10 3840 2160 60`: PASS (**120.64 FPS**, `fed=60 got=60`)
+- `QcdxTraceDump.exe`: `gpuFault=0x00000000`, `lastFailed=0x00000000`, `fault=0`, `Minidumps=5`.

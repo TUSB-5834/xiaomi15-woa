@@ -398,6 +398,8 @@ def build_arm64x_proxies(
     k32_def = proxy_tmp / "kernel32.def"
     k32_def.write_text(
         "LIBRARY kernel32.dll\nEXPORTS\n"
+        "CloseHandle\n"
+        "CreateEventA\n"
         "DisableThreadLibraryCalls\n"
         "GetEnvironmentVariableW\n"
         "GetModuleFileNameW\n"
@@ -406,12 +408,14 @@ def build_arm64x_proxies(
         "GetProcAddress\n"
         "LoadLibraryExW\n"
         "LoadLibraryW\n"
+        "ResetEvent\n"
         "Sleep\n"
         "TlsAlloc\n"
         "TlsFree\n"
         "TlsGetValue\n"
         "TlsSetValue\n"
         "VirtualProtect\n"
+        "WaitForSingleObject\n"
     )
     k32_arm64 = proxy_tmp / "k32_arm64.lib"
     k32_ec = proxy_tmp / "k32_ec.lib"
@@ -774,6 +778,12 @@ def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tm
             "NativeFenceProbe.exe",
             ["-std=c17", "-Wall", "-Wextra", "-Werror"],
             ["gdi32.lib", "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
+        ),
+        (
+            "HwQueueBench.c",
+            "HwQueueBench.exe",
+            ["-std=c17", "-Wall", "-Wextra", "-Werror"],
+            ["d3d12.lib", "dxgi.lib", "dxguid.lib", "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
         ),
     ]
 

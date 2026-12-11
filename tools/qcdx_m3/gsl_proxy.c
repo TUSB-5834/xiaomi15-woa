@@ -57,6 +57,10 @@ __declspec(dllimport) HMODULE WINAPI LoadLibraryExW(LPCWSTR lpLibFileName, HANDL
 __declspec(dllimport) HMODULE WINAPI LoadLibraryW(LPCWSTR lpLibFileName);
 __declspec(dllimport) BOOL WINAPI VirtualProtect(LPVOID lpAddress, size_t dwSize, DWORD flNewProtect, DWORD *lpflOldProtect);
 __declspec(dllimport) void WINAPI Sleep(DWORD dwMilliseconds);
+__declspec(dllimport) HANDLE WINAPI CreateEventA(LPVOID lpEventAttributes, BOOL bManualReset, BOOL bInitialState, LPCSTR lpName);
+__declspec(dllimport) BOOL WINAPI ResetEvent(HANDLE hEvent);
+__declspec(dllimport) BOOL WINAPI CloseHandle(HANDLE hObject);
+__declspec(dllimport) DWORD WINAPI WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds);
 
 #define GSL_CHIPID_ADRENO_830_R1        0x44050001u
 /*
@@ -100,11 +104,30 @@ typedef struct qcom_gsl_layout {
     uint32_t iat_rva;
     uint32_t auxiat_rva;
     uint32_t auxcopy_rva;
+    uint32_t create_ev_iat_rva;
+    uint32_t create_ev_aux_rva;
+    uint32_t create_ev_copy_rva;
+    uint32_t close_h_iat_rva;
+    uint32_t close_h_aux_rva;
+    uint32_t close_h_copy_rva;
+    uint32_t wait_obj_iat_rva;
+    uint32_t wait_obj_aux_rva;
+    uint32_t wait_obj_copy_rva;
 } qcom_gsl_layout_t;
 
 static const qcom_gsl_layout_t k_gsl_layouts[] = {
-    { 0x00759000u, 0x005C1098u, 0x00748098u, 0x00747258u }, /* 32.0.181.0 (v2026.10.1) */
-    { 0x00597000u, 0x00404068u, 0x00587068u, 0x00586C10u }, /* 32.0.141.0 (SM8750 bundle) */
+    {
+        0x00759000u, /* 32.0.181.0 (v2026.10.1) */
+        0x005C1098u, 0x00748098u, 0x00747258u, /* GetProcAddress */
+        0x005C1160u, 0x00748160u, 0x00747320u, /* CreateEventA */
+        0x005C1150u, 0x00748150u, 0x00747310u, /* CloseHandle */
+        0x005C11D8u, 0x007481D8u, 0x00747398u, /* WaitForSingleObject */
+    },
+    {
+        0x00597000u, /* 32.0.141.0 (SM8750 bundle) */
+        0x00404068u, 0x00587068u, 0x00586C10u,
+        0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+    },
 };
 
 /* Verified against libgsluser.dll 0x180018c90 (32 bytes) */
@@ -222,8 +245,31 @@ static volatile uint32_t g_reserved_pq = 0;
 static pq_track_slot_t g_pq_slots[MAX_TRACKED_PQ];
 static int g_passthrough = 0;
 static int g_reserve_zero = 0;
+static int g_no_evpool = 0;
 static int g_hook_ok = 0; /* fail closed: never run libgsluser_qcom.dll unproxied */
 static int g_is_141_gsl = 0;
+
+/*
+ * Lock-free anonymous manual-reset Event pool for 181.0 libgsluser_qcom.dll!0x1802b1fb0
+ * (d3dkmt_syncobj_wait_from_cpu), which otherwise calls CreateEventA + CloseHandle on
+ * every finite-timeout wait.
+ *
+ * State machine per slot:
+ *   0 = empty (h == NULL)
+ *   1 = idle  (h != NULL, already reset and ready to borrow)
+ *   2 = borrowed (in-flight wait; NOT yet observed WAIT_OBJECT_0)
+ *   3 = borrowed & signaled (WaitForSingleObject returned WAIT_OBJECT_0, so dxgkrnl has
+ *       already completed & released its event reference -> safe to ResetEvent & reuse)
+ * If CloseHandle runs while state == 2 (WAIT_TIMEOUT or D3DKMT error), the slot is evicted
+ * and real CloseHandle is called so a delayed kernel signal can never wake another wait.
+ */
+#define EV_POOL_SIZE 16u
+typedef struct ev_pool_slot {
+    HANDLE h;
+    volatile LONG state;
+} ev_pool_slot_t;
+
+static ev_pool_slot_t g_ev_pool[EV_POOL_SIZE];
 
 static LONG atomic_cmpxchg(volatile LONG *dst, LONG exch, LONG comp) {
     __atomic_compare_exchange_n(dst, &comp, exch, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -534,6 +580,92 @@ static FARPROC WINAPI hooked_GetProcAddress(HMODULE hModule, LPCSTR lpProcName) 
     return real_proc;
 }
 
+static HANDLE WINAPI hooked_CreateEventA(LPVOID lpAttr, BOOL bManualReset, BOOL bInitialState, LPCSTR lpName) {
+    if (g_passthrough || g_no_evpool || lpAttr != NULL || !bManualReset || bInitialState || lpName != NULL) {
+        return CreateEventA(lpAttr, bManualReset, bInitialState, lpName);
+    }
+    for (uint32_t i = 0; i < EV_POOL_SIZE; i++) {
+        if (atomic_cmpxchg(&g_ev_pool[i].state, 2, 1) == 1) {
+            return g_ev_pool[i].h;
+        }
+    }
+    for (uint32_t i = 0; i < EV_POOL_SIZE; i++) {
+        if (atomic_cmpxchg(&g_ev_pool[i].state, 2, 0) == 0) {
+            HANDLE h = CreateEventA(NULL, TRUE, 0, NULL);
+            if (!h) {
+                __atomic_store_n(&g_ev_pool[i].state, 0, __ATOMIC_RELEASE);
+                return NULL;
+            }
+            g_ev_pool[i].h = h;
+            return h;
+        }
+    }
+    return CreateEventA(NULL, TRUE, 0, NULL);
+}
+
+static DWORD WINAPI hooked_WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds) {
+    DWORD rc = WaitForSingleObject(hHandle, dwMilliseconds);
+    if (rc == 0u && hHandle && !g_passthrough && !g_no_evpool) {
+        for (uint32_t i = 0; i < EV_POOL_SIZE; i++) {
+            if (__atomic_load_n(&g_ev_pool[i].state, __ATOMIC_ACQUIRE) == 2 &&
+                g_ev_pool[i].h == hHandle) {
+                __atomic_store_n(&g_ev_pool[i].state, 3, __ATOMIC_RELEASE);
+                break;
+            }
+        }
+    }
+    return rc;
+}
+
+static BOOL WINAPI hooked_CloseHandle(HANDLE hObject) {
+    if (hObject && !g_passthrough && !g_no_evpool) {
+        for (uint32_t i = 0; i < EV_POOL_SIZE; i++) {
+            LONG st = __atomic_load_n(&g_ev_pool[i].state, __ATOMIC_ACQUIRE);
+            if ((st == 2 || st == 3) && g_ev_pool[i].h == hObject) {
+                if (st == 3 && ResetEvent(hObject)) {
+                    __atomic_store_n(&g_ev_pool[i].state, 1, __ATOMIC_RELEASE);
+                    return TRUE;
+                }
+                g_ev_pool[i].h = NULL;
+                __atomic_store_n(&g_ev_pool[i].state, 0, __ATOMIC_RELEASE);
+                return CloseHandle(hObject);
+            }
+        }
+    }
+    return CloseHandle(hObject);
+}
+
+static int install_iat_slot_hook(uint8_t *base, uint32_t iat_rva, uint32_t aux_rva, uint32_t auxcopy_rva,
+                                 void *expected_fn, void *hook_fn) {
+    if (!iat_rva) return 0;
+    void **iat_slot = (void **)(base + iat_rva);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (expected_fn && *iat_slot != expected_fn) return 0;
+#else
+    (void)expected_fn;
+#endif
+    DWORD old_prot = 0;
+    if (!VirtualProtect(iat_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
+        return 0;
+    }
+    *iat_slot = hook_fn;
+    VirtualProtect(iat_slot, sizeof(void *), old_prot, &old_prot);
+#if defined(__x86_64__) || defined(_M_X64)
+    if (!aux_rva || !auxcopy_rva) return 0;
+    void *exit_thunk = *(void *const *)(base + auxcopy_rva);
+    void **aux_slot = (void **)(base + aux_rva);
+    if (!exit_thunk || !VirtualProtect(aux_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
+        return 0;
+    }
+    *aux_slot = exit_thunk;
+    VirtualProtect(aux_slot, sizeof(void *), old_prot, &old_prot);
+#else
+    (void)aux_rva;
+    (void)auxcopy_rva;
+#endif
+    return 1;
+}
+
 static void install_gsl_qai_hook(HMODULE mod) {
     uint8_t *base = (uint8_t *)mod;
     if (*(const uint16_t *)base != 0x5A4Du) return;
@@ -550,33 +682,26 @@ static void install_gsl_qai_hook(HMODULE mod) {
     if (!lay) return;
     g_is_141_gsl = (size_of_image == 0x00597000u);
 
-    void **iat_slot = (void **)(base + lay->iat_rva);
-#if defined(__aarch64__) || defined(_M_ARM64)
-    /* Native ARM64 view: the slot must already hold the resolved GetProcAddress. */
-    if (*iat_slot != (void *)&GetProcAddress) return;
-#endif
-    DWORD old_prot = 0;
-    if (VirtualProtect(iat_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
-        *iat_slot = (void *)&hooked_GetProcAddress;
-        VirtualProtect(iat_slot, sizeof(void *), old_prot, &old_prot);
-        g_hook_ok = 1;
-    }
+    g_hook_ok = install_iat_slot_hook(
+        base, lay->iat_rva, lay->auxiat_rva, lay->auxcopy_rva,
+        (void *)&GetProcAddress, (void *)&hooked_GetProcAddress
+    );
 
-#if defined(__x86_64__) || defined(_M_X64)
-    /*
-     * In an x64/ARM64EC process, libgsluser_qcom.dll (ARM64X) executes ARM64EC code
-     * which calls [AuxIAT] -> AuxIATCopy ($iexit_thunk at 0x1805a29f0) -> reads [IAT]
-     * and dispatches to our x64 hooked_GetProcAddress via __os_arm64x_dispatch_call_no_redirect.
-     */
-    void *exit_thunk = *(void *const *)(base + lay->auxcopy_rva);
-    void **aux_slot = (void **)(base + lay->auxiat_rva);
-    if (exit_thunk && VirtualProtect(aux_slot, sizeof(void *), PAGE_READWRITE, &old_prot)) {
-        *aux_slot = exit_thunk;
-        VirtualProtect(aux_slot, sizeof(void *), old_prot, &old_prot);
-    } else {
-        g_hook_ok = 0;
+    if (g_hook_ok && !g_passthrough && !g_no_evpool &&
+        lay->create_ev_iat_rva && lay->close_h_iat_rva && lay->wait_obj_iat_rva) {
+        (void)install_iat_slot_hook(
+            base, lay->create_ev_iat_rva, lay->create_ev_aux_rva, lay->create_ev_copy_rva,
+            (void *)&CreateEventA, (void *)&hooked_CreateEventA
+        );
+        (void)install_iat_slot_hook(
+            base, lay->wait_obj_iat_rva, lay->wait_obj_aux_rva, lay->wait_obj_copy_rva,
+            (void *)&WaitForSingleObject, (void *)&hooked_WaitForSingleObject
+        );
+        (void)install_iat_slot_hook(
+            base, lay->close_h_iat_rva, lay->close_h_aux_rva, lay->close_h_copy_rva,
+            (void *)&CloseHandle, (void *)&hooked_CloseHandle
+        );
     }
-#endif
 }
 
 static void ensure_real_gsl_loaded(void) {
@@ -597,6 +722,10 @@ static void ensure_real_gsl_loaded(void) {
     env_len = GetEnvironmentVariableW(L"QCDX_GSL_RESERVE_ZERO", env_buf, 16);
     if (env_len > 0 && env_buf[0] == L'1') {
         g_reserve_zero = 1;
+    }
+    env_len = GetEnvironmentVariableW(L"QCDX_GSL_NO_EVPOOL", env_buf, 16);
+    if (env_len > 0 && env_buf[0] == L'1') {
+        g_no_evpool = 1;
     }
 
     WCHAR path[MAX_PATH];
