@@ -54,6 +54,9 @@ OFFICIAL_SYSTEM32_FILES = (
     ("qcdx8480\\qcgpuarm64xcompilercore.DLL", "qcgpuarm64xcompilercore_qcom.DLL"),
     ("qcdx8480\\libgsluser.dll", "libgsluser_qcom.dll"),
     ("qcdx8480\\qcegparm64x.dll", "qcegparm64x.dll"),
+    ("qcdx8480\\qcvidencarm64xum.DLL", "qcvidencarm64xum.DLL"),
+    ("qcdx8480\\qcvidencarm64xmfth2648480.DLL", "qcvidencarm64xmfth2648480.DLL"),
+    ("qcdx8480\\qcvidencarm64xmfthevc8480.DLL", "qcvidencarm64xmfthevc8480.DLL"),
     ("qcdx8480\\OpenCL.dll", "OpenCL.dll"),
     ("qcdx8480\\vulkan-1.dll", "vulkan-1.dll"),
     ("qcdx8480\\vulkaninfo.exe", "vulkaninfo.exe"),
@@ -80,6 +83,7 @@ WINDOWS_M3_SCRIPTS = (
     "m3_cleanup_stale_bins.ps1",
     "m3_ab_vulkan_bench.ps1",
     "m3_feature_toggle.ps1",
+    "m3_register_qcom_enc_mft.ps1",
 )
 
 SWITCH_PS1 = r"""param(
@@ -302,6 +306,9 @@ UMD_DIR_OVERRIDE_SYSTEM32 = (
     ("qcgpuarm64xcompilercore.dll", "qcgpuarm64xcompilercore_qcom.DLL"),
     ("libgsluser.dll", "libgsluser_qcom.dll"),
     ("qcegparm64x.dll", "qcegparm64x.dll"),
+    ("qcvidencarm64xum.dll", "qcvidencarm64xum.DLL"),
+    ("qcvidencarm64xmfth2648480.dll", "qcvidencarm64xmfth2648480.DLL"),
+    ("qcvidencarm64xmfthevc8480.dll", "qcvidencarm64xmfthevc8480.DLL"),
 )
 
 
@@ -754,6 +761,13 @@ def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tm
             ["-std=c17", "-Wall", "-Wextra", "-Werror"],
             ["d3d11.lib", "dxgi.lib", "dxguid.lib", "gdi32.lib",
              "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
+        ),
+        (
+            "VideoEncodeProbe.c",
+            "VideoEncodeProbe.exe",
+            ["-std=c17", "-Wall", "-Wextra", "-Werror"],
+            ["d3d11.lib", "dxgi.lib", "dxguid.lib", "mfplat.lib", "mfuuid.lib", "ole32.lib",
+             "gdi32.lib", "kernel32.lib", "libucrt.lib", "libcmt.lib", "libvcruntime.lib"],
         ),
         (
             "NativeFenceProbe.c",

@@ -499,3 +499,59 @@ Additional `.131` verification gates:
 - **8K UV Plane Integrity (`Probe-8k8bUV.ps1`)**: `jf_hevc_8k_8b_150m.mp4`, `hevc_8k60_8b.mp4`, and `av1_8k60_8b.mp4` all reported `Total UV rows with zero pairs: 0 (first=-1)`.
 - **Abrupt-Kill VCM Leak Check**: Killing `Bench-MFVideoDecode.ps1` (`Stop-Process -Force`) mid-`jf_av1_8k_10b_100m.mp4` decode immediately recovered to `jf_hevc_8k_10b_150m.mp4` (`60/60 DXGI`, `Error=null`), with `0xF7` VCM `usedMiB = 1 MiB` (persistent HFI queue only, `0 B` leaked, peak `1491 MiB`).
 - **Regression Probes**: `VideoDecodeProbe.exe`, `ComputeNodeProbe.exe`, `VideoProcProbe.exe`, and `DirectMLProbe.exe` all `RC=0 PASS`.
+
+---
+
+## 9. Stage 3 Hardware Video Encode (`32.0.8750.136`–`.147`, H.264 / HEVC 8-bit / HEVC 10-bit P010)
+
+Completed end-to-end hardware video encoding on Xiaomi 15 (`dada`, SM8750-AB / Iris VPU35 `vpu35_4v.mbn`) using the untouched Qualcomm Media Foundation MFT stack (`qcvidencarm64xum.DLL`, `qcvidencarm64xmfth2648480.DLL`, `qcvidencarm64xmfthevc8480.DLL`) and open-source `qcdxkm8750.sys`, verified via standalone ARM64 probe `tools/qcdx_m3/VideoEncodeProbe.c`.
+
+### 9.1 Verified Qualcomm Encode MFT Wire Contract (`qcvidencarm64xum.DLL` + `qcvidencarm64xmft*8480.DLL`)
+
+1. **Node 6 (`VIDEO_ENCODE`) Escape Routing & Session Setup (`0x1600xxxx`)**:
+   - `QcdxIrisPopulateAdapterVideoInfo()` advertises `encCodecMask = 0x13` (`H264 | HEVC_8BIT | HEVC_10BIT`), `encColorMask = 0x0B` (`NV12 | P010 | NV12_UBWC`), and **never** advertises AV1 encode (`0x40`) or registers `qcvidencarm64xmftAV18480.DLL` (`vpu35_4v.mbn` does not include AV1 encode IP).
+   - `0x16002001` (`SessionCreate`) -> `0x16001003` (`VedEscEncGetExtCaps`) -> `0x16002003` (`propId=0x4001` `SESSION_DESCRIPTOR` / `propId=0x4002` `ENC_FULL_CONFIG`) -> `0x16002004` (`propId=0x4002` returning 4 × `0x108`-byte `QCT_VED_BUF_REQMT` slots).
+2. **`VedCmdProcessFrame_Encode` (`0x1003`, `0x408` B) Exact Field Layout**:
+   - `+0x40`: `uint64 timestamp` (PTS in 100 ns units).
+   - `+0x48`: `inYuv.gpuVa` (`u64`), `+0x50`: `inYuv.offset` (`u32`).
+   - `+0x68`: `inUv.gpuVa` (`u64`), `+0x70`: `inUv.offset` (`u32`).
+   - `+0x88`: `width` (`u32`), `+0x8C`: `height` (`u32`).
+   - `+0x98`: `outBs.gpuVa` (`u64`), `+0xA0`: `outBs.offset` (`u32`), `+0xB8`: `outBs.size` (`u32`).
+   - **`+0x118`: `uint64 inputCookie`** (`qcvidencarm64xum.DLL` `0x18001d04c..0x18001d06c`): opaque per-frame input sample cookie that KMD **must** echo in `DX_VED_EVT_ENCODE_DONE.reconStatsCookie`.
+   - `+0x368`: `frameType` / force-IDR (`u8`), `+0x390`: `encFlags` (`u32`).
+3. **`DX_VED_EVT_ENCODE_DONE` (`evtType=2`, `0x190` B at `esc+0x88`) Critical MFT Invariants**:
+   - **`flags (+0x00 / esc+0x88) = 0x7`**: `bit 0` (`outputDataReady`) `|` `bit 1` (`outputBufferReleased`) `|` `bit 2` (`inputBufferReleased`). Omitting `bit 1` prevents `qcvidencarm64xum.DLL` `HandleBufferDone` (`0x180022570..0x1800228d0`) from releasing the encoded output buffer to the MFT.
+   - **`outputBfr (+0x08 / esc+0x90)` and `metaCookie (+0x88 / esc+0x110)`**: both must equal `outBs.gpuVa` so `qcvidencarm64xum.DLL` (`0x180022878..0x1800229b0`) matches and dequeues the pending output node.
+   - **`frameType (+0x34 / esc+0xBC)`** (`qcvidencarm64xmfth2648480.DLL` `0x1800de684..0x1800df5ec`):
+     - `0x01` = I-frame, `0x02` = P-frame, `0x04` = B-frame, **`0x08` = SKIPPED** (requires `filledLen == 0`, otherwise MFT returns `E_UNEXPECTED`), **`0x10` = IDR** (`MFSampleExtension_CleanPoint = 1`), `0x40` = CRA (`CleanPoint = 1`).
+   - **`inputBfr (+0x108 / esc+0x190)`**: `inYuv.gpuVa + inYuv.offset`.
+   - **`reconStatsCookie (+0x150 / esc+0x1D8)`**: must echo `0x1003 +0x118` `inputCookie` so `CQCVideoEncoderMft` (`0x1800df24c..0x1800df40c`) resolves the matching input sample in its pool and emits `METransformHaveOutput`.
+
+### 9.2 SM8750 `vpu35_4v.mbn` HFI Gen2 Encode Pipeline Invariants (`.144`–`.147`)
+
+1. **4-Slot Non-Colliding Encode Ring (`IRIS_ENC_SLOT EncPipe[IRIS_PIPE_DEPTH]`)**:
+   - Because `STAGE_2` lookahead keeps frames in flight inside firmware, reusing a single `StagingIn`/`StagingOut` IOVA causes firmware `vbuffer.c:770` (`VBUF_TRACK: attach buffer duplicated`).
+   - KMD allocates 4 independent `StagingIn[0..3]` + `StagingOut[0..3]` VCM buffers (`Index = 0..3`), submits `HFI_BUFFER_BITSTREAM` (`PORT_BITSTREAM`) and `HFI_BUFFER_RAW` (`PORT_RAW`) via separate `IrisQueueSingleBuf` HFI packets (matching mainline `iris_hfi_gen2_session_queue_buffer`), and drains completed buffers in `IrisCollectEncodeSlotsLocked` (invoked on frame submit, `QCT_ESCAPE_VED_GET_NEXT_EVT`, `VED_CMD_EOS_COMPLETE`, `VED_CMD_FLUSH`, and `VED_CMD_STOP_SESSION`).
+2. **Exact Mainline 4-Pipe `HFI_BUFFER_BIN` Sizing & H.264 High Profile (`.144`)**:
+   - `QcdxIrisCalcEncIntBufSizesExPure` implements mainline `iris_vpu_buffer.c` `size_bin_bitstream_enc` + `hfi_buffer_bin_enc` (`num_vpp_pipes = 4`, `total_bitbin_buffers = 3` for `STAGE_2`, capped at `0xA000000` / 160 MiB).
+   - `QcdxIrisMapVedEncProfilePure` maps H.264 `vedProfile == 4` (`eAVEncH264VProfile_High`) to HFI `4` (`H264_HIGH`, CABAC enabled).
+3. **HEVC 10-bit P010 Pixel-Unit Stride (`HFI_PROP_LINEAR_STRIDE_SCANLINE`, `.147`)**:
+   - `IrisStartEncodeSession` passes `hfiLinStride = is10Bit ? (strideY / 2u) : strideY` (stride in **pixels**, not bytes) in `HFI_PROP_LINEAR_STRIDE_SCANLINE`, matching mainline `iris_hfi_gen2_command.c:520` and preventing 2× luma over-read / VPU watchdog `0x05000002` on P010 surfaces.
+
+### 9.3 Live Verification Matrix on Xiaomi 15 (`32.0.8750.147`, `oem66.inf`)
+
+All 6 modes verified via native ARM64 Media Foundation hardware MFT (`VideoEncodeProbe.exe`), with every raw Annex-B bitstream pulled and parsed for SPS/VPS/PPS/IDR headers:
+
+| Mode | Resolution & Input | Frames | Bitstream Size | Speed (FPS) | Avg Latency | Verified SPS/VPS/PPS Header | NAL Counts |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- |
+| `1080p_h264.h264` | 1920×1080 NV12 (H.264) | 60/60 | 46,056 B | **176.29 FPS** | 5.67 ms/f | `H.264 High (100) L4.1 1920×1080 8-bit` | `SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `1080p_hevc.hevc` | 1920×1080 NV12 (HEVC 8-bit) | 60/60 | 21,190 B | **170.57 FPS** | 5.86 ms/f | `HEVC Main (1) L5.0 1920×1080 8-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `1080p_hevc10.hevc` | 1920×1080 P010 (HEVC 10-bit) | 60/60 | 21,360 B | **157.43 FPS** | 6.35 ms/f | `HEVC Main10 (2) L5.0 1920×1080 10-bit` | `VPS=2 SPS=2 PPS=2 IDR=2 NonIDR=58` |
+| `4k_h264.h264` | 3840×2160 NV12 (H.264) | 30/30 | 94,386 B | **54.72 FPS** | 18.28 ms/f | `H.264 High (100) L5.1 3840×2160 8-bit` | `SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `4k_hevc.hevc` | 3840×2160 NV12 (HEVC 8-bit) | 30/30 | 35,863 B | **45.66 FPS** | 21.90 ms/f | `HEVC Main (1) L5.1 3840×2160 8-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+| `4k_hevc10.hevc` | 3840×2160 P010 (HEVC 10-bit) | 30/30 | 47,255 B | **39.17 FPS** | 25.53 ms/f | `HEVC Main10 (2) L5.1 3840×2160 10-bit` | `VPS=1 SPS=1 PPS=1 IDR=1 NonIDR=29` |
+
+Zero-regression & stability gates on `32.0.8750.147`:
+- **Full Stage 2 Decode Suite (`Verify-133.ps1`)**: All 10 Jellyfin/VP9 clips passed (`ANOMALIES=0`, `zero pairs=0`, abrupt-kill recovery passed).
+- **Regression Probes**: `VideoDecodeProbe.exe`, `ComputeNodeProbe.exe`, `VideoProcProbe.exe`, and `DirectMLProbe.exe` all `RC=0 PASS` (`NativeFenceProbe.exe` `RC=0 SKIP`).
+- **VCM Leak & Crash Check**: `0xF7` `usedMiB = 1 MiB` (persistent HFI queue only, `0 B` leaked, peak `1680 MiB`), `IRIS HFI: initOk=1 msg=5837 dbg=0`, `fault=0`, `MinidumpsFinal = 5` (0 new minidumps).

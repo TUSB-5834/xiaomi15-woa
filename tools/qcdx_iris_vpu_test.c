@@ -305,7 +305,84 @@ static int TestRealKmdDma32AndIntBufBounds(void) {
                                                types, sizes, &count) == 0);
     TEST_ASSERT(QcdxIrisCalcEncIntBufSizesPure(1920u, 1080u,
                                                types, sizes, &count) == 1);
-    TEST_ASSERT(count == 3u && sizes[0] >= 0x180000u);
+    TEST_ASSERT(count == 4u &&
+                types[0] == IRIS_HFI_BUF_ARP && sizes[0] >= 0x40000u &&
+                types[1] == IRIS_HFI_BUF_SCRATCH && sizes[1] >= 0x1000000u &&
+                types[2] == IRIS_HFI_BUF_SCRATCH_1 && sizes[2] >= 0x100000u &&
+                types[3] == IRIS_HFI_BUF_PERSIST_1 && sizes[3] >= 0x400000u);
+    TEST_ASSERT(QcdxIrisCalcEncIntBufSizesExPure(3840u, 2160u, DX_VED_CODEC_HEVC_10BIT, 3u,
+                                                 types, sizes, &count) == 1);
+    TEST_ASSERT(count == 4u &&
+                types[1] == IRIS_HFI_BUF_SCRATCH && sizes[1] >= 0x4000000u &&
+                sizes[1] <= 0xA000000u);
+    TEST_ASSERT(QcdxIrisCalcEncLineBytesPure(1920u, 1080u, DX_VED_CODEC_H264, 0) >= 0x300000u);
+    TEST_ASSERT(QcdxIrisCalcEncDpbBytesPure(1920u, 1080u, 0, 3u) >= 0x900000u);
+    TEST_ASSERT(QcdxIrisCalcEncDpbBytesPure(3840u, 2160u, 1, 3u) >= 0x2000000u);
+
+    /* Stage 3 Encode 0x1003 parser & Annex-B SPS/PPS/VPS extractor */
+    {
+        uint8_t encCmd[0x408];
+        memset(encCmd, 0, sizeof(encCmd));
+        uint64_t ts = 0x123456789ABCDEF0ULL;
+        uint64_t inCookie = 0xCAFEBABE11223344ULL;
+        uint64_t inYVa = 0x8000100000ULL;
+        uint32_t inYOff = 0x1000u;
+        uint32_t inUvOff = 0x1FA000u;
+        uint64_t outBsVa = 0x8000800000ULL;
+        uint32_t outBsSz = 0x200000u;
+        uint32_t encW = 1920u, encH = 1080u;
+        memcpy(encCmd + 0x40u, &ts, 8u);
+        memcpy(encCmd + 0x48u, &inYVa, 8u);
+        memcpy(encCmd + 0x50u, &inYOff, 4u);
+        memcpy(encCmd + 0x68u, &inYVa, 8u);
+        memcpy(encCmd + 0x70u, &inUvOff, 4u);
+        memcpy(encCmd + 0x88u, &encW, 4u);
+        memcpy(encCmd + 0x8Cu, &encH, 4u);
+        memcpy(encCmd + 0x98u, &outBsVa, 8u);
+        memcpy(encCmd + 0xB8u, &outBsSz, 4u);
+        memcpy(encCmd + 0x118u, &inCookie, 8u);
+        encCmd[0x368u] = 1u;
+
+        qcdx_iris_enc_0x1003_info_t ei;
+        TEST_ASSERT(QcdxIrisExtractEnc0x1003Pure(encCmd, sizeof(encCmd), &ei) == 1);
+        TEST_ASSERT(ei.timestamp == ts);
+        TEST_ASSERT(ei.inputCookie == inCookie);
+        TEST_ASSERT(ei.inYuv.gpuVa == inYVa && ei.inYuv.offset == inYOff);
+        TEST_ASSERT(ei.chromaDelta == (inUvOff - inYOff));
+        TEST_ASSERT(ei.outBs.gpuVa == outBsVa && ei.outBs.offset == 0u && ei.outBs.size == outBsSz);
+        TEST_ASSERT(ei.width == 1920u && ei.height == 1080u && ei.frameType == 1u);
+
+        const uint8_t h264Idr[] = {
+            0,0,0,1, 0x67, 0x64, 0x00, 0x28,
+            0,0,0,1, 0x68, 0xEE, 0x3C, 0x80,
+            0,0,0,1, 0x65, 0x88, 0x84, 0x21
+        };
+        uint8_t seqOut[64] = {0};
+        uint32_t seqLen = QcdxIrisExtractAnnexBSeqHdrPure(h264Idr, sizeof(h264Idr), 0, seqOut, sizeof(seqOut));
+        TEST_ASSERT(seqLen == 16u && seqOut[4] == 0x67u && seqOut[12] == 0x68u);
+
+        const uint8_t hevcIdr[] = {
+            0,0,0,1, 0x40, 0x01, 0x0C,
+            0,0,0,1, 0x42, 0x01, 0x01,
+            0,0,0,1, 0x44, 0x01, 0xC1,
+            0,0,0,1, 0x26, 0x01, 0xAF
+        };
+        seqLen = QcdxIrisExtractAnnexBSeqHdrPure(hevcIdr, sizeof(hevcIdr), 1, seqOut, sizeof(seqOut));
+        TEST_ASSERT(seqLen == 21u && seqOut[4] == 0x40u && seqOut[11] == 0x42u && seqOut[18] == 0x44u);
+
+        uint8_t slot[0x108];
+        QcdxIrisFillQctBufReqmt108Pure(slot, 0x300000u, 4096u, 4u, 16u, 4u, 1u);
+        TEST_ASSERT(QcdxIrisReadU32(slot + 0x8Cu) == 0x300000u);
+        TEST_ASSERT(QcdxIrisReadU32(slot + 0x94u) == 4096u);
+        TEST_ASSERT(QcdxIrisReadU32(slot + 0xA4u) == 4u);
+        TEST_ASSERT(QcdxIrisReadU32(slot + 0xACu) == 1u);
+        TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_H264, 3u, 0) == 4u);
+        TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_H264, 4u, 0) == 4u);
+        TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_HEVC_8BIT, 1u, 0) == 0u);
+        TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_HEVC_10BIT, 2u, 1) == 2u);
+        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(2u) == 0u);
+        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(4u) == 1u);
+    }
     return 0;
 }
 
