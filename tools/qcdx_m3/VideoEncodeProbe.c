@@ -40,6 +40,7 @@ typedef struct nal_stats {
     uint32_t sps;
     uint32_t pps;
     uint32_t vps;
+    uint32_t sei;
     uint32_t idr;
     uint32_t nonIdr;
     uint32_t other;
@@ -64,6 +65,7 @@ static void CountAnnexBNals(const uint8_t *buf, uint32_t len, int isHevc, nal_st
             if (nt == 32u) st->vps++;
             else if (nt == 33u) st->sps++;
             else if (nt == 34u) st->pps++;
+            else if (nt == 39u || nt == 40u) st->sei++;
             else if (nt == 19u || nt == 20u || nt == 21u) st->idr++;
             else if (nt <= 9u) st->nonIdr++;
             else st->other++;
@@ -71,6 +73,7 @@ static void CountAnnexBNals(const uint8_t *buf, uint32_t len, int isHevc, nal_st
             uint8_t nt = (uint8_t)(buf[nal] & 0x1Fu);
             if (nt == 7u) st->sps++;
             else if (nt == 8u) st->pps++;
+            else if (nt == 6u) st->sei++;
             else if (nt == 5u) st->idr++;
             else if (nt == 1u) st->nonIdr++;
             else st->other++;
@@ -228,13 +231,33 @@ static HRESULT CreateD3D11Nv12OrP010Sample(ID3D11Device *dev, ID3D11DeviceContex
     return hr;
 }
 
+static void SetHdr10MediaTypeAttrs(IMFMediaType *mt) {
+    MT_CUSTOM_VIDEO_PRIMARIES p3 = {
+        0.680f, 0.320f,
+        0.265f, 0.690f,
+        0.150f, 0.060f,
+        0.3127f, 0.3290f
+    };
+    IMFMediaType_SetUINT32(mt, &MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT2020);
+    IMFMediaType_SetUINT32(mt, &MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_2084);
+    IMFMediaType_SetUINT32(mt, &MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT2020_10);
+    IMFMediaType_SetUINT32(mt, &MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+    IMFMediaType_SetBlob(mt, &MF_MT_CUSTOM_VIDEO_PRIMARIES, (const UINT8 *)&p3, sizeof(p3));
+    IMFMediaType_SetUINT32(mt, &MF_MT_MAX_MASTERING_LUMINANCE, 1600u);
+    IMFMediaType_SetUINT32(mt, &MF_MT_MIN_MASTERING_LUMINANCE, 50u);
+    IMFMediaType_SetUINT32(mt, &MF_MT_MAX_LUMINANCE_LEVEL, 1600u);
+    IMFMediaType_SetUINT32(mt, &MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL, 400u);
+}
+
 static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                          IMFDXGIDeviceManager *dxgiMgr,
-                         int isHevc, int is10Bit,
+                         int isHevc, int is10Bit, int isHdr10,
                          uint32_t width, uint32_t height,
                          uint32_t numFrames, uint32_t bitrateKbps,
                          const char *savePath) {
-    const char *label = isHevc ? (is10Bit ? "HEVC-10b(P010)" : "HEVC-8b(NV12)") : "H.264(NV12)";
+    const char *label = isHevc
+        ? (isHdr10 ? "HEVC-HDR10(P010+PQ)" : (is10Bit ? "HEVC-10b(P010)" : "HEVC-8b(NV12)"))
+        : "H.264(NV12)";
     printf("\n=== Encode Test: %s %ux%u %u frames @ %u kbps ===\n",
            label, width, height, numFrames, bitrateKbps);
 
@@ -273,10 +296,12 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         IMFMediaType_SetUINT32(outType, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         IMFMediaType_SetUINT64(outType, &MF_MT_FRAME_SIZE, ((UINT64)width << 32) | height);
         IMFMediaType_SetUINT64(outType, &MF_MT_FRAME_RATE, ((UINT64)30u << 32) | 1u);
+        IMFMediaType_SetUINT64(outType, &MF_MT_PIXEL_ASPECT_RATIO, ((UINT64)1u << 32) | 1u);
         if (!isHevc) {
             IMFMediaType_SetUINT32(outType, &MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
         } else {
             IMFMediaType_SetUINT32(outType, &MF_MT_MPEG2_PROFILE, is10Bit ? 2u : 1u);
+            if (isHdr10) SetHdr10MediaTypeAttrs(outType);
         }
         hr = IMFTransform_SetOutputType(mft, 0, outType, 0);
         printf("  SetOutputType hr=0x%08lX\n", (unsigned long)hr);
@@ -295,6 +320,8 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         IMFMediaType_SetUINT32(inType, &MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
         IMFMediaType_SetUINT64(inType, &MF_MT_FRAME_SIZE, ((UINT64)width << 32) | height);
         IMFMediaType_SetUINT64(inType, &MF_MT_FRAME_RATE, ((UINT64)30u << 32) | 1u);
+        IMFMediaType_SetUINT64(inType, &MF_MT_PIXEL_ASPECT_RATIO, ((UINT64)1u << 32) | 1u);
+        if (isHdr10) SetHdr10MediaTypeAttrs(inType);
         hr = IMFTransform_SetInputType(mft, 0, inType, 0);
         printf("  SetInputType hr=0x%08lX\n", (unsigned long)hr);
         IMFMediaType_Release(inType);
@@ -492,8 +519,8 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
            pass ? "PASS" : "FAIL",
            fed, got, (unsigned long long)totalBytes,
            fps, (got > 0u ? (elapsedSec * 1000.0 / (double)got) : 0.0), actualKbps);
-    printf("  NALs: VPS=%u SPS=%u PPS=%u IDR=%u NonIDR=%u Other=%u%s%s\n",
-           nals.vps, nals.sps, nals.pps, nals.idr, nals.nonIdr, nals.other,
+    printf("  NALs: VPS=%u SPS=%u PPS=%u SEI=%u IDR=%u NonIDR=%u Other=%u%s%s\n",
+           nals.vps, nals.sps, nals.pps, nals.sei, nals.idr, nals.nonIdr, nals.other,
            (savePath && savePath[0]) ? " | saved=" : "",
            (savePath && savePath[0]) ? savePath : "");
     return pass ? 0 : 1;
@@ -561,17 +588,22 @@ int main(int argc, char **argv) {
     char pathBuf[512];
     if (strcmp(mode, "h264") == 0 || strcmp(mode, "both") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_h264.h264", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 0, 0, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 0, 0, 0, width, height, frames, bitrate,
                             savePrefix ? pathBuf : NULL);
     }
     if (strcmp(mode, "hevc") == 0 || strcmp(mode, "both") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hevc.hevc", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 0, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 0, 0, width, height, frames, bitrate,
                             savePrefix ? pathBuf : NULL);
     }
     if (strcmp(mode, "hevc10") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hevc10.hevc", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 0, width, height, frames, bitrate,
+                            savePrefix ? pathBuf : NULL);
+    }
+    if (strcmp(mode, "hdr10") == 0 || strcmp(mode, "all") == 0) {
+        if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hdr10.hevc", savePrefix);
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 1, width, height, frames, bitrate,
                             savePrefix ? pathBuf : NULL);
     }
 
