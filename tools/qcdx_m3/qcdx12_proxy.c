@@ -116,8 +116,14 @@ typedef struct {
     void                               *pAdapterFuncs;
 } D3D12DDIARG_OPENADAPTER_MINI;
 
+typedef struct {
+    HANDLE hRTCompiler;
+    HANDLE hCompiler;
+    void  *pCompilerFuncs;
+} D3D12DDIARG_OPENCOMPILER_MINI;
+
 typedef HRESULT (WINAPI *PFN_OPENADAPTER12)(D3D12DDIARG_OPENADAPTER_MINI *pOpenAdapter);
-typedef HRESULT (WINAPI *PFN_D3D12OPENCOMPILERDDI)(void *pArgs);
+typedef HRESULT (WINAPI *PFN_D3D12OPENCOMPILERDDI)(D3D12DDIARG_OPENCOMPILER_MINI *pArgs);
 
 typedef struct {
     PFN_QUERYADAPTERINFOCB  orig_cb1;
@@ -313,10 +319,30 @@ HRESULT WINAPI OpenAdapter12(D3D12DDIARG_OPENADAPTER_MINI *pOpenAdapter) {
 }
 
 __declspec(dllexport)
-HRESULT WINAPI D3D12OpenCompilerDDI(void *pArgs) {
+HRESULT WINAPI D3D12OpenCompilerDDI(D3D12DDIARG_OPENCOMPILER_MINI *pArgs) {
     ensure_real_loaded();
     if (!g_real_open_compiler) return E_FAIL;
-    return g_real_open_compiler(pArgs);
+    HRESULT hr = g_real_open_compiler(pArgs);
+    if (SUCCEEDED(hr) && pArgs && pArgs->hCompiler) {
+        /*
+         * Qualcomm 32.0.181.0 D3D12OpenCompilerDDI (0x180015870) initializes its
+         * standalone DxCompilerPlugin from a hardcoded 0x70D600 / 0xD600030A (Adreno X2 /
+         * UBWC 6.0) profile at 0x180534940 without querying KMD. Re-target the plugin
+         * back to native Adreno 830 R1 (0x70D500 / 0xD5000014 / UBWC 5.0) so offline
+         * PSO/shader compiles emit Adreno 830 ISA via qcgpu_proxy (0x44050001).
+         */
+        uint8_t *wrapper = (uint8_t *)pArgs->hCompiler;
+        uint8_t *plugin = *(uint8_t **)(wrapper + 0x30);
+        if (plugin) {
+            uint32_t before_chip = *(uint32_t *)(plugin + 0x188);
+            apply_830_ubwc50_fixup(plugin, NULL, NULL, 1);
+            if (before_chip == QCT_CHIP_ID_ADRENO_8440 &&
+                *(uint32_t *)(plugin + 0x188) == QCT_CHIP_ID_ADRENO_830) {
+                *(uint32_t *)(plugin + 0x18C) = 0xD5000014u;
+            }
+        }
+    }
+    return hr;
 }
 
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
