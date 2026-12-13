@@ -15,6 +15,7 @@
 #include <mfidl.h>
 #include <mferror.h>
 #include <mftransform.h>
+#include <icodecapi.h>
 #include <codecapi.h>
 #include <objbase.h>
 #include <propvarutil.h>
@@ -35,6 +36,30 @@ static const GUID kMfTransformAsyncUnlock = {
 static const GUID kMfTransformAsync = {
     0xF81A699A, 0x649A, 0x497D, { 0x8C, 0x73, 0x29, 0xF8, 0xFE, 0xD6, 0xAD, 0x7A }
 };
+static const GUID kIidICodecAPI = {
+    0x901DB4C7, 0x31CE, 0x41A2, { 0x85, 0xDC, 0x8F, 0xA0, 0xBF, 0x41, 0xB8, 0xDA }
+};
+static const GUID kApiRcMode        = { 0x1c0608e9, 0x370c, 0x4710, { 0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23 } };
+static const GUID kApiMeanBitRate   = { 0xf7222374, 0x2144, 0x4815, { 0xb5, 0x50, 0xa3, 0x7f, 0x8e, 0x12, 0xee, 0x52 } };
+static const GUID kApiMaxBitRate    = { 0x9651eae4, 0x39b9, 0x4ebf, { 0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65 } };
+static const GUID kApiEncodeQP      = { 0x2cb5696b, 0x23fb, 0x4ce1, { 0xa0, 0xf9, 0xef, 0x5b, 0x90, 0xfd, 0x55, 0xca } };
+static const GUID kApiFrameTypeQP   = { 0xaa70b610, 0xe03f, 0x450c, { 0xad, 0x07, 0x07, 0x31, 0x4e, 0x63, 0x9c, 0xe7 } };
+static const GUID kApiMinQP         = { 0x0ee22c6a, 0xa37c, 0x4568, { 0xb5, 0xf1, 0x9d, 0x4c, 0x2b, 0x3a, 0xb8, 0x86 } };
+static const GUID kApiMaxQP         = { 0x3daf6f66, 0xa6a7, 0x45e0, { 0xa8, 0xe5, 0xf2, 0x74, 0x3f, 0x46, 0xa3, 0xa2 } };
+static const GUID kApiGopSize       = { 0x95f31b26, 0x95a4, 0x41aa, { 0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1 } };
+static const GUID kApiBFrames       = { 0x8d390aac, 0xdc5c, 0x4200, { 0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2 } };
+static const GUID kApiLowLatency    = { 0x9d3ecd55, 0x89e8, 0x490a, { 0x97, 0x0a, 0x0c, 0x95, 0x48, 0xd5, 0xa5, 0x6e } };
+static const GUID kMfSampleDecodeTs = { 0x73d1072d, 0x1870, 0x4174, { 0xa0, 0x63, 0x29, 0xff, 0x4f, 0xf6, 0xc1, 0x1e } };
+
+typedef struct enc_opts {
+    int32_t  bframes;   /* -1 = default */
+    int32_t  rcMode;    /* -1 = default, 0=CBR, 1=PeakVBR, 2=VBR, 3=Quality(CQP) */
+    int32_t  qp;        /* -1 = default */
+    int32_t  minQp;     /* -1 = default */
+    int32_t  maxQp;     /* -1 = default */
+    int32_t  gop;       /* -1 = default */
+    uint32_t dynBitrateKbps; /* 0 = disabled; >0 = switch bitrate at frame N/2 */
+} enc_opts_t;
 
 typedef struct nal_stats {
     uint32_t sps;
@@ -44,7 +69,42 @@ typedef struct nal_stats {
     uint32_t idr;
     uint32_t nonIdr;
     uint32_t other;
+    uint32_t sliceI;
+    uint32_t sliceP;
+    uint32_t sliceB;
 } nal_stats_t;
+
+typedef struct rbsp_br {
+    const uint8_t *p;
+    uint32_t len;
+    uint32_t bitPos;
+} rbsp_br_t;
+
+static uint32_t RbspReadBit(rbsp_br_t *br) {
+    if (br->bitPos >= br->len * 8u) return 0u;
+    uint32_t b = (br->p[br->bitPos >> 3] >> (7u - (br->bitPos & 7u))) & 1u;
+    br->bitPos++;
+    return b;
+}
+
+static uint32_t RbspReadUe(rbsp_br_t *br) {
+    uint32_t zeros = 0u;
+    while (zeros < 24u && br->bitPos < br->len * 8u && RbspReadBit(br) == 0u) zeros++;
+    uint32_t val = 0u;
+    for (uint32_t i = 0u; i < zeros; i++) val = (val << 1) | RbspReadBit(br);
+    return ((1u << zeros) - 1u) + val;
+}
+
+static uint32_t StripEp3(const uint8_t *src, uint32_t maxSrc, uint8_t *dst, uint32_t maxDst) {
+    uint32_t out = 0u, z = 0u;
+    for (uint32_t i = 0u; i < maxSrc && out < maxDst; i++) {
+        uint8_t b = src[i];
+        if (z == 2u && b == 3u) { z = 0u; continue; }
+        dst[out++] = b;
+        z = (b == 0u) ? (z + 1u) : 0u;
+    }
+    return out;
+}
 
 static void CountAnnexBNals(const uint8_t *buf, uint32_t len, int isHevc, nal_stats_t *st) {
     uint32_t pos = 0u;
@@ -60,22 +120,56 @@ static void CountAnnexBNals(const uint8_t *buf, uint32_t len, int isHevc, nal_st
         }
         uint32_t nal = pos + sc;
         if (nal >= len) break;
+        uint32_t nextSc = len;
+        for (uint32_t q = nal + 1u; q + 3u <= len; q++) {
+            if (buf[q] == 0u && buf[q + 1u] == 0u && (buf[q + 2u] == 1u || (q + 3u < len && buf[q + 2u] == 0u && buf[q + 3u] == 1u))) {
+                nextSc = q;
+                break;
+            }
+        }
         if (isHevc) {
             uint8_t nt = (uint8_t)((buf[nal] >> 1) & 0x3Fu);
             if (nt == 32u) st->vps++;
             else if (nt == 33u) st->sps++;
             else if (nt == 34u) st->pps++;
             else if (nt == 39u || nt == 40u) st->sei++;
-            else if (nt == 19u || nt == 20u || nt == 21u) st->idr++;
-            else if (nt <= 9u) st->nonIdr++;
+            else if (nt == 19u || nt == 20u || nt == 21u) { st->idr++; st->sliceI++; }
+            else if (nt <= 9u) {
+                st->nonIdr++;
+                if (nal + 2u < nextSc) {
+                    uint8_t rbsp[16];
+                    uint32_t rlen = StripEp3(buf + nal + 2u, nextSc - (nal + 2u), rbsp, sizeof(rbsp));
+                    rbsp_br_t br = { rbsp, rlen, 0u };
+                    uint32_t firstSlice = RbspReadBit(&br);
+                    if (firstSlice) {
+                        (void)RbspReadUe(&br); /* slice_pic_parameter_set_id */
+                        uint32_t stype = RbspReadUe(&br);
+                        if (stype == 0u) st->sliceB++;
+                        else if (stype == 1u) st->sliceP++;
+                        else if (stype == 2u) st->sliceI++;
+                    }
+                }
+            }
             else st->other++;
         } else {
             uint8_t nt = (uint8_t)(buf[nal] & 0x1Fu);
             if (nt == 7u) st->sps++;
             else if (nt == 8u) st->pps++;
             else if (nt == 6u) st->sei++;
-            else if (nt == 5u) st->idr++;
-            else if (nt == 1u) st->nonIdr++;
+            else if (nt == 5u) { st->idr++; st->sliceI++; }
+            else if (nt == 1u) {
+                st->nonIdr++;
+                if (nal + 1u < nextSc) {
+                    uint8_t rbsp[16];
+                    uint32_t rlen = StripEp3(buf + nal + 1u, nextSc - (nal + 1u), rbsp, sizeof(rbsp));
+                    rbsp_br_t br = { rbsp, rlen, 0u };
+                    (void)RbspReadUe(&br); /* first_mb_in_slice */
+                    uint32_t stype = RbspReadUe(&br) % 5u;
+                    if (stype == 0u) st->sliceP++;
+                    else if (stype == 1u) st->sliceB++;
+                    else if (stype == 2u) st->sliceI++;
+                }
+            }
             else st->other++;
         }
         pos = nal + 1u;
@@ -83,29 +177,49 @@ static void CountAnnexBNals(const uint8_t *buf, uint32_t len, int isHevc, nal_st
 }
 
 static void FillColorBarNv12(uint8_t *dst, uint32_t pitch, uint32_t w, uint32_t h, uint32_t frameIdx) {
-    static const uint8_t kY[8] = { 235, 210, 170, 145, 106,  81,  41,  16 };
-    static const uint8_t kU[8] = { 128,  16, 166,  54, 202,  90, 240, 128 };
-    static const uint8_t kV[8] = { 128, 146,  16,  34, 222, 240, 110, 128 };
-    uint32_t shift = (frameIdx * 16u) % w;
+    /* High-entropy moving textured pattern (color bars + deterministic fine luma/chroma detail)
+     * so rate control (VBR/CBR/CQP/MinMaxQP/DynBitrate) and B-frame bidirectional prediction
+     * produce realistic multi-Mbps bitrates instead of collapsing to ~180 kbps on flat bars. */
+    static const uint8_t kY[8] = { 215, 190, 160, 138, 108,  86,  56,  36 };
+    static const uint8_t kU[8] = { 128,  36, 166,  64, 192,  90, 220, 128 };
+    static const uint8_t kV[8] = { 128, 146,  36,  54, 212, 220, 110, 128 };
+    uint32_t shiftX = (frameIdx * 6u) % w;
+    uint32_t shiftY = (frameIdx * 4u) % h;
 
     for (uint32_t y = 0u; y < h; y++) {
         uint8_t *row = dst + (size_t)y * pitch;
+        uint32_t sy = (y + shiftY) % h;
         for (uint32_t x = 0u; x < w; x++) {
-            uint32_t sx = (x + shift) % w;
+            uint32_t sx = (x + shiftX) % w;
             uint32_t bar = (sx * 8u) / w;
             if (bar > 7u) bar = 7u;
-            row[x] = kY[bar];
+            /* Deterministic moving texture + fine grain */
+            uint32_t hval = ((sx * 2654435761u) ^ (sy * 2246822519u) ^ ((sx >> 2) * 3266489917u));
+            hval ^= hval >> 13;
+            int32_t delta = (int32_t)(hval & 0x3Fu) - 32;
+            int32_t yv = (int32_t)kY[bar] + delta + (((sx ^ sy) & 16u) ? 14 : -14);
+            if (yv < 16) yv = 16;
+            if (yv > 235) yv = 235;
+            row[x] = (uint8_t)yv;
         }
     }
     uint8_t *uvBase = dst + (size_t)h * pitch;
     for (uint32_t y = 0u; y < h / 2u; y++) {
         uint8_t *row = uvBase + (size_t)y * pitch;
+        uint32_t sy = (y * 2u + shiftY) % h;
         for (uint32_t x = 0u; x < w; x += 2u) {
-            uint32_t sx = (x + shift) % w;
+            uint32_t sx = (x + shiftX) % w;
             uint32_t bar = (sx * 8u) / w;
             if (bar > 7u) bar = 7u;
-            row[x] = kU[bar];
-            row[x + 1u] = kV[bar];
+            int32_t cdelta = (int32_t)(((sx + sy) & 31u)) - 16;
+            int32_t uv = (int32_t)kU[bar] + cdelta;
+            int32_t vv = (int32_t)kV[bar] - cdelta;
+            if (uv < 16) uv = 16;
+            if (uv > 240) uv = 240;
+            if (vv < 16) vv = 16;
+            if (vv > 240) vv = 240;
+            row[x] = (uint8_t)uv;
+            row[x + 1u] = (uint8_t)vv;
         }
     }
 }
@@ -249,11 +363,32 @@ static void SetHdr10MediaTypeAttrs(IMFMediaType *mt) {
     IMFMediaType_SetUINT32(mt, &MF_MT_MAX_FRAME_AVERAGE_LUMINANCE_LEVEL, 400u);
 }
 
+static HRESULT CodecApiSetUi4(ICodecAPI *api, const GUID *key, uint32_t val, const char *name) {
+    VARIANT v;
+    memset(&v, 0, sizeof(v));
+    v.vt = VT_UI4;
+    v.ulVal = val;
+    HRESULT hr = ICodecAPI_SetValue(api, key, &v);
+    printf("  ICodecAPI(%s=%u) hr=0x%08lX\n", name, (unsigned)val, (unsigned long)hr);
+    return hr;
+}
+
+static HRESULT CodecApiSetUi8(ICodecAPI *api, const GUID *key, uint64_t val, const char *name) {
+    VARIANT v;
+    memset(&v, 0, sizeof(v));
+    v.vt = VT_UI8;
+    v.ullVal = val;
+    HRESULT hr = ICodecAPI_SetValue(api, key, &v);
+    printf("  ICodecAPI(%s=0x%llX) hr=0x%08lX\n", name, (unsigned long long)val, (unsigned long)hr);
+    return hr;
+}
+
 static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                          IMFDXGIDeviceManager *dxgiMgr,
                          int isHevc, int is10Bit, int isHdr10,
                          uint32_t width, uint32_t height,
                          uint32_t numFrames, uint32_t bitrateKbps,
+                         const enc_opts_t *opts,
                          const char *savePath) {
     const char *label = isHevc
         ? (isHdr10 ? "HEVC-HDR10(P010+PQ)" : (is10Bit ? "HEVC-10b(P010)" : "HEVC-8b(NV12)"))
@@ -287,6 +422,32 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         return 1;
     }
 
+    /* Qualcomm HW MFT reads ICodecAPI properties during SetOutputType; set them BEFORE SetOutputType! */
+    ICodecAPI *codecApi = NULL;
+    if (opts && SUCCEEDED(IMFTransform_QueryInterface(mft, &kIidICodecAPI, (void **)&codecApi)) && codecApi) {
+        if (opts->rcMode >= 0) {
+            (void)CodecApiSetUi4(codecApi, &kApiRcMode, (uint32_t)opts->rcMode, "Pre.RateControlMode");
+        }
+        if (opts->minQp >= 0) {
+            (void)CodecApiSetUi4(codecApi, &kApiMinQP, (uint32_t)opts->minQp, "Pre.VideoMinQP");
+        }
+        if (opts->maxQp >= 0) {
+            (void)CodecApiSetUi4(codecApi, &kApiMaxQP, (uint32_t)opts->maxQp, "Pre.VideoMaxQP");
+        }
+        if (opts->qp >= 0) {
+            uint64_t q = (uint64_t)(uint32_t)opts->qp;
+            uint64_t packed = q | (q << 16) | (q << 32);
+            (void)CodecApiSetUi8(codecApi, &kApiEncodeQP, q, "Pre.VideoEncodeQP");
+            (void)CodecApiSetUi8(codecApi, &kApiFrameTypeQP, packed, "Pre.VideoEncodeFrameTypeQP");
+        }
+        if (opts->rcMode == 1) {
+            (void)CodecApiSetUi4(codecApi, &kApiMeanBitRate, bitrateKbps * 1000u, "Pre.MeanBitRate");
+            (void)CodecApiSetUi4(codecApi, &kApiMaxBitRate, bitrateKbps * 1500u, "Pre.MaxBitRate");
+        } else if (opts->rcMode == 2) {
+            (void)CodecApiSetUi4(codecApi, &kApiMeanBitRate, bitrateKbps * 1000u, "Pre.MeanBitRate");
+        }
+    }
+
     IMFMediaType *outType = NULL;
     hr = MFCreateMediaType(&outType);
     if (SUCCEEDED(hr)) {
@@ -308,8 +469,31 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         IMFMediaType_Release(outType);
     }
     if (FAILED(hr)) {
+        if (codecApi) ICodecAPI_Release(codecApi);
         IMFTransform_Release(mft);
         return 1;
+    }
+
+    if (opts && codecApi) {
+        if (opts->bframes > 0) {
+            VARIANT vb;
+            memset(&vb, 0, sizeof(vb));
+            vb.vt = VT_BOOL;
+            vb.boolVal = VARIANT_FALSE;
+            HRESULT hrL = ICodecAPI_SetValue(codecApi, &kApiLowLatency, &vb);
+            printf("  ICodecAPI(PostOut.LowLatency=FALSE) hr=0x%08lX\n", (unsigned long)hrL);
+        }
+        if (opts->gop >= 0) {
+            (void)CodecApiSetUi4(codecApi, &kApiGopSize, (uint32_t)opts->gop, "PostOut.MPVGOPSize");
+        }
+        if (opts->bframes >= 0) {
+            (void)CodecApiSetUi4(codecApi, &kApiBFrames, (uint32_t)opts->bframes, "PostOut.DefaultBPictureCount");
+            VARIANT vg;
+            memset(&vg, 0, sizeof(vg));
+            HRESULT hrG = ICodecAPI_GetValue(codecApi, &kApiBFrames, &vg);
+            printf("  ICodecAPI(Get.DefaultBPictureCount) hr=0x%08lX vt=%u val=%u\n",
+                   (unsigned long)hrG, (unsigned)vg.vt, (unsigned)vg.ulVal);
+        }
     }
 
     IMFMediaType *inType = NULL;
@@ -327,6 +511,7 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
         IMFMediaType_Release(inType);
     }
     if (FAILED(hr)) {
+        if (codecApi) ICodecAPI_Release(codecApi);
         IMFTransform_Release(mft);
         return 1;
     }
@@ -335,6 +520,7 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     hr = IMFTransform_QueryInterface(mft, &IID_IMFMediaEventGenerator, (void **)&evGen);
     if (FAILED(hr) || !evGen) {
         printf("  FAIL: QueryInterface(IMFMediaEventGenerator) hr=0x%08lX\n", (unsigned long)hr);
+        if (codecApi) ICodecAPI_Release(codecApi);
         IMFTransform_Release(mft);
         return 1;
     }
@@ -390,8 +576,11 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     QueryPerformanceFrequency(&qpf);
     QueryPerformanceCounter(&tStart);
 
-    uint32_t fed = 0u, got = 0u, drainSent = 0u, errors = 0u;
-    uint64_t totalBytes = 0ULL;
+    uint32_t fed = 0u, got = 0u, drainSent = 0u, errors = 0u, dynApplied = 0u;
+    uint32_t ptsReordered = 0u, dtsNonMono = 0u;
+    LONGLONG prevPts = -1LL, prevDts = -1LL;
+    uint64_t totalBytes = 0ULL, firstHalfBytes = 0ULL, secondHalfBytes = 0ULL;
+    uint32_t firstHalfFrames = 0u, secondHalfFrames = 0u;
     nal_stats_t nals;
     memset(&nals, 0, sizeof(nals));
     const LONGLONG dur100ns = 333333LL; /* 30 fps */
@@ -416,6 +605,10 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
             break;
         }
         if (met == METransformNeedInput) {
+            if (opts && opts->dynBitrateKbps > 0u && !dynApplied && fed >= numFrames / 2u && codecApi) {
+                (void)CodecApiSetUi4(codecApi, &kApiMeanBitRate, opts->dynBitrateKbps * 1000u, "DynMeanBitRate");
+                dynApplied = 1u;
+            }
             if (fed < numFrames) {
                 IMFSample *inSamp = NULL;
                 IMFMediaBuffer *inBuf = NULL;
@@ -476,6 +669,8 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                     DWORD curLen = 0, maxLen = 0;
                     if (SUCCEEDED(IMFMediaBuffer_Lock(contig, &ptr, &maxLen, &curLen)) && ptr && curLen > 0) {
                         totalBytes += curLen;
+                        if (got < numFrames / 2u) { firstHalfBytes += curLen; firstHalfFrames++; }
+                        else                      { secondHalfBytes += curLen; secondHalfFrames++; }
                         CountAnnexBNals(ptr, curLen, isHevc, &nals);
                         if (fp) fwrite(ptr, 1, curLen, fp);
                         if (got == 0u) {
@@ -486,6 +681,17 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
                         IMFMediaBuffer_Unlock(contig);
                     }
                     IMFMediaBuffer_Release(contig);
+                }
+                LONGLONG outPts = -1LL;
+                UINT64 outDtsU = 0ULL;
+                if (SUCCEEDED(IMFSample_GetSampleTime(odb.pSample, &outPts))) {
+                    if (prevPts >= 0LL && outPts < prevPts) ptsReordered++;
+                    prevPts = outPts;
+                }
+                if (SUCCEEDED(IMFSample_GetUINT64(odb.pSample, &kMfSampleDecodeTs, &outDtsU))) {
+                    LONGLONG outDts = (LONGLONG)outDtsU;
+                    if (prevDts >= 0LL && outDts < prevDts) dtsNonMono++;
+                    prevDts = outDts;
                 }
                 got++;
             } else if (hr != MF_E_TRANSFORM_NEED_MORE_INPUT && hr != MF_E_TRANSFORM_STREAM_CHANGE) {
@@ -502,6 +708,7 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     if (fp) fclose(fp);
 
     IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+    if (codecApi) ICodecAPI_Release(codecApi);
     IMFMediaEventGenerator_Release(evGen);
     IMFTransform_Release(mft);
     for (uint32_t pi = 0u; pi < poolCount; pi++) {
@@ -511,16 +718,19 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
     double elapsedSec = (double)(tEnd.QuadPart - tStart.QuadPart) / (double)qpf.QuadPart;
     double fps = (elapsedSec > 0.0) ? ((double)got / elapsedSec) : 0.0;
     double actualKbps = (got > 0u) ? ((double)totalBytes * 8.0 * 30.0 / (double)got / 1000.0) : 0.0;
+    double half1Kbps = (firstHalfFrames > 0u) ? ((double)firstHalfBytes * 8.0 * 30.0 / (double)firstHalfFrames / 1000.0) : 0.0;
+    double half2Kbps = (secondHalfFrames > 0u) ? ((double)secondHalfBytes * 8.0 * 30.0 / (double)secondHalfFrames / 1000.0) : 0.0;
 
     int pass = (errors == 0u && got >= numFrames && totalBytes > 1024ULL &&
                 nals.sps > 0u && nals.pps > 0u && nals.idr > 0u && (!isHevc || nals.vps > 0u));
 
-    printf("  RESULT: %s | fed=%u got=%u bytes=%llu | FPS=%.2f (%.2f ms/f) | bitrate=%.1f kbps\n",
+    printf("  RESULT: %s | fed=%u got=%u bytes=%llu | FPS=%.2f (%.2f ms/f) | bitrate=%.1f kbps (H1=%.1f H2=%.1f)\n",
            pass ? "PASS" : "FAIL",
            fed, got, (unsigned long long)totalBytes,
-           fps, (got > 0u ? (elapsedSec * 1000.0 / (double)got) : 0.0), actualKbps);
-    printf("  NALs: VPS=%u SPS=%u PPS=%u SEI=%u IDR=%u NonIDR=%u Other=%u%s%s\n",
+           fps, (got > 0u ? (elapsedSec * 1000.0 / (double)got) : 0.0), actualKbps, half1Kbps, half2Kbps);
+    printf("  NALs: VPS=%u SPS=%u PPS=%u SEI=%u IDR=%u NonIDR=%u Other=%u | Slices: I=%u P=%u B=%u | ptsReord=%u dtsNonMono=%u%s%s\n",
            nals.vps, nals.sps, nals.pps, nals.sei, nals.idr, nals.nonIdr, nals.other,
+           nals.sliceI, nals.sliceP, nals.sliceB, ptsReordered, dtsNonMono,
            (savePath && savePath[0]) ? " | saved=" : "",
            (savePath && savePath[0]) ? savePath : "");
     return pass ? 0 : 1;
@@ -529,12 +739,41 @@ static int RunEncodeTest(ID3D11Device *dev, ID3D11DeviceContext *ctx,
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-    const char *mode = (argc > 1) ? argv[1] : "both";
-    uint32_t width = (argc > 2) ? (uint32_t)strtoul(argv[2], NULL, 10) : 1920u;
-    uint32_t height = (argc > 3) ? (uint32_t)strtoul(argv[3], NULL, 10) : 1080u;
-    uint32_t frames = (argc > 4) ? (uint32_t)strtoul(argv[4], NULL, 10) : 60u;
-    uint32_t bitrate = (argc > 5) ? (uint32_t)strtoul(argv[5], NULL, 10) : 8000u;
-    const char *savePrefix = (argc > 6) ? argv[6] : NULL;
+    const char *mode = "both";
+    uint32_t width = 1920u, height = 1080u, frames = 60u, bitrate = 8000u;
+    const char *savePrefix = NULL;
+    enc_opts_t opts = { -1, -1, -1, -1, -1, -1, 0u };
+    int posIdx = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--bframes") == 0 && i + 1 < argc) {
+            opts.bframes = (int32_t)strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--rc") == 0 && i + 1 < argc) {
+            const char *rc = argv[++i];
+            if (strcmp(rc, "cbr") == 0) opts.rcMode = 0;
+            else if (strcmp(rc, "peakvbr") == 0) opts.rcMode = 1;
+            else if (strcmp(rc, "vbr") == 0) opts.rcMode = 2;
+            else if (strcmp(rc, "cqp") == 0 || strcmp(rc, "quality") == 0) opts.rcMode = 3;
+            else opts.rcMode = (int32_t)strtol(rc, NULL, 10);
+        } else if (strcmp(argv[i], "--qp") == 0 && i + 1 < argc) {
+            opts.qp = (int32_t)strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--minqp") == 0 && i + 1 < argc) {
+            opts.minQp = (int32_t)strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--maxqp") == 0 && i + 1 < argc) {
+            opts.maxQp = (int32_t)strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--gop") == 0 && i + 1 < argc) {
+            opts.gop = (int32_t)strtol(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--dynbr") == 0 && i + 1 < argc) {
+            opts.dynBitrateKbps = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else {
+            if (posIdx == 0) mode = argv[i];
+            else if (posIdx == 1) width = (uint32_t)strtoul(argv[i], NULL, 10);
+            else if (posIdx == 2) height = (uint32_t)strtoul(argv[i], NULL, 10);
+            else if (posIdx == 3) frames = (uint32_t)strtoul(argv[i], NULL, 10);
+            else if (posIdx == 4) bitrate = (uint32_t)strtoul(argv[i], NULL, 10);
+            else if (posIdx == 5) savePrefix = argv[i];
+            posIdx++;
+        }
+    }
 
     HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(hr)) {
@@ -588,22 +827,22 @@ int main(int argc, char **argv) {
     char pathBuf[512];
     if (strcmp(mode, "h264") == 0 || strcmp(mode, "both") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_h264.h264", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 0, 0, 0, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 0, 0, 0, width, height, frames, bitrate, &opts,
                             savePrefix ? pathBuf : NULL);
     }
     if (strcmp(mode, "hevc") == 0 || strcmp(mode, "both") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hevc.hevc", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 0, 0, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 0, 0, width, height, frames, bitrate, &opts,
                             savePrefix ? pathBuf : NULL);
     }
     if (strcmp(mode, "hevc10") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hevc10.hevc", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 0, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 0, width, height, frames, bitrate, &opts,
                             savePrefix ? pathBuf : NULL);
     }
     if (strcmp(mode, "hdr10") == 0 || strcmp(mode, "all") == 0) {
         if (savePrefix) snprintf(pathBuf, sizeof(pathBuf), "%s_hdr10.hevc", savePrefix);
-        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 1, width, height, frames, bitrate,
+        rc |= RunEncodeTest(dev, ctx, dxgiMgr, 1, 1, 1, width, height, frames, bitrate, &opts,
                             savePrefix ? pathBuf : NULL);
     }
 

@@ -389,8 +389,10 @@ static int TestRealKmdDma32AndIntBufBounds(void) {
         TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_H264, 4u, 0) == 4u);
         TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_HEVC_8BIT, 1u, 0) == 0u);
         TEST_ASSERT(QcdxIrisMapVedEncProfilePure(DX_VED_CODEC_HEVC_10BIT, 2u, 1) == 2u);
+        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(1u) == 1u);
         TEST_ASSERT(QcdxIrisMapVedEncRcModePure(2u) == 0u);
-        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(4u) == 1u);
+        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(3u) == 0u);
+        TEST_ASSERT(QcdxIrisMapVedEncRcModePure(4u) == 3u);
     }
     return 0;
 }
@@ -738,6 +740,66 @@ static int TestVcmAndAv1Synth(void) {
                                            obuOut, sizeof(obuOut), &showFrame, &dualFbd);
     TEST_ASSERT(obuLen > 30u && showFrame == 0u && dualFbd == 0u);
     TEST_ASSERT(av1St.slotTexIdx[5] == 20u && av1St.slotTexIdx[0] == 10u);
+
+    /* 7g. Encode Quality & Pro Features pure helpers (B-frames bitfield, CQP, Min/MaxQP) */
+    TEST_ASSERT(QcdxIrisDecodeVedBFramesPure(0u) == 0u);
+    TEST_ASSERT(QcdxIrisDecodeVedBFramesPure(1u) == 0u); /* bit0 is unrelated flag, bits[31:1]=0 */
+    TEST_ASSERT(QcdxIrisDecodeVedBFramesPure((1u << 1) | 1u) == 1u);
+    TEST_ASSERT(QcdxIrisDecodeVedBFramesPure(2u << 1) == 2u);
+    TEST_ASSERT(QcdxIrisDecodeVedBFramesPure(5u << 1) == 5u);
+    /* B-frame clamping: only STAGE_2 (VBR/CQP), <= 4K, non-Baseline H.264 */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(2u, 2u, 0, 2u, 1920u, 1080u) == 2u); /* H.264 High STAGE_2 */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(2u, 2u, 0, 0u, 1920u, 1080u) == 0u); /* H.264 Baseline */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(2u, 1u, 0, 2u, 1920u, 1080u) == 0u); /* CBR/STAGE_1 */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(2u, 2u, 1, 0u, 3840u, 2160u) == 2u); /* 4K HEVC Main STAGE_2 */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(2u, 2u, 1, 0u, 7680u, 4320u) == 0u); /* 8K disallowed */
+    TEST_ASSERT(QcdxIrisClampEncBFramesPure(5u, 2u, 1, 0u, 1920u, 1080u) == 2u); /* clamped to 2 */
+    /* CQP & Min/Max QP packing */
+    TEST_ASSERT(QcdxIrisPackCqpPure(0u) == ((0x7u << 24) | (20u << 16) | (20u << 8) | 20u));
+    TEST_ASSERT(QcdxIrisPackCqpPure(18u) == ((0x7u << 24) | (18u << 16) | (18u << 8) | 18u));
+    TEST_ASSERT(QcdxIrisPackCqpPure((26u << 16) | (22u << 8) | 18u) == ((0x7u << 24) | (26u << 16) | (22u << 8) | 18u));
+    TEST_ASSERT(QcdxIrisPackCqpPure(99u) == ((0x7u << 24) | (51u << 16) | (51u << 8) | 51u));
+    TEST_ASSERT(QcdxIrisPackMinMaxQpPure(0u) == 0u);
+    TEST_ASSERT(QcdxIrisPackMinMaxQpPure(10u) == ((10u << 16) | (10u << 8) | 10u));
+    TEST_ASSERT(QcdxIrisPackMinMaxQpPure(60u) == ((51u << 16) | (51u << 8) | 51u));
+    /* Verified live RC mode mapping (MFT 0=CBR->1, 1=PeakVBR->2, 2=VBR->3, 3=Quality/CQP->4) */
+    TEST_ASSERT(QcdxIrisMapVedEncRcModePure(0u) == 3u);
+    TEST_ASSERT(QcdxIrisMapVedEncRcModePure(1u) == 1u);
+    TEST_ASSERT(QcdxIrisMapVedEncRcModePure(2u) == 0u);
+    TEST_ASSERT(QcdxIrisMapVedEncRcModePure(3u) == 0u);
+    TEST_ASSERT(QcdxIrisMapVedEncRcModePure(4u) == 3u);
+
+    /* 7h. Dynamic 7-step DVFS & Adaptive Polling pure helpers */
+    /* 1080p60 SDR (124.4 Mpx/s) -> 720 MHz, 0 BW boost */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(1920ULL * 1080ULL * 60ULL, 1890u) == 720u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(720u) == 0ULL);
+    /* 4K30 SDR (248.8 Mpx/s) -> 1014 MHz, 2.5 GB/s */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(3840ULL * 2160ULL * 30ULL, 1890u) == 1014u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(1014u) == 2500000000ULL);
+    /* 4K60 SDR (497.7 Mpx/s) -> 1332 MHz, 4.0 GB/s */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(3840ULL * 2160ULL * 60ULL, 1890u) == 1332u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(1332u) == 4000000000ULL);
+    /* 4K60 10-bit/AV1 (622.1 Mpx/s) -> 1600 MHz, 6.0 GB/s */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure((3840ULL * 2160ULL * 60ULL * 125ULL) / 100ULL, 1890u) == 1600u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(1600u) == 6000000000ULL);
+    /* 8K30 SDR (995.3 Mpx/s) -> 1710 MHz, 7.0 GB/s */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(7680ULL * 4320ULL * 30ULL, 1890u) == 1710u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(1710u) == 7000000000ULL);
+    /* 8K60 (1990.6 Mpx/s) -> 1890 MHz, 8.0 GB/s; respects maxPllMhz cap */
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(7680ULL * 4320ULL * 60ULL, 1890u) == 1890u);
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(7680ULL * 4320ULL * 60ULL, 1332u) == 1332u);
+    TEST_ASSERT(QcdxIrisComputeTargetPllMhzPure(7680ULL * 4320ULL * 60ULL, 720u) == 720u);
+    TEST_ASSERT(QcdxIrisComputeTargetBwBytesPure(1890u) == 8000000000ULL);
+    /* Adaptive polling: 0 us busy-spin for <= 1600 MHz, 60 us only on first poll for >= 1710 MHz */
+    uint32_t spinUs = 999u;
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(720u, 0u, &spinUs) == 500u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(720u, 2u, &spinUs) == 1000u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(720u, 5u, &spinUs) == 1500u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(1332u, 0u, &spinUs) == 250u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(1600u, 3u, &spinUs) == 800u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(1890u, 0u, &spinUs) == 120u && spinUs == 60u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(1890u, 1u, &spinUs) == 250u && spinUs == 0u);
+    TEST_ASSERT(QcdxIrisComputePollDelayUsPure(1890u, 4u, &spinUs) == 500u && spinUs == 0u);
     return 0;
 }
 
