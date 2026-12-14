@@ -677,6 +677,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         ("qcdx_te_mon.c", "QcdxTeMon.exe", True),
         ("qcdx_panel_ctl.c", "QcdxPanelCtl.exe", False),
         ("qcdx_gpu_mon.c", "QcdxGpuMon.exe", True),
+        ("qcdx_vdisp_ctl.c", "QcdxVirtDisp.exe", True),
     )
     for src_name, exe_name, needs_gdi in tool_specs:
         src = ROOT / "tools/qcdx_m3" / src_name
