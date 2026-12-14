@@ -1035,6 +1035,16 @@ def main():
         args.env_root, vulkan_dir, vulkan_x64_dir, system32_dir, tmp_dir
     )
 
+    print("[5b/6] Building open-source oneVPL Iris VPU35 encoder plugin (libmfx64-gen.dll)...")
+    vpl_out = tmp_dir / "qcom-vpl-iris"
+    run([
+        sys.executable, ROOT / "tools/build-qcom-vpl-iris.py",
+        "--env-root", args.env_root,
+        "--out-dir", vpl_out,
+    ])
+    shutil.copyfile(vpl_out / "libmfx64-gen.dll", system32_dir / "libmfx64-gen.dll")
+    system32_hashes["libmfx64-gen.dll"] = sha256_file(system32_dir / "libmfx64-gen.dll")
+
     print("[6/6] Building 5 standalone ARM64 probes & staging Windows M3 scripts...")
     probes_hashes = build_arm64_probes(args.env_root, args.kit, tools_dir, tmp_dir)
     scripts_hashes = stage_windows_scripts(scripts_dir)

@@ -1,7 +1,7 @@
 # SM8750 Iris VPU35 视频编解码优化记录（编码质量增强 + 动态 DVFS / 空闲断电 + 自适应轮询）
 
 - **目标平台**：小米 15 (`dada`) / Qualcomm Snapdragon 8 Elite (`SM8750`, Iris VPU35 `vpu35_4v.mbn`)
-- **系统环境**：Windows 11 ARM64 (`26300.9974`) + 开源 KMD `qcdxkm8750.sys` (`32.0.8750.204` → `.205` → `.206`)
+- **系统环境**：Windows 11 ARM64 (`26300.9974`) + 开源 KMD `qcdxkm8750.sys` (`32.0.8750.204` → `.205` → `.206` → `.209` → `.210`)
 - **完成日期**：2026-12-14
 
 ---
@@ -121,11 +121,21 @@
 | `System` (PID 4) 3 秒 CPU 时间 | `0.7031 s` | **`0.4688 s`** | **-33.3% 总内核 CPU** |
 | 扣除空闲基线 (`0.2656 s`) 净增量 | `0.4375 s` (~14.6% 单核) | **`0.2032 s`** (~6.8% 单核) | **-53.6% 播放净内核 CPU 占用** |
 
-### 5. 空闲自动断电与无缝唤醒验证
-- 会话销毁后等待 5 秒，`QcdxTraceDump.exe` 准确记录：
-  - `#16730 a0=0x49444C45 ('IDLE') a1=0x00000001 a2=0x00001388 (5000 ms) st=0x00000000`
-  - `#19300 a0=0x49444C45 ('IDLE') a1=0x00000002 a2=0x00001388 st=0x00000000`
-  - 全程完成 **5 轮连续「冷唤醒 → 编解码 → 5 秒自动断电」**（`IdleCollapseCount = 5`），冷启动首帧耗时约 `67–93 ms`，期间 LTPO `120 Hz ↔ 10 Hz` 显示切换零异常，总计数 `submit = 24138, fault = 0`。
+### 5. 空闲自动断电与无缝唤醒验证（含 `.209` RCG/PLL 二次唤醒死锁修复）
+- **`.206` 暴露出的休眠唤醒死锁根因（在 Sunshine 开机探测后空闲 5s 再连接 Moonlight 时复现）**：
+  - 现象：开机后首次编码正常，空闲 5 秒触发 `IrisShutdownLocked()` 后，下一次唤醒在 `IrisPowerAndClocksOn()` 的 `step=42` (`IrisSetRcg`) 超时返回 `0xC00000B5`（`STATUS_IO_TIMEOUT`），VPU 锁定在 `state=3` 直至重启。
+  - 根因（3 点）：
+    1. `IrisSetRcg()` 未按 Linux `clk_rcg2_set_force_enable()` 规范在切换前临时置位 `CMD_ROOT_EN (BIT 1)`；在 `MVS0/MVS0C` 分支已关闭（`CMD_ROOT_OFF=1`）的情况下切回 XO 导致 `CMD_UPDATE (BIT 0)` 卡死，随后关停 `PLL0` 直接锁死无毛刺多路选择器；
+    2. `.206` 在 `IrisShutdownLocked()` 中错误关闭了 `VCC_AHB_CBCR` / `VCC_SLEEP_CBCR` / `VCC_XO_CBCR`（SM8750 `videocc-sm8750.c` 中属于常开关键时钟 `CRITICAL`）；
+    3. 二次唤醒重配 `VCC_PLL0` 前未拉低 `PLL_RESET_N (BIT 2)` 复位。
+- **`.209` 修复（[qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c)）**：
+  - `IrisSetRcg()` 切换前后严格执行 `CMD_ROOT_EN (BIT 1)` 置位 → 等待 `CMD_ROOT_OFF==0` → 写 `CFG` + `CMD_UPDATE` → 轮询 `CMD_UPDATE==0` → 清除 `CMD_ROOT_EN`；
+  - `IrisShutdownLocked()` 仅在 `VCC_MVS0_CMD_RCGR` 成功泊回 XO (`0x000`) 后才关闭 `VCC_PLL0` 并拉低 `RESET_N`，同时保持 `VCC_AHB_CBCR`/`VCC_SLEEP_CBCR`/`VCC_XO_CBCR` 常开；
+  - `IrisPowerAndClocksOn()` 重配 `PLL0` 前显式复位 `RESET_N=0`，并将 `step=42` 拆分为 `421` (`AHB`) / `422` (`XO`) / `423` (`MVS0`) 细粒度诊断步号。
+- **`.209` 真机连续休眠-唤醒实测**：
+  - 连续执行 **3 轮「空闲断电 (`state=0, pll=0, mvs0c=0, mvs0=0`) → 冷唤醒 → H.264 + HEVC 1080p 硬件编码 → 静置 7 秒自动断电」**，3/3 全部一次通过（`step=99, initSt=0x00000000, fault=0`），H.264 `133.0–133.6 FPS`、HEVC `130.5–134.7 FPS`；
+- **`.210` 实时串流零帧前瞻低延迟优化**：
+  - `STAGE_1 (CBR)` 启用 `minLookahead = 0`（第 0 帧起同步等待硬件输出与 DirectIn 释放完成后再返回 submit），实时 `>= 60 fps` CBR 自动满频 `1890 MHz` + `100 µs` 紧轮询，并修正 `gop` 上限为 `3600`；配合 `libmfx64-gen.dll` `minInFlight = 1`，真实 120fps 节拍 `2670×1200` HEVC 单帧端到端编码延迟从 `12+ ms` 降至 **`p50 = 4.42 ms`**（`60/60` 帧零帧滞后），结束 5 秒后仍正常空闲断电至 `state=0`。
 
 ---
 
