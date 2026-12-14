@@ -109,6 +109,33 @@ static void VplLog(const char *fmt, ...) {
     LeaveCriticalSection(&g_logLock);
 }
 
+/* Zero-overhead error-only logger: only opens C:\SunshineMF\vpl-errors.log if an actual error occurs. */
+static void VplLogError(const char *fmt, ...) {
+    char msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    msg[sizeof(msg) - 1] = '\0';
+
+    VplLog("ERR: %s", msg);
+
+    DWORD attr = GetFileAttributesA("C:\\SunshineMF");
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        EnterCriticalSection(&g_logLock);
+        FILE *ef = fopen("C:\\SunshineMF\\vpl-errors.log", "a");
+        if (ef) {
+            fprintf(ef, "[%04u-%02u-%02u %02u:%02u:%02u.%03u tid=%lu] %s\n",
+                    st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
+                    (unsigned long)GetCurrentThreadId(), msg);
+            fclose(ef);
+        }
+        LeaveCriticalSection(&g_logLock);
+    }
+}
+
 /* ---- Implementation Capabilities Description (oneVPL 2.5) ---- */
 
 static CRITICAL_SECTION g_capsLock;
@@ -236,6 +263,16 @@ static void InitCapsOnce(void) {
 #define MAX_HDR_BUF    1024
 #define TS_QUEUE_CAP   16
 
+static uint64_t QpcNowUs(void) {
+    static LARGE_INTEGER s_freq = { 0 };
+    if (s_freq.QuadPart == 0) {
+        QueryPerformanceFrequency(&s_freq);
+    }
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return s_freq.QuadPart ? (uint64_t)((now.QuadPart * 1000000ULL) / (uint64_t)s_freq.QuadPart) : 0ULL;
+}
+
 typedef struct vpl_encoder {
     mfxVideoParam params;
     mfxExtVideoSignalInfo signalInfo;
@@ -261,7 +298,10 @@ typedef struct vpl_encoder {
     IMFTransform *mft;
     IMFMediaEventGenerator *evGen;
     ICodecAPI *codecApi;
+    HANDLE waitTimer; /* High-resolution waitable timer (0.5ms, 0% spin, bounded wait) */
     int mftOwnedDevice;
+    uint32_t kmtAdapter; /* Cached QCOM D3DKMT_HANDLE for direct Iris ForceIDR/GOP escape */
+    int kmtProbed;
 
     /* GPU-only copy ring used when input texture dimensions differ from CropW/CropH
      * (e.g., FFmpeg 1920x1088 aligned texture -> 1920x1080 MFT) or for sysmem upload. */
@@ -270,6 +310,7 @@ typedef struct vpl_encoder {
     ID3D11Texture2D *stagingTex;
 
     int needInputCount;
+    int haveOutputCount;
     int inFlight;
     int draining;
     int drainDone;
@@ -351,6 +392,227 @@ static HRESULT CodecApiSetBool(ICodecAPI *api, const GUID *key, BOOL val) {
     v.vt = VT_BOOL;
     v.boolVal = val ? VARIANT_TRUE : VARIANT_FALSE;
     return ICodecAPI_SetValue(api, key, &v);
+}
+
+/* ---- Direct KMD Iris VPU35 Escape Helper (Guaranteed On-Demand IDR & GOP) ---- */
+
+typedef struct {
+    uint32_t hAdapter;
+    LUID AdapterLuid;
+    uint32_t NumOfSources;
+    int32_t bPresentMoveRegionsPreferred;
+} vpl_kmt_adapterinfo_t;
+
+typedef struct {
+    uint32_t NumAdapters;
+    vpl_kmt_adapterinfo_t *pAdapters;
+} vpl_kmt_enumadapters2_t;
+
+typedef struct {
+    uint32_t hAdapter;
+    uint32_t Type;
+    void *pPrivateDriverData;
+    uint32_t PrivateDriverDataSize;
+} vpl_kmt_queryadapterinfo_t;
+
+typedef struct {
+    uint32_t PhysicalAdapterIndex;
+    uint32_t VendorID;
+    uint32_t DeviceID;
+    uint32_t SubVendorID;
+    uint32_t SubSystemID;
+    uint32_t RevisionID;
+    uint32_t BusType;
+} vpl_kmt_deviceids_t;
+
+typedef struct {
+    uint32_t hAdapter;
+    uint32_t hDevice;
+    uint32_t Type;
+    uint32_t Flags;
+    void *pPrivateDriverData;
+    uint32_t PrivateDriverDataSize;
+    uint32_t hContext;
+} vpl_kmt_escape_t;
+
+typedef struct {
+    uint32_t hAdapter;
+} vpl_kmt_closeadapter_t;
+
+typedef int32_t (WINAPI *pfn_kmt_enum2_t)(vpl_kmt_enumadapters2_t *);
+typedef int32_t (WINAPI *pfn_kmt_query_t)(const vpl_kmt_queryadapterinfo_t *);
+typedef int32_t (WINAPI *pfn_kmt_escape_t)(const vpl_kmt_escape_t *);
+typedef int32_t (WINAPI *pfn_kmt_close_t)(const vpl_kmt_closeadapter_t *);
+
+static HMODULE IrisKmdLoadDll(void) {
+    HMODULE h = GetModuleHandleA("gdi32.dll");
+    if (!h) h = LoadLibraryA("gdi32.dll");
+    if (h && GetProcAddress(h, "D3DKMTEnumAdapters2") && GetProcAddress(h, "D3DKMTEscape")) {
+        return h;
+    }
+    HMODULE w = GetModuleHandleA("win32u.dll");
+    if (!w) w = LoadLibraryA("win32u.dll");
+    return w ? w : h;
+}
+
+static void IrisKmdCloseAdapter(vpl_encoder_t *enc) {
+    if (!enc || !enc->kmtAdapter) return;
+    HMODULE gdi = IrisKmdLoadDll();
+    if (gdi) {
+        pfn_kmt_close_t fnClose = (pfn_kmt_close_t)(void *)GetProcAddress(gdi, "D3DKMTCloseAdapter");
+        if (fnClose) {
+            vpl_kmt_closeadapter_t ca = { enc->kmtAdapter };
+            (void)fnClose(&ca);
+        }
+    }
+    enc->kmtAdapter = 0;
+    enc->kmtProbed = 0;
+}
+
+static void IrisKmdEnsureAdapter(vpl_encoder_t *enc) {
+    if (!enc || enc->kmtProbed) return;
+    enc->kmtProbed = 1;
+    HMODULE gdi = IrisKmdLoadDll();
+    if (!gdi) {
+        VplLog("IrisKmdEnsureAdapter: failed to load gdi32/win32u");
+        return;
+    }
+    pfn_kmt_enum2_t fnEnum = (pfn_kmt_enum2_t)(void *)GetProcAddress(gdi, "D3DKMTEnumAdapters2");
+    pfn_kmt_query_t fnQuery = (pfn_kmt_query_t)(void *)GetProcAddress(gdi, "D3DKMTQueryAdapterInfo");
+    pfn_kmt_close_t fnClose = (pfn_kmt_close_t)(void *)GetProcAddress(gdi, "D3DKMTCloseAdapter");
+    if (!fnEnum || !fnQuery || !fnClose) {
+        VplLog("IrisKmdEnsureAdapter: missing D3DKMT exports (%p,%p,%p)", (void *)fnEnum, (void *)fnQuery, (void *)fnClose);
+        return;
+    }
+
+    vpl_kmt_adapterinfo_t adapters[16];
+    memset(adapters, 0, sizeof(adapters));
+    vpl_kmt_enumadapters2_t ea;
+    ea.NumAdapters = 16;
+    ea.pAdapters = adapters;
+    int32_t rcEnum = fnEnum(&ea);
+    if (rcEnum < 0 || ea.NumAdapters == 0) {
+        VplLog("IrisKmdEnsureAdapter: EnumAdapters2 rc=0x%08X num=%u", (unsigned)rcEnum, (unsigned)ea.NumAdapters);
+        return;
+    }
+
+    for (uint32_t i = 0; i < ea.NumAdapters && i < 16; i++) {
+        uint32_t h = adapters[i].hAdapter;
+        vpl_kmt_deviceids_t ids;
+        memset(&ids, 0, sizeof(ids));
+        vpl_kmt_queryadapterinfo_t q;
+        memset(&q, 0, sizeof(q));
+        q.hAdapter = h;
+        q.Type = 31u; /* KMTQAITYPE_PHYSICALADAPTERDEVICEIDS */
+        q.pPrivateDriverData = &ids;
+        q.PrivateDriverDataSize = sizeof(ids);
+        int32_t rcQ = fnQuery(&q);
+        VplLog("IrisKmdEnsureAdapter: [%u] h=0x%08X rcQ=0x%08X vendor=0x%08X dev=0x%08X",
+               i, h, (unsigned)rcQ, ids.VendorID, ids.DeviceID);
+        if (!enc->kmtAdapter && rcQ >= 0 &&
+            (ids.VendorID == 0x4D4F4351u || ids.VendorID == 0x5143u)) {
+            enc->kmtAdapter = h;
+        } else {
+            vpl_kmt_closeadapter_t ca = { h };
+            (void)fnClose(&ca);
+        }
+    }
+}
+
+static void IrisKmdEscapeAction(vpl_encoder_t *enc, uint32_t action, uint32_t param) {
+    if (!enc) return;
+    IrisKmdEnsureAdapter(enc);
+    if (!enc->kmtAdapter) return;
+    HMODULE gdi = IrisKmdLoadDll();
+    if (!gdi) return;
+    pfn_kmt_escape_t fnEsc = (pfn_kmt_escape_t)(void *)GetProcAddress(gdi, "D3DKMTEscape");
+    if (!fnEsc) return;
+
+    uint8_t buf[328]; /* sizeof(qct_escape_dada_iris_info_t) */
+    memset(buf, 0, sizeof(buf));
+    *(uint32_t *)(buf + 0x00u) = 64u;           /* hdr.headerSize */
+    *(uint32_t *)(buf + 0x0Cu) = 0x0000DD8Bu;   /* QCT_ESCAPE_DADA_IRIS_INFO */
+    *(uint32_t *)(buf + 0x14u) = 0xFFFFFFFFu;   /* hdr.status */
+    *(uint32_t *)(buf + 0x40u) = action;        /* 3 = ForceIDR, 4 = SetGop */
+    *(uint32_t *)(buf + 0x44u) = param;         /* GOP value for action=4 */
+
+    vpl_kmt_escape_t esc;
+    memset(&esc, 0, sizeof(esc));
+    esc.hAdapter = enc->kmtAdapter;
+    esc.Type = 0u; /* D3DKMT_ESCAPE_DRIVERPRIVATE */
+    esc.pPrivateDriverData = buf;
+    esc.PrivateDriverDataSize = (uint32_t)sizeof(buf);
+    int32_t rc = fnEsc(&esc);
+    VplLog("IrisKmdEscapeAction(act=%u, param=%u): rc=0x%08X hdrSt=0x%08X state=%u",
+           action, param, (unsigned)rc, *(uint32_t *)(buf + 0x14u), *(uint32_t *)(buf + 0x48u));
+}
+
+static void VplDumpHangDiagnostics(vpl_encoder_t *enc) {
+    if (!enc) return;
+    int d3dEventDone = -1;
+    HRESULT rem = enc->d3dDev ? ID3D11Device_GetDeviceRemovedReason(enc->d3dDev) : S_OK;
+    if (enc->d3dDev && enc->d3dCtx) {
+        D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
+        ID3D11Query *q = NULL;
+        if (SUCCEEDED(ID3D11Device_CreateQuery(enc->d3dDev, &qd, &q)) && q) {
+            ID3D11DeviceContext_End(enc->d3dCtx, (ID3D11Asynchronous *)q);
+            ID3D11DeviceContext_Flush(enc->d3dCtx);
+            d3dEventDone = 0;
+            for (int i = 0; i < 50; i++) {
+                BOOL done = FALSE;
+                HRESULT ghr = ID3D11DeviceContext_GetData(enc->d3dCtx, (ID3D11Asynchronous *)q, &done, sizeof(done), 0);
+                if (ghr == S_OK && done) { d3dEventDone = 1; break; }
+                if (FAILED(ghr)) { d3dEventDone = -2; break; }
+                Sleep(1);
+            }
+            ID3D11Query_Release(q);
+        }
+    }
+    IrisKmdEnsureAdapter(enc);
+    HMODULE gdi = IrisKmdLoadDll();
+    pfn_kmt_escape_t fnEsc = gdi ? (pfn_kmt_escape_t)(void *)GetProcAddress(gdi, "D3DKMTEscape") : NULL;
+    if (enc->kmtAdapter && fnEsc) {
+        uint8_t pbuf[224]; /* sizeof(qct_escape_dada_preempt_stats_t) = 224 */
+        memset(pbuf, 0, sizeof(pbuf));
+        *(uint32_t *)(pbuf + 0x00u) = 64u;
+        *(uint32_t *)(pbuf + 0x0Cu) = 0x0000DD8Cu; /* PREEMPT_STATS */
+        *(uint32_t *)(pbuf + 0x14u) = 0xFFFFFFFFu;
+        vpl_kmt_escape_t esc;
+        memset(&esc, 0, sizeof(esc));
+        esc.hAdapter = enc->kmtAdapter;
+        esc.pPrivateDriverData = pbuf;
+        esc.PrivateDriverDataSize = (uint32_t)sizeof(pbuf);
+        int32_t rcP = fnEsc(&esc);
+        uint8_t ibuf[328];
+        memset(ibuf, 0, sizeof(ibuf));
+        *(uint32_t *)(ibuf + 0x00u) = 64u;
+        *(uint32_t *)(ibuf + 0x0Cu) = 0x0000DD8Bu; /* IRIS_INFO query */
+        *(uint32_t *)(ibuf + 0x14u) = 0xFFFFFFFFu;
+        *(uint32_t *)(ibuf + 0x40u) = 5u;          /* action=5: query + active encode diag in sfrText */
+        esc.pPrivateDriverData = ibuf;
+        esc.PrivateDriverDataSize = (uint32_t)sizeof(ibuf);
+        int32_t rcI = fnEsc(&esc);
+        const uint32_t *ed = (const uint32_t *)(ibuf + 0x108u);
+        VplLogError("HangDiag: d3dEv=%d devRem=0x%08lX | PREEMPT(rc=%d st=%u curR=%u pSt=%u sub=[%llu,%llu,%llu] done=[%llu,%llu,%llu] trig=%llu comp=%llu to=%llu) | IRIS(rc=%d st=%u state=%u ctrl=0x%08X msg=%u lastT=0x%08X enc=[magic=0x%X sub=%u comp=%u pipe=%u evt=%u pend=%u len=%u lastSt=0x%X fl=0x%X esub=%u efail=%u eto=%u])",
+                    d3dEventDone, (unsigned long)rem,
+                    rcP, *(uint32_t *)(pbuf + 0x14u),
+                    *(uint32_t *)(pbuf + 0x4Cu), *(uint32_t *)(pbuf + 0x50u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x60u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x68u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x70u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x80u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x88u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0x90u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0xA0u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0xA8u),
+                    (unsigned long long)*(uint64_t *)(pbuf + 0xB8u),
+                    rcI, *(uint32_t *)(ibuf + 0x14u),
+                    *(uint32_t *)(ibuf + 0x48u), *(uint32_t *)(ibuf + 0x60u),
+                    *(uint32_t *)(ibuf + 0x88u), *(uint32_t *)(ibuf + 0x90u),
+                    ed[0], ed[1], ed[2], ed[3], ed[4], ed[5], ed[6], ed[7], ed[8], ed[9], ed[10], ed[11]);
+    } else {
+        VplLogError("HangDiag: d3dEv=%d devRem=0x%08lX (no kmt)", d3dEventDone, (unsigned long)rem);
+    }
 }
 
 static void ApplyColorAttrs(IMFMediaType *mt, const vpl_encoder_t *enc) {
@@ -558,6 +820,7 @@ static void EncoderDestroyMft(vpl_encoder_t *enc) {
     if (enc->codecApi) { ICodecAPI_Release(enc->codecApi); enc->codecApi = NULL; }
     if (enc->evGen)    { IMFMediaEventGenerator_Release(enc->evGen); enc->evGen = NULL; }
     if (enc->mft)      { IMFTransform_Release(enc->mft); enc->mft = NULL; }
+    if (enc->waitTimer){ CloseHandle(enc->waitTimer); enc->waitTimer = NULL; }
     if (enc->dxgiMgr)  { IMFDXGIDeviceManager_Release(enc->dxgiMgr); enc->dxgiMgr = NULL; }
     for (int i = 0; i < COPY_POOL_SIZE; i++) {
         if (enc->copyPool[i]) { ID3D11Texture2D_Release(enc->copyPool[i]); enc->copyPool[i] = NULL; }
@@ -565,7 +828,9 @@ static void EncoderDestroyMft(vpl_encoder_t *enc) {
     if (enc->stagingTex) { ID3D11Texture2D_Release(enc->stagingTex); enc->stagingTex = NULL; }
     if (enc->d3dCtx)     { ID3D11DeviceContext_Release(enc->d3dCtx); enc->d3dCtx = NULL; }
     if (enc->d3dDev)     { ID3D11Device_Release(enc->d3dDev); enc->d3dDev = NULL; }
+    IrisKmdCloseAdapter(enc);
     enc->needInputCount = 0;
+    enc->haveOutputCount = 0;
     enc->inFlight = 0;
     enc->draining = 0;
     enc->drainDone = 0;
@@ -618,20 +883,22 @@ static void ParseVideoParamsIntoEncoder(vpl_encoder_t *enc, const mfxVideoParam 
         case MFX_RATECONTROL_VCM:
         case MFX_RATECONTROL_QVBR:
         default:
-            /* Sunshine sets CBR_WITH_VBR where MaxKbps == TargetKbps (or +1 kbps).
-             * Qualcomm HEVC MFT rejects PeakVBR (rc=1) when MaxBitRate is nearly equal to MeanBitRate;
-             * map tight bounds to CBR (rc=0) and true VBR to PeakVBR (rc=1) with >=1.25x headroom. */
-            if (mkbps > tkbps + (tkbps / 10u) + 100u) {
-                enc->rcMode = 1u;
-            } else {
+            /* For real-time 0-B-frame low-latency streaming (AsyncDepth <= 1, GopRefDist <= 1,
+             * e.g. Sunshine + ABR where MaxKbps may exceed TargetKbps), ALWAYS use CBR (rc=0,
+             * STAGE_1) to guarantee true 0-frame firmware lookahead, peak Iris VPU35 clock boost,
+             * and exact-frame on-demand ForceIDR. Use PeakVBR (rc=1) only for non-realtime VBR. */
+            if ((par->AsyncDepth <= 1u && par->mfx.GopRefDist <= 1u) ||
+                mkbps <= tkbps + (tkbps / 10u) + 100u) {
                 enc->rcMode = 0u;
+            } else {
+                enc->rcMode = 1u;
             }
             break;
     }
 
     /* Sunshine requests huge GopPicSize (0x7FFF / 0xFFFF) and drives IDR via forced_idr */
     uint32_t gop = par->mfx.GopPicSize;
-    if (gop == 0 || gop > 3600u) gop = 3600u;
+    if (gop == 0 || gop > 65535u) gop = 65535u;
     enc->gopSize = gop;
 
     enc->hasSignalInfo = 0;
@@ -712,11 +979,16 @@ static mfxStatus EncoderCreateMft(vpl_session_t *s, vpl_encoder_t *enc) {
         return MFX_ERR_DEVICE_FAILED;
     }
 
-    /* Pre-SetOutputType ICodecAPI properties (Qualcomm MFT consumes RC mode, QP, LowLatency & BFrames here) */
+    /* Pre-SetOutputType ICodecAPI properties (Qualcomm MFT consumes RC mode, QP, LowLatency, GOP & BFrames here) */
     if (SUCCEEDED(IMFTransform_QueryInterface(enc->mft, &kIidICodecAPI, (void **)&enc->codecApi)) && enc->codecApi) {
         (void)CodecApiSetUi4(enc->codecApi, &kApiRcMode, enc->rcMode);
         (void)CodecApiSetBool(enc->codecApi, &kApiLowLatency, TRUE);
         (void)CodecApiSetUi4(enc->codecApi, &kApiBFrames, 0u);
+        HRESULT hrGopPre = CodecApiSetUi4(enc->codecApi, &kApiGopSize, enc->gopSize);
+        if (FAILED(hrGopPre) && enc->gopSize > 3600u) {
+            hrGopPre = CodecApiSetUi4(enc->codecApi, &kApiGopSize, 3600u);
+        }
+        VplLog("EncoderCreateMft: Pre.GopSize(%u) hr=0x%08lX", enc->gopSize, (unsigned long)hrGopPre);
         if (enc->rcMode == 3u) {
             uint64_t q = enc->qp;
             uint64_t packed = q | (q << 16) | (q << 32);
@@ -774,7 +1046,11 @@ static mfxStatus EncoderCreateMft(vpl_session_t *s, vpl_encoder_t *enc) {
     if (enc->codecApi) {
         (void)CodecApiSetBool(enc->codecApi, &kApiLowLatency, TRUE);
         (void)CodecApiSetUi4(enc->codecApi, &kApiBFrames, 0u);
-        (void)CodecApiSetUi4(enc->codecApi, &kApiGopSize, enc->gopSize);
+        HRESULT hrGopPost = CodecApiSetUi4(enc->codecApi, &kApiGopSize, enc->gopSize);
+        if (FAILED(hrGopPost) && enc->gopSize > 3600u) {
+            hrGopPost = CodecApiSetUi4(enc->codecApi, &kApiGopSize, 3600u);
+        }
+        VplLog("EncoderCreateMft: Post.GopSize(%u) hr=0x%08lX", enc->gopSize, (unsigned long)hrGopPost);
     }
 
     /* SetInputType (same fallback if optional color attrs are rejected) */
@@ -810,6 +1086,9 @@ static mfxStatus EncoderCreateMft(vpl_session_t *s, vpl_encoder_t *enc) {
         VplLog("EncoderCreateMft: QI(IMFMediaEventGenerator) failed hr=0x%08lX", (unsigned long)hr);
         return MFX_ERR_DEVICE_FAILED;
     }
+    if (!enc->waitTimer) {
+        enc->waitTimer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    }
 
     hr = IMFTransform_ProcessMessage(enc->mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
     if (FAILED(hr)) {
@@ -823,6 +1102,7 @@ static mfxStatus EncoderCreateMft(vpl_session_t *s, vpl_encoder_t *enc) {
     }
 
     enc->needInputCount = 0;
+    enc->haveOutputCount = 0;
     enc->inFlight = 0;
     enc->draining = 0;
     enc->drainDone = 0;
@@ -1017,7 +1297,10 @@ static mfxStatus ReadOneOutputFromMft(vpl_encoder_t *enc, mfxBitstream *bs) {
         if (odb.pSample) IMFSample_Release(odb.pSample);
         if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return MFX_ERR_MORE_DATA;
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) return MFX_ERR_MORE_DATA;
-        VplLog("ReadOneOutput: ProcessOutput hr=0x%08lX status=0x%08lX", (unsigned long)hr, (unsigned long)status);
+        HRESULT rem = enc->d3dDev ? ID3D11Device_GetDeviceRemovedReason(enc->d3dDev) : S_OK;
+        VplLogError("ReadOneOutput: ProcessOutput hr=0x%08lX status=0x%08lX devRem=0x%08lX sub=%llu inFlight=%d",
+                    (unsigned long)hr, (unsigned long)status, (unsigned long)rem,
+                    (unsigned long long)enc->submittedCount, enc->inFlight);
         return MFX_ERR_DEVICE_FAILED;
     }
 
@@ -1069,33 +1352,104 @@ static mfxStatus ReadOneOutputFromMft(vpl_encoder_t *enc, mfxBitstream *bs) {
     return res;
 }
 
-static mfxStatus PollForOutput(vpl_encoder_t *enc, mfxBitstream *bs, int maxWaitMs) {
-    /* First drain any immediately available events; then wait up to maxWaitMs (or indefinitely if <0) */
-    int waited = 0;
-    for (int iter = 0; iter < 512; iter++) {
+static void VplSleepUs(vpl_encoder_t *enc, uint32_t us) {
+    if (enc && enc->waitTimer) {
+        LARGE_INTEGER due;
+        due.QuadPart = -(LONGLONG)us * 10LL;
+        if (SetWaitableTimer(enc->waitTimer, &due, 0, NULL, NULL, FALSE)) {
+            WaitForSingleObject(enc->waitTimer, 10u);
+            return;
+        }
+    }
+    SwitchToThread();
+}
+
+/* Bounded MF event fetch using high-resolution waitable timer (~0.5ms step, 0% CPU spin,
+ * fast exit on D3D11 device reset, hard timeout so Sunshine's 10s watchdog can never trip).
+ * Returns: 1 = event received, 0 = timed out, -1 = fatal/device-removed error. */
+static int VplGetEventBounded(vpl_encoder_t *enc, int maxWaitMs, MediaEventType *outMet, HRESULT *outSt) {
+    uint64_t budgetUs = (maxWaitMs < 0) ? 1000000ULL : ((uint64_t)maxWaitMs * 1000ULL);
+    uint64_t startUs = QpcNowUs();
+    for (;;) {
         IMFMediaEvent *ev = NULL;
-        DWORD flags = (maxWaitMs >= 0) ? MF_EVENT_FLAG_NO_WAIT : 0u;
-        HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evGen, flags, &ev);
+        HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evGen, MF_EVENT_FLAG_NO_WAIT, &ev);
         if (hr == MF_E_NO_EVENTS_AVAILABLE) {
-            if (waited >= maxWaitMs) {
-                return MFX_ERR_MORE_DATA;
+            uint64_t elapsedUs = QpcNowUs() - startUs;
+            if (elapsedUs >= budgetUs) {
+                return 0;
             }
-            Sleep(1);
-            waited += 1;
+            if (elapsedUs >= 20000ULL && enc->d3dDev) {
+                HRESULT rem = ID3D11Device_GetDeviceRemovedReason(enc->d3dDev);
+                if (FAILED(rem)) {
+                    VplLogError("VplGetEventBounded: D3D11 device removed hr=0x%08lX sub=%llu inFlight=%d needIn=%d haveOut=%d",
+                                (unsigned long)rem, (unsigned long long)enc->submittedCount,
+                                enc->inFlight, enc->needInputCount, enc->haveOutputCount);
+                    return -1;
+                }
+            }
+            VplSleepUs(enc, (elapsedUs < 10000ULL) ? 400u : 1000u);
             continue;
         }
         if (FAILED(hr) || !ev) {
-            VplLog("PollForOutput: GetEvent failed hr=0x%08lX", (unsigned long)hr);
-            return MFX_ERR_DEVICE_FAILED;
+            HRESULT rem = enc->d3dDev ? ID3D11Device_GetDeviceRemovedReason(enc->d3dDev) : S_OK;
+            VplLogError("VplGetEventBounded: GetEvent failed hr=0x%08lX devRem=0x%08lX sub=%llu",
+                        (unsigned long)hr, (unsigned long)rem, (unsigned long long)enc->submittedCount);
+            return -1;
         }
         MediaEventType met = MEUnknown;
         HRESULT evSt = S_OK;
         IMFMediaEvent_GetType(ev, &met);
         IMFMediaEvent_GetStatus(ev, &evSt);
         IMFMediaEvent_Release(ev);
+        *outMet = met;
+        *outSt = evSt;
+        return 1;
+    }
+}
 
+static mfxStatus PollForOutput(vpl_encoder_t *enc, mfxBitstream *bs, int maxWaitMs) {
+    /* Consume any METransformHaveOutput that arrived while waiting for METransformNeedInput */
+    if (enc->haveOutputCount > 0) {
+        enc->haveOutputCount--;
+        return ReadOneOutputFromMft(enc, bs);
+    }
+
+    int budgetMs = (maxWaitMs < 0) ? 1000 : maxWaitMs;
+    uint64_t deadlineUs = QpcNowUs() + (uint64_t)budgetMs * 1000ULL;
+    for (int iter = 0; iter < 64; iter++) {
+        int remMs = 0;
+        if (budgetMs > 0) {
+            uint64_t nowUs = QpcNowUs();
+            if (nowUs >= deadlineUs) {
+                if (maxWaitMs < 0) {
+                    VplLogError("PollForOutput: timed out(deadline) after %d ms (sub=%llu inFlight=%d needIn=%d haveOut=%d)",
+                                budgetMs, (unsigned long long)enc->submittedCount,
+                                enc->inFlight, enc->needInputCount, enc->haveOutputCount);
+                    VplDumpHangDiagnostics(enc);
+                    return MFX_ERR_DEVICE_FAILED;
+                }
+                return MFX_ERR_MORE_DATA;
+            }
+            remMs = (int)((deadlineUs - nowUs + 999ULL) / 1000ULL);
+        }
+        MediaEventType met = MEUnknown;
+        HRESULT evSt = S_OK;
+        int got = VplGetEventBounded(enc, remMs, &met, &evSt);
+        if (got == 0) {
+            if (maxWaitMs < 0) {
+                VplLogError("PollForOutput: timed out after %d ms (sub=%llu inFlight=%d needIn=%d haveOut=%d)",
+                            budgetMs, (unsigned long long)enc->submittedCount,
+                            enc->inFlight, enc->needInputCount, enc->haveOutputCount);
+                VplDumpHangDiagnostics(enc);
+                return MFX_ERR_DEVICE_FAILED;
+            }
+            return MFX_ERR_MORE_DATA;
+        }
+        if (got < 0) return MFX_ERR_DEVICE_FAILED;
         if (FAILED(evSt)) {
-            VplLog("PollForOutput: event met=%lu failed status=0x%08lX", (unsigned long)met, (unsigned long)evSt);
+            VplLogError("PollForOutput: event met=%lu failed status=0x%08lX sub=%llu inFlight=%d",
+                        (unsigned long)met, (unsigned long)evSt,
+                        (unsigned long long)enc->submittedCount, enc->inFlight);
             return MFX_ERR_DEVICE_FAILED;
         }
 
@@ -1118,15 +1472,13 @@ static mfxStatus WarmupAndCacheHeaders(vpl_session_t *s, vpl_encoder_t *enc) {
     ID3D11Texture2D *tex = AcquireCopyPoolTexture(enc);
     if (!tex) return MFX_ERR_MEMORY_ALLOC;
 
-    /* Submit 1 blank frame + COMMAND_DRAIN so Qualcomm MFT flushes VPS/SPS/PPS immediately (~5ms) */
+    /* Submit 1 blank frame + COMMAND_DRAIN so Qualcomm MFT flushes VPS/SPS/PPS immediately (~3ms) */
     while (enc->needInputCount <= 0) {
-        IMFMediaEvent *ev = NULL;
-        HRESULT hr = IMFMediaEventGenerator_GetEvent(enc->evGen, 0, &ev);
-        if (FAILED(hr) || !ev) return MFX_ERR_DEVICE_FAILED;
         MediaEventType met = MEUnknown;
-        IMFMediaEvent_GetType(ev, &met);
-        IMFMediaEvent_Release(ev);
+        HRESULT evSt = S_OK;
+        if (VplGetEventBounded(enc, 1000, &met, &evSt) <= 0 || FAILED(evSt)) return MFX_ERR_DEVICE_FAILED;
         if (met == METransformNeedInput) enc->needInputCount++;
+        else if (met == METransformHaveOutput) enc->haveOutputCount++;
     }
 
     LONGLONG dur100ns = (LONGLONG)((10000000ULL * enc->fpsDen) / (enc->fpsNum ? enc->fpsNum : 60u));
@@ -1150,14 +1502,11 @@ static mfxStatus WarmupAndCacheHeaders(vpl_session_t *s, vpl_encoder_t *enc) {
     IMFTransform_ProcessMessage(enc->mft, MFT_MESSAGE_COMMAND_DRAIN, 0);
     mfxStatus st = PollForOutput(enc, NULL, -1);
 
-    /* Wait for DrainComplete via blocking GetEvent (avoids 15.6ms Sleep(1) stall) */
+    /* Wait for DrainComplete via bounded high-res poll */
     for (int i = 0; i < 16 && !enc->drainDone; i++) {
-        IMFMediaEvent *ev = NULL;
-        HRESULT hrD = IMFMediaEventGenerator_GetEvent(enc->evGen, 0, &ev);
-        if (FAILED(hrD) || !ev) break;
         MediaEventType met = MEUnknown;
-        IMFMediaEvent_GetType(ev, &met);
-        IMFMediaEvent_Release(ev);
+        HRESULT evSt = S_OK;
+        if (VplGetEventBounded(enc, 500, &met, &evSt) <= 0 || FAILED(evSt)) break;
         if (met == METransformDrainComplete) {
             enc->drainDone = 1;
             break;
@@ -1494,7 +1843,8 @@ mfxStatus MFX_CDECL MFXVideoENCODE_Reset(mfxSession session, mfxVideoParam *par)
     int new10b  = (par->mfx.FrameInfo.FourCC == MFX_FOURCC_P010 ||
                    par->mfx.FrameInfo.BitDepthLuma == 10) ? 1 : 0;
 
-    if (newW == enc->width && newH == enc->height && newHevc == enc->isHevc && new10b == enc->is10Bit) {
+    if (!enc->draining && !enc->drainDone &&
+        newW == enc->width && newH == enc->height && newHevc == enc->isHevc && new10b == enc->is10Bit) {
         /* Hot dynamic bitrate / QP update without recreating the Iris VPU session */
         uint32_t mult = par->mfx.BRCParamMultiplier ? par->mfx.BRCParamMultiplier : 1u;
         uint32_t tkbps = par->mfx.TargetKbps * mult;
@@ -1634,8 +1984,16 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
         return MFX_ERR_NOT_INITIALIZED;
     }
 
-    /* EOF / Drain path (surface == NULL) */
+    /* EOF / Drain path (surface == NULL)
+     * FFmpeg qsvenc drains the encoder with surface==NULL before calling MFXVideoENCODE_Reset
+     * on every dynamic bitrate / ABR change! In 1-in-1-out mode (inFlight == 0 && haveOutputCount == 0),
+     * there is nothing buffered to drain: return MFX_ERR_MORE_DATA immediately WITHOUT sending
+     * MFT_MESSAGE_NOTIFY_END_OF_STREAM / COMMAND_DRAIN so Qualcomm's MFT stays live for hot Reset(). */
     if (!surface) {
+        if (enc->inFlight <= 0 && enc->haveOutputCount <= 0) {
+            LeaveCriticalSection(&s->lock);
+            return MFX_ERR_MORE_DATA;
+        }
         if (enc->drainDone) {
             LeaveCriticalSection(&s->lock);
             return MFX_ERR_MORE_DATA;
@@ -1653,28 +2011,30 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
         return ds;
     }
 
-    /* Wait for an input credit if we don't already have one */
+    /* Wait for an input credit if we don't already have one.
+     * Uses high-resolution waitable timer + D3D11 device-removed check: never hangs on GPU reset. */
+    uint64_t t0 = QpcNowUs();
     while (enc->needInputCount <= 0) {
-        IMFMediaEvent *ev = NULL;
-        HRESULT hrE = IMFMediaEventGenerator_GetEvent(enc->evGen, 0, &ev);
-        if (FAILED(hrE) || !ev) {
-            VplLog("EncodeFrameAsync: GetEvent(NeedInput) failed hr=0x%08lX", (unsigned long)hrE);
-            LeaveCriticalSection(&s->lock);
-            return MFX_ERR_DEVICE_FAILED;
-        }
         MediaEventType met = MEUnknown;
         HRESULT evSt = S_OK;
-        IMFMediaEvent_GetType(ev, &met);
-        IMFMediaEvent_GetStatus(ev, &evSt);
-        IMFMediaEvent_Release(ev);
-        if (FAILED(evSt)) {
+        int got = VplGetEventBounded(enc, 1000, &met, &evSt);
+        if (got <= 0 || FAILED(evSt)) {
+            VplLogError("EncodeFrameAsync: NeedInput failed got=%d met=%lu evSt=0x%08lX sub=%llu inFlight=%d needIn=%d haveOut=%d",
+                        got, (unsigned long)met, (unsigned long)evSt,
+                        (unsigned long long)enc->submittedCount, enc->inFlight,
+                        enc->needInputCount, enc->haveOutputCount);
             LeaveCriticalSection(&s->lock);
             return MFX_ERR_DEVICE_FAILED;
         }
         if (met == METransformNeedInput) {
             enc->needInputCount++;
+        } else if (met == METransformHaveOutput) {
+            enc->haveOutputCount++;
+        } else if (met == METransformDrainComplete) {
+            enc->drainDone = 1;
         }
     }
+    uint64_t t1 = QpcNowUs();
 
     /* Force IDR if requested by caller (Sunshine forced_idr) after frame 0.
      * Frame 0 is always an IDR natively; toggling 0->1 handles MFTs that ignore repeated
@@ -1686,9 +2046,19 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
         }
     }
     enc->forceNextIdr = 0;
-    if (wantIdr && enc->codecApi) {
-        HRESULT hrK = CodecApiSetUi4(enc->codecApi, &kApiForceKeyFrame, 1u);
-        VplLog("ForceKeyFrame(sub=%llu) hr=0x%08lX", (unsigned long long)enc->submittedCount, (unsigned long)hrK);
+    if (enc->submittedCount == 0 || enc->submittedCount == 1) {
+        /* Guarantee requested GOP reaches Iris VPU35 even if MFT ignored AVEncMPVGOPSize
+         * or lazily created its KMD encode session during ProcessInput(0). */
+        IrisKmdEscapeAction(enc, 4u, enc->gopSize);
+    }
+    if (wantIdr) {
+        if (enc->codecApi) {
+            (void)CodecApiSetUi4(enc->codecApi, &kApiForceKeyFrame, 0u);
+            HRESULT hrK = CodecApiSetUi4(enc->codecApi, &kApiForceKeyFrame, 1u);
+            VplLog("ForceKeyFrame(sub=%llu) hr=0x%08lX", (unsigned long long)enc->submittedCount, (unsigned long)hrK);
+        }
+        /* Direct KMD Iris ForceIDR escape guarantees immediate HFI_PROP_REQUEST_SYNC_FRAME(2) */
+        IrisKmdEscapeAction(enc, 3u, 1u);
     }
 
     LONGLONG dur100ns = (LONGLONG)((10000000ULL * enc->fpsDen) / (enc->fpsNum ? enc->fpsNum : 60u));
@@ -1700,7 +2070,8 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
     IMFSample *inSamp = NULL;
     HRESULT hr = BuildSampleFromSurface(s, enc, surface, pts100ns, dur100ns, &inSamp);
     if (FAILED(hr) || !inSamp) {
-        VplLog("EncodeFrameAsync: BuildSampleFromSurface failed hr=0x%08lX", (unsigned long)hr);
+        VplLogError("EncodeFrameAsync: BuildSampleFromSurface failed hr=0x%08lX sub=%llu",
+                    (unsigned long)hr, (unsigned long long)enc->submittedCount);
         LeaveCriticalSection(&s->lock);
         return MFX_ERR_DEVICE_FAILED;
     }
@@ -1708,13 +2079,18 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
         IMFSample_SetUINT32(inSamp, &MFSampleExtension_CleanPoint, 1u);
     }
 
+    uint64_t t2 = QpcNowUs();
     hr = IMFTransform_ProcessInput(enc->mft, 0, inSamp, 0);
     IMFSample_Release(inSamp);
     if (FAILED(hr)) {
-        VplLog("EncodeFrameAsync: ProcessInput failed hr=0x%08lX", (unsigned long)hr);
+        HRESULT rem = enc->d3dDev ? ID3D11Device_GetDeviceRemovedReason(enc->d3dDev) : S_OK;
+        VplLogError("EncodeFrameAsync: ProcessInput failed hr=0x%08lX devRem=0x%08lX sub=%llu inFlight=%d draining=%d",
+                    (unsigned long)hr, (unsigned long)rem, (unsigned long long)enc->submittedCount,
+                    enc->inFlight, enc->draining);
         LeaveCriticalSection(&s->lock);
         return MFX_ERR_DEVICE_FAILED;
     }
+    uint64_t t3 = QpcNowUs();
     enc->needInputCount--;
     enc->inFlight++;
     enc->submittedCount++;
@@ -1728,10 +2104,13 @@ mfxStatus MFX_CDECL MFXVideoENCODE_EncodeFrameAsync(mfxSession session,
     int minInFlight = (enc->rcMode == 0u) ? 1 : 2;
     int waitMs = (enc->inFlight < minInFlight) ? 0 : -1;
     mfxStatus outSt = PollForOutput(enc, bs, waitMs);
-    if (enc->submittedCount <= 4) {
-        VplLog("EncodeFrameAsync sub=%llu inFlight=%d outSt=%d bsLen=%u ftype=0x%X",
+    uint64_t t4 = QpcNowUs();
+    if (enc->submittedCount <= 5 || enc->submittedCount == 100) {
+        VplLog("EncodeFrameAsync sub=%llu inFlight=%d outSt=%d bsLen=%u ftype=0x%X us[waitIn=%llu build=%llu procIn=%llu pollOut=%llu]",
                (unsigned long long)enc->submittedCount, enc->inFlight, (int)outSt,
-               (unsigned)bs->DataLength, (unsigned)bs->FrameType);
+               (unsigned)bs->DataLength, (unsigned)bs->FrameType,
+               (unsigned long long)(t1 - t0), (unsigned long long)(t2 - t1),
+               (unsigned long long)(t3 - t2), (unsigned long long)(t4 - t3));
     }
     if (outSt == MFX_ERR_NONE) {
         enc->frameCount++;
