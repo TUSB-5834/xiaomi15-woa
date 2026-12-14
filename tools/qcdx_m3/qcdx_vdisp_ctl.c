@@ -227,14 +227,26 @@ static int run_vdisp_escape(uint32_t action, uint32_t reqW, uint32_t reqH, uint3
 }
 
 static void print_ctl(const qct_escape_dada_vdisp_ctl_t *ctl) {
+    uint32_t r0 = ctl->reserved0;
+    uint32_t physDp   = (r0 >> 2) & 1u;
+    uint32_t dpActive = (r0 >> 3) & 1u;
+    uint32_t edidOk   = (r0 >> 4) & 1u;
+    uint32_t dpuIntf0 = (r0 >> 5) & 1u;
+    uint32_t pipeAtt  = (r0 >> 6) & 1u;
+    uint32_t lanes    = (r0 >> 8) & 0xFu;
+    uint32_t rateCode = (r0 >> 12) & 0xFu;
+    uint32_t frames   = (r0 >> 16) & 0xFFFFu;
+    uint32_t rateMbps = (rateCode == 4u) ? 8100u : (rateCode == 3u) ? 5400u :
+                        (rateCode == 2u) ? 2700u : (rateCode == 1u) ? 1620u : 0u;
+
     out_str("VDISP: enabled="); out_u64(ctl->enabled);
     out_str(" connected="); out_u64(ctl->connected);
     out_str(" active="); out_u64(ctl->active);
     out_str(" visible="); out_u64(ctl->visible);
     out_str(" hdr="); out_u64(ctl->hdrActive);
     out_str(" vsync="); out_u64(ctl->vsyncEnabled);
-    out_str(" panelOn="); out_u64(ctl->reserved0 & 1u);
-    out_str(" oledBlank="); out_u64((ctl->reserved0 >> 1) & 1u);
+    out_str(" panelOn="); out_u64(r0 & 1u);
+    out_str(" oledBlank="); out_u64((r0 >> 1) & 1u);
     out_str("\r\n");
     out_str("       mode="); out_u64(ctl->width); out_str("x"); out_u64(ctl->height);
     out_str("@"); out_u64(ctl->refreshHz); out_str("Hz");
@@ -242,6 +254,16 @@ static void print_ctl(const qct_escape_dada_vdisp_ctl_t *ctl) {
     out_str(" vsyncs="); out_u64(ctl->vsyncCount);
     out_str(" presentId="); out_u64(ctl->lastPresentId);
     out_str("\r\n");
+    if (physDp || dpActive || dpuIntf0) {
+        out_str("PHYDP: mode="); out_u64(physDp);
+        out_str(" active="); out_u64(dpActive);
+        out_str(" edid="); out_u64(edidOk);
+        out_str(" dpuIntf0="); out_u64(dpuIntf0);
+        out_str(" dma2Pipe="); out_u64(pipeAtt);
+        out_str(" link="); out_u64(rateMbps); out_str("Mbpsx"); out_u64(lanes);
+        out_str(" intfFrames="); out_u64(frames);
+        out_str("\r\n");
+    }
 }
 
 void mainCRTStartup(void) {
@@ -272,13 +294,24 @@ void mainCRTStartup(void) {
             if (next_arg(&cmd, tok, sizeof(tok))) reqW = parse_u32(tok);
             if (next_arg(&cmd, tok, sizeof(tok))) reqH = parse_u32(tok);
             if (next_arg(&cmd, tok, sizeof(tok))) reqHz = parse_u32(tok);
+        } else if (eq_ci(tok, "dp") || eq_ci(tok, "dpon")) {
+            action = 3u;
+        } else if (eq_ci(tok, "dpextend")) {
+            action = 3u;
+            switchMode = 2;
+        } else if (eq_ci(tok, "dpstream")) {
+            action = 3u;
+            switchMode = 1;
+        } else if (eq_ci(tok, "dpoff")) {
+            action = 4u;
+            switchMode = 3;
         } else if (eq_ci(tok, "restore")) {
             action = 2u;
             switchMode = 3;
         } else if (eq_ci(tok, "off") || eq_ci(tok, "disconnect")) {
             action = 2u;
         } else if (!eq_ci(tok, "status")) {
-            out_str("Usage: QcdxVirtDisp.exe [status | on [W H [Hz]] | off | stream [W H [Hz]] | extend [W H [Hz]] | restore]\r\n");
+            out_str("Usage: QcdxVirtDisp.exe [status | on [W H [Hz]] | off | stream [W H [Hz]] | extend [W H [Hz]] | restore | dp | dpextend | dpstream | dpoff]\r\n");
             ExitProcess(1);
         }
     }
