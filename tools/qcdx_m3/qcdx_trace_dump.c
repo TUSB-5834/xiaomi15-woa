@@ -129,7 +129,7 @@ static qct_escape_dada_iris_info_t g_iris;
 static qct_escape_dada_preempt_stats_t g_preempt;
 static struct {
     qct_escape_dada_sched_stats_t base;
-    uint32_t ext[12];
+    uint32_t ext[20];
 } g_sched;
 static D3DKMT_ADAPTERINFO g_adapters[32];
 
@@ -328,6 +328,28 @@ void mainCRTStartup(void) {
                 out_str(" presDur="); out_dec(g_sched.ext[10]);
                 out_str(" presInfo2="); out_dec(g_sched.ext[11]);
                 out_str("\r\n");
+                if (g_sched.ext[12] || g_sched.ext[15]) {
+                    uint32_t idr0 = g_sched.ext[12];
+                    uint32_t idr2 = g_sched.ext[14];
+                    uint32_t flags = g_sched.ext[17];
+                    out_str("      GPU-SMMU: idr0="); out_hex32(idr0);
+                    out_str(" cttw="); out_dec((idr0 >> 14) & 1u);
+                    out_str(" idr1="); out_hex32(g_sched.ext[13]);
+                    out_str(" idr2="); out_hex32(idr2);
+                    out_str(" (ias="); out_dec(idr2 & 0xFu);
+                    out_str(" oas="); out_dec((idr2 >> 4) & 0xFu);
+                    out_str(" ubs="); out_dec((idr2 >> 8) & 0xFu);
+                    out_str(" 4k="); out_dec((idr2 >> 12) & 1u);
+                    out_str(")\r\n");
+                    out_str("      GPU-HTW : tcr="); out_hex32(g_sched.ext[15]);
+                    out_str(" actlr="); out_hex32(g_sched.ext[16]);
+                    out_str(" cohHtw="); out_dec(flags & 0xFFu);
+                    out_str(" skipFlush="); out_dec((flags >> 8) & 0xFFu);
+                    out_str(" dline="); out_dec((flags >> 16) & 0xFFFFu);
+                    out_str(" skipCnt="); out_dec(g_sched.ext[18]);
+                    out_str(" flushLines="); out_dec(g_sched.ext[19]);
+                    out_str("\r\n");
+                }
             }
 
             zero_mem(&g_dpu, sizeof(g_dpu));
