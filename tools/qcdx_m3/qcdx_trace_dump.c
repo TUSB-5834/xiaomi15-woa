@@ -127,6 +127,10 @@ static qct_escape_dada_dump_trace_t g_dump;
 static qct_escape_dada_dpu_info_t g_dpu;
 static qct_escape_dada_iris_info_t g_iris;
 static qct_escape_dada_preempt_stats_t g_preempt;
+static struct {
+    qct_escape_dada_sched_stats_t base;
+    uint32_t ext[12];
+} g_sched;
 static D3DKMT_ADAPTERINFO g_adapters[32];
 
 static int str_contains(const char *hay, const char *needle) {
@@ -297,6 +301,32 @@ void mainCRTStartup(void) {
                 out_str(" avgUs="); out_dec(avgUs);
                 out_str(" maxUs="); out_dec((uint32_t)g_preempt.preemptMaxUs);
                 out_str(" lastUs="); out_dec((uint32_t)g_preempt.lastPreemptUs);
+                out_str("\r\n");
+            }
+
+            zero_mem(&g_sched, sizeof(g_sched));
+            g_sched.base.hdr.headerSize = sizeof(qct_escape_header_t);
+            g_sched.base.hdr.escapeCode = QCT_ESCAPE_DADA_SCHED_STATS;
+            g_sched.base.hdr.status = 0xFFFFFFFFu;
+            D3DKMT_ESCAPE sesc;
+            zero_mem(&sesc, sizeof(sesc));
+            sesc.hAdapter = h;
+            sesc.Type = 0;
+            sesc.pPrivateDriverData = &g_sched;
+            sesc.PrivateDriverDataSize = sizeof(g_sched);
+            if (D3DKMTEscape(&sesc) >= 0 && g_sched.base.hdr.status == 0u) {
+                out_str("      SCHED: updPt="); out_dec(g_sched.base.updatePtCnt);
+                out_str(" repl="); out_dec(g_sched.base.updatePtReplaceCnt);
+                out_str(" tlbFlush="); out_dec(g_sched.base.tlbFlushCnt);
+                out_str(" unmapDrain="); out_dec(g_sched.base.unmapDrainCnt);
+                out_str(" resets="); out_dec(g_sched.ext[0]);
+                out_str("\r\n");
+                out_str("      VA/ESC: copyPt="); out_dec(g_sched.ext[6]);
+                out_str(" copyEnt="); out_dec(g_sched.ext[7]);
+                out_str(" zeroPte="); out_dec(g_sched.ext[8]);
+                out_str(" valAlloc="); out_dec(g_sched.ext[9]);
+                out_str(" presDur="); out_dec(g_sched.ext[10]);
+                out_str(" presInfo2="); out_dec(g_sched.ext[11]);
                 out_str("\r\n");
             }
 
