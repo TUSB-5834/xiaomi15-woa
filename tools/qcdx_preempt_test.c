@@ -78,6 +78,37 @@ static void test_preempt_cntl_and_postamble(void) {
     assert(GpuBuildPreemptCntl(2u, 1, 1) == (0x1u | (2u << 6) | (1u << 8) | (1u << 9)));
     /* Out-of-range clamps to 2 */
     assert(GpuBuildPreemptCntl(99u, 1, 1) == GpuBuildPreemptCntl(2u, 1, 1));
+    /* Non-skip-save-restore true Gen8 L1 (0x141) / L2 (0x181) / L0 (0x001) */
+    assert(GpuBuildPreemptCntl(0u, 1, 0) == 0x0001u);
+    assert(GpuBuildPreemptCntl(1u, 1, 0) == 0x0141u);
+    assert(GpuBuildPreemptCntl(2u, 1, 0) == 0x0181u);
+
+    /* Gen8 CP_SET_MARKER constants (adreno_pm4.xml + qcdxkm8480.sys 181.0) */
+    assert(GPU_MARKER_IB1LIST_START == 0x00Du);
+    assert(GPU_MARKER_IB1LIST_END == 0x00Eu);
+    assert(GPU_MARKER_RM8_PGMEM_OFF == 0x024u);
+    assert(GPU_MARKER_IFPC_ENABLE == 0x100u);
+    assert(GPU_MARKER_IFPC_DISABLE == 0x101u);
+
+    /* PreemptLevel 0/1/2/3 per-ring effective level selection */
+    for (GPU_U32 r = 0u; r < GPU_MAX_RINGS; r++) {
+        assert(GpuSelectPreemptLevelPure(0u, r) == 0u);
+        assert(GpuSelectPreemptLevelPure(1u, r) == 1u);
+        assert(GpuSelectPreemptLevelPure(2u, r) == 2u);
+        assert(GpuSelectPreemptLevelPure(3u, r) == (r == 3u ? 1u : 0u));
+        assert(GpuSelectPreemptLevelPure(99u, r) == 0u);
+    }
+
+    /* EnableIb1ListMarker 0/1/2 x PreemptLevel 0/1/2/3 x ring 0..3 */
+    for (GPU_U32 r = 0u; r < GPU_MAX_RINGS; r++) {
+        assert(GpuUseIb1ListMarkerPure(0u, 1u, r) == 0);
+        assert(GpuUseIb1ListMarkerPure(1u, 0u, r) == 0);
+        assert(GpuUseIb1ListMarkerPure(1u, 1u, r) == 1);
+        assert(GpuUseIb1ListMarkerPure(1u, 2u, r) == 1);
+        assert(GpuUseIb1ListMarkerPure(1u, 3u, r) == (r == 3u ? 1 : 0));
+        assert(GpuUseIb1ListMarkerPure(2u, 1u, r) == (r == 3u ? 1 : 0));
+        assert(GpuUseIb1ListMarkerPure(2u, 2u, r) == (r == 3u ? 1 : 0));
+    }
 
     GPU_U32 buf[16];
     memset(buf, 0, sizeof(buf));
