@@ -1,8 +1,8 @@
 # Xiaomi 15 (`dada`, SM8750) Native USB-C External DisplayPort Bring-Up
 
-> Date: 2026-12-14  
+> Date: 2026-12-16  
 > Target: Xiaomi 15 (`SM8750`, Adreno 830, DPU 12.0, Windows 11 ARM64 `26300.9974`)  
-> Drivers: `dada_power.sys` (`26.12.14.16`) + `qcdxkm8750.sys` (`32.0.8750.224`) + `QcdxVirtDisp.exe`
+> Drivers: `dada_power.sys` (`26.12.14.57`) + `qcdxkm8750.sys` (`32.0.8750.226`) + `QcdxVirtDisp.exe`
 
 ---
 
@@ -123,3 +123,39 @@ Hardware under test: Type-C USB 3.0 + HDMI dock + 1080p60 HDMI EDID sink (`EQV10
   ```
 - **Warm-reboot with dock attached**: If Xiaomi 15 reboots while a bus-powered Type-C dock stays plugged in, the dock's PD controller may not re-enter DP Alt-Mode until the Type-C dock is unplugged for ~2 s and replugged (triggering a fresh ADSP USB-PD DP Alt-Mode negotiation).
 - **Hot-reloading `qcdxkm8750.sys` without reboot**: Always run `pnputil /disable-device "ACPI\QCOM0F36\0"` *before* `pnputil /add-driver ... /install` (so the driver cleanly falls back to UEFI GOP and unloads without setting `DN_NEED_RESTART`), then `pnputil /enable-device "ACPI\QCOM0F36\0"`.
+
+---
+
+## 6. 2026-12-16 Production Hardening: USB 3.0 Coexistence, Hardware HPD (`USBC_PAN`), Reversible `CC1`/`CC2`, and OLED Sleep Fix
+
+### 6.1 External DisplayPort + USB 3.0 Dock Coexistence & Hotplug (`dada_power.sys 26.12.14.57`)
+
+1. **SM8750 3nm Combo DP PHY Parity with Android Golden (`0x088EB000`–`0x088EBC00`)**  
+   - Captured full live 2-lane HBR2 register dump on stock Android (`CC2` Pin Assignment D) and achieved **0 diffs across all 139 non-zero registers** (`dp_phy` 33/33, `dp_ln_tx0` 39/39, `dp_ln_tx1` 0/0, `dp_pll` 67/67).
+   - Identified mandatory SM8750 3nm registers missing from generic V6 tables:
+     - `dp_ln_tx0/1`: `+0x034 = 0x60`, `+0x038 = 0x60` (3nm TX lane calibration), stock Xiaomi 15 `live.dts` swing/pre-emphasis tables.
+     - `dp_phy`: `+0x074 = 0x10` and **`+0x0C8 = 0x22`** (required for `CC2`/`TX0` equalization lock; without `+0x0C8 = 0x22`, `CC2` fails EQ `0x11` while `CC1` passes `0x17`).
+   - Preserved `QMP_COM_PHY_MODE_CTRL = 0x03` (Pin Assignment D: USB 3.0 + DP) and SW orientation `QMP_COM_TYPEC_CTRL = 0x02 (CC1) / 0x03 (CC2)` across AUX/EDID probe and video enable so live USB 3.0 dock devices (`PORTSC2 = 0x00000e03`) stay uninterrupted on both plug orientations.
+2. **True Hardware HPD via ADSP `USBC_PAN` (`0xFF010016`) + Bare-Dock Phantom Display Fix**  
+   - Parsed ADSP `USBC_PAN` `USBC_NOTIFY_IND` (`orient`, `mux`, `svid=0xFF01`, `pin=4`, `hpd`, `irq`) in `driver.c` / `pmic_client.c`.
+   - Fixed ADSP lockstep `PAN` stall across driver reload by sending `DP_ALTMODE_PAN_ACK` before `DP_ALTMODE_PAN_EN`, retrying `UCSI` init when needed, and forcing `PanHpdState = 0` for detached / USB-only (`mux = 1`) / non-DP notifications.
+   - Added bare-dock safeguard in `dp_phy_ctrl.c` (`DPCD[0x005]` branch + `DPCD[0x200]` `sink_cnt == 0` with no EDID) and gated `DADA_DP_VID_OP_STATUS` / `PROBE_EDID` on `PanHpdState` so a powered Type-C HDMI dock with cached bridge EDID never triggers a phantom monitor when no HDMI sink is attached.
+3. **Real Multi-Mode EDID Parsing (`qcdx_edid.h`, `qcdx_display.c`)**  
+   - Extracts real DTD + CTA-861 VIC + Standard/Established Timings from 128/256-byte EDID blocks and filters modes against active link capacity (`5400 Mbps × 1-lane = 4.32 Gbps`, max pixel clock `180 MHz`: supports up to `1920×1200@60Hz` and `1920×1080@72Hz`).
+4. **Live Silicon Verification (`dada_power 26.12.14.57` + `qcdxkm8750 32.0.8750.226`)**  
+   - **Live video + USB 3.0 coexistence**: `PHYDP: mode=1 active=1 edid=1 dpuIntf0=1 dma2Pipe=1 link=5400Mbpsx1 intfFrames=9212`, `mlRdy=0x00008001`, `PORTSC2=0x00000e03`, Windows enumerates `Generic Monitor (AOC28E850.HDR)` (`DISPLAY\IDVED11`) at `1920×1080@72Hz` alongside live Kingston USB 3.0 flash drive.
+   - **Bare-dock & HDMI hotplug/unplug verified on hardware**:
+     - Bare dock attached (no HDMI plug) → `USBC_PAN: orient=0 mux=3 svid=0xff01 pin=4 hpd=0 known=1`, `VDISP: connected=0`, U-disk online (`PORTSC2=0x00000e03`), zero phantom monitor.
+     - Plug HDMI dummy plug into live dock → `AOC28E850.HDR` auto-detected within ~2 s, U-disk unaffected.
+     - Unplug HDMI dummy plug from live dock → `AOC28E850.HDR` auto-removed within ~2 s (`USBC_PAN cnt=4 hpd=0`), `QMP` returns to `mode00=0x01`, U-disk unaffected.
+5. **Known Follow-Up (2-Lane HBR2 Physical Lane 1)**:  
+   - Physical Lane 0 (`SSTX2` on `CC1`, `SSTX1` on `CC2`) locks `CR+EQ+SYM_LOCK` (`0x07`) at 5400 Mbps on both orientations, whereas Physical Lane 1 (`SSRX2` on `CC1`, `SSRX1` on `CC2`) currently fails EQ on Windows (`0x17`) across RBR/HBR/HBR2 despite 0 diffs across all 139 `dp_phy`/`dp_ln_tx0`/`dp_pll` registers and `LANE_MAPPING` (`0xE4`/`0xE1`) proving `MDSS_DP` outputs valid TPS2 on both logical lanes. `PROBE_EDID` therefore exposes `ActiveLanes = 1` (5.4 Gbps × 1-lane, up to `1920×1200@60Hz` / `1920×1080@72Hz`) until Lane 1 (`QMP` USB3 side / `vdda-0p9` 0.912 V) is further investigated.
+
+### 6.2 Lock-Screen / Modern Standby OLED Black-Screen Fix (`qcdxkm8750.sys 32.0.8750.226`)
+
+- **Root Cause**: When Windows locked the screen / entered Modern Standby (`DISPLAY\XMI0830` → `D3`), the LTPO command-mode panel could be idling at 10 Hz (`tePeriod = 100 ms`), exceeding `QcdxDpuPreparePanelOff()`'s fixed 35 ms drain wait and causing `DadaPanelPower(FALSE)` to fail/skip without retry—leaving the OLED frozen on the last frame (`panelOn=1 oledBlank=0`).
+- **Fix (`qcdx_dpu.c`, `qcdx_display.c`, `qcdx_miniport.c`)**:
+  - Extended `QcdxDpuPreparePanelOff()` drain wait to `max(200 ms, 2 * Period + 20 ms)` (capped at 1.5 s).
+  - Updated `QcdxDisplaySyncPanelPowerLocked()` to drain DPU *before* DSI I/O, require only `QcdxPanelStartClocksLocked()` to issue MIPI DCS `0x28`, retry `DadaPanelPower(FALSE)` up to `25 × 10 ms` on `BUSY`/`TIMEOUT`, and add rate-limited worker retries (`250 ms`, max 10).
+  - Blanked OLED in `SetTimingsFromVidPn` whenever `PathCount == 0` or `!active0` regardless of Target 1 state, and added `0xFC` power-transition trace events.
+- **Verification**: User-verified on Xiaomi 15 (`qcdxkm8750.sys 32.0.8750.226`, `ConfigFlags=0`, `UbwcBootAttempts=0`): lock-screen cleanly powers off the OLED (`panelOn=0 oledBlank=1`) and wakes seamlessly with `gpuFault=0`, `ubwcErr=0`, `gopFallbacks=0`.
