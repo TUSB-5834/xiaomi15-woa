@@ -161,7 +161,9 @@ def main():
         'kernel32': [
             'ExitProcess', 'GetStdHandle', 'WriteFile', 'ReadFile', 'FlushFileBuffers',
             'CreateFileW', 'CloseHandle', 'GetLastError', 'DeviceIoControl', 'SetFilePointerEx',
-            'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW', 'CopyFileW', 'DeleteFileW',
+            'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW', 'RemoveDirectoryW',
+            'CopyFileW', 'DeleteFileW', 'MoveFileExW', 'SetFilePointer', 'GetFileSizeEx',
+            'GetSystemTimeAsFileTime', 'GetSystemTime',
             'FindFirstFileW', 'FindNextFileW', 'FindClose',
             'CreateEventW', 'SetEvent', 'ResetEvent', 'WaitForSingleObject', 'WaitForMultipleObjects',
             'GetCommandLineW', 'Sleep',
