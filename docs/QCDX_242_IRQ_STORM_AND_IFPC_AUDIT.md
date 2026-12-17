@@ -81,7 +81,37 @@
   - `qcdxkm8750.cat` SHA-256：`407127b23ab8d26655b50762d5bcfac9289b91a99249e0b0f3c3d32f1a24650a`
   - `qcdxkm8750.inf` SHA-256：`3f7713442ed10900534d4a3ce3d50490bd885e5b535b3e6bab9a66edad81a7bc`
 
-### 下一步真机验证步骤（待用户切回 Windows 并确认时执行）
-1. 部署 `artifacts/qcdxkm8750-244-signed/` 并重启确认基线稳定（默认 `EnableGmuIfpc=2`）；
-2. 写入 **`EnableGmuIfpc=3`（一次性安全热测）**，验证空载 `ifpcCount` 正常增长、温度下降，并依次运行多环 3D/计算探针（`gl_probe` / `VkComputeProbe` / `Dx11Dx12Probe`），确认 **`fault=0`、`resets=0`、无 `FAR=0x0` 翻译错误**；
-3. 确认长期稳定后再决定是否把 `EnableGmuIfpc` 切到持久档 `1`，并继续验证 Prime 簇 `CL5`。
+### 下一步真机验证步骤（已完成 `.245` / `.246` 闭环）
+1. `.244` (`oem25.inf`) 首次验证了 `EnableGmuIfpc=3` 一次性安全机制，但因 `EmitYield()` 改为 `(0,0,0,0)` 且未在 `CP_ME_INIT` 后二次快照 `PwrupReglist`，GX 未进入 IFPC 断电（`ifpc=0, gxOn=1`）。
+2. **`.245` (`oem26.inf`, `76553af` / `51bb4c6`)**：恢复 `EmitYield(0,0,1,0)`、在 `CP_ME_INIT` 前后双次快照 `PwrupReglist`、在 `QCT_ESCAPE_DADA_SCHED_STATS` 中新增 `ext[29..36]` GMU 诊断寄存器。
+   - **突破**：SMMU CB0 `FAR=0x0` 缺页彻底归零（`fault=0, gpuFault=0`）；空载 IFPC 断电成功（`ifpc=1124, gxOn=0, gxPwr=0x3, pwrCol=0x3, fence=0x2, fErr=0, retry=2`，GPU 温度 `43.6°C -> 34.3°C`，整机待机 `1.71 W`，`CPU0_Irq/s=194/s`）。
+   - **暴露唯一残余问题**：多环压测 Round 1 跨环抢占唤醒时，[gmu.c:453](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gmu.c#L453) 误用了 A7xx 的 `GMU_AHB_FENCE_RANGE_0 = 0x80C808A0`（`lower=0x8A0`, `0x32` 字节 = `12` 个 DWORD，仅覆盖 `[0x8A0..0x8AC]`），把 A8xx 移至 `0x08C0..0x08CB` 的 `CP_CONTEXT_SWITCH_*` 全部漏在白名单外。结果 `PreemptTriggerDirql` 写 `0x08C3` 每次都撞栅栏报 `FENCE_ERR` 而不置 `WRITEDROPPED1` 也不唤醒 GX（`2.5 ms × 848 次 ≈ 2.12 s` 撞上 2 秒 WDDM 引擎重置；`EnableGmuIfpc=3` 保护自动退回 `2`，零蓝屏）。
+
+---
+
+## 7. `.246` 最终根治与真机实测通过（`32.0.8750.246`, `oem27.inf`）
+
+- **提交**：子模块 `7529799`，主仓 `cf92a33`（`sourceDirty=false`，签名 `qcdxkm8750.sys` SHA-256 `2e61621274720b3500d35314e3e0f5102e7c60c7e703a99a662753779fad1a38`，`osslsigncode verify: Succeeded`）。
+- **改动**：
+  1. `src/qcom-gpu/gmu.c`：`REG_A6XX_GMU_AHB_FENCE_RANGE_0 (0x23B11)` 修正为 **`0x80C808C0u`**（对齐 Linux 主线 `a6xx_gmu.c` A8xx 与 `qcdxkm8480.sys` A8xx `lower=0x8C0`，覆盖 `[0x8C0..0x8CC]`）。
+  2. `src/qcom-gpu/gpu.c`：`PreemptTriggerDirql()` 进入 `PreemptEnterAperture0()` 后若原 aperture 非 0，补写一次 `0x08C3` 低 32 位。
+  3. `src/qcom-gpu/wddm/qcdx_escape.c`：新增只读诊断字段 `ext[37]=LastFenceStatus`、`ext[38]=FENCE_RANGE_0 (0x23B11)`。
+- **真机实测结果（`EnableGmuIfpc=3` 一键热测 + 3 轮跨环多环压测）**：
+
+| 阶段 | `ifpc` 计数 | `gxPwr` / `pwrCol` / `fence` | `retry` | `tmo` | `fErr` | `ahbErr` | `resets` | `fault` |
+|---|---|---|---|---|---|---|---|---|
+| **BASE (`EnableGmuIfpc=2`)** | `0` | `0x0 / 0x0 / 0x0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| **IFPC_IDLE (`en=3 -> reg=2, act=1`)** | **`1124`** | `0x3 / 0x3 / 0x2` (`gxOn=0`) | `2` | `0` | `0` | `0` | `0` | `0` |
+| **Round 1 (GL + VK + DX11/12)** | **`3934`** (`+2810`) | `0x3 / 0x3 / 0x2` (`gxOn=0`) | `7` (`+5`) | `0` | **`0`** | `0` | **`0`** | **`0`** |
+| **Round 2 (GL + VK + DX11/12)** | **`5620`** (`+1686`) | `0x3 / 0x3 / 0x2` (`gxOn=0`) | `10` (`+3`) | `0` | **`0`** | `0` | **`0`** | **`0`** |
+| **Round 3 (GL + VK + DX11/12)** | **`7306`** (`+1686`) | `0x3 / 0x3 / 0x2` (`gxOn=0`) | `13` (`+3`) | `0` | **`0`** | `0` | **`0`** | **`0`** |
+
+- **压测后 `QcdxTraceDump` 全量核验**：
+  - `fRange0 = 0x80C808C0`，`lastFSt = 0x0`，`pwrup = (ifpc=68, pre=48, dyn=70)`；
+  - `gpuOnline=1, lastFailed=0x0, gpuFault=0x0, fault=0, submit=987`；
+  - `PREEMPT: multiRing=1 nrRings=4 level=1 curRing=2 state=0, trig=161 done=161 fault=0 timeout=0`；
+  - `RINGS sub=[89,886,12,0] done=[90,886,15,0]`；
+  - `DPU flips=640/640, ubwcFlips=627, ubwcErr=0`；
+  - `CPU0_Irq/s = 203..332/s`（零中断风暴）；空载 `gpuT` 最低降至 `35.1°C`。
+
+**结论**：Adreno 830 **GPU GMU IFPC + 多环硬件抢占** 在 `.246` 上已实现 **零故障、零重置、零 `FENCE_ERR`、零超时** 闭环通过。下一步可由用户决定是否切换持久化 `EnableGmuIfpc=1`，并继续验证 CPU Prime 簇 `CL5`（`dada_cpupwr EnableClusterIdle=2`）。
