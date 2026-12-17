@@ -40,26 +40,38 @@
    - 新增 `EnableIdleAcvRelease=1`：DDR 处于 Tier 0 满 2 秒或息屏时释放 RPMh `ACV=0`，突发 Tier ≥ 2 时自动恢复 `ACV=1`；
    - 修复 `pep.c` 硬编码 `20 ms` 绕过空闲合并的问题，空载轮询自适应拉长至 `150 ms`（亮屏）/ `1000 ms`（息屏），`SmObserve()` 底频节流至 `500 ms`，底频死区调至 `5%`，并通过 `BoostWake` 保留提频 0 延迟唤醒；
    - 平衡电源计划调优：`PROCTHROTTLEMIN1: 45% → 5%`、`PROCTHROTTLEMIN: 10% → 5%`、`CPMINCORES1(AC): 100% → 0%`、`SCHEDPOLICY / SHORTSCHEDPOLICY(AC): 2 → 5`。
-2. **阶段 2（下一优先）：CPU 簇级 `CL5`（`0x01000054`）协调空闲态（`dada_cpupwr/pep.c`）**：
-   - 当前仅暴露单核 `C4 (0x00000004)`（`C2 = 89.3%`，`C3 = 0.0%`），`PlatformStateCount = 0` 尚未暴露 `CL5 (0x01000054)` 簇级断电，Prime 簇 L2 与供电轨仍未完全断电。
-3. **阶段 3：GPU GMU IFPC（`qcdxkm8750`, `EnableGmuIfpc=1`）**：
-   - 安卓实测 13 分钟内即执行 220 万次 IFPC 将 GPU 压到 `24.7°C`（仅高于电池 `3.5°C`）；当前 Windows `gpuT = 36.6°C` 仍有约 `0.3~0.4 W` GX 轨静态漏电，待离线根除前次 IFPC 蓝屏隐患后再恢复。
+2. **阶段 2（已完成实机验证：`dada_cpupwr 26.12.17.7` — CPU 簇级 `CL5 0x01000054`）**：
+   - 实机探测确认 QTEE PSCI 1.1（`PSCI_VERSION=0x10001`、`CPU_SUSPEND features=0x3`、`SET_SUSPEND_MODE=0`）运行于 **OSI（OS-Initiated）模式**：非最后休眠核心传 `0x01000054` 会返回 `PSCI_RET_DENIED (-3)`，仅簇内最后一个休眠核心传 `0x01000054` 才会进入硬件 `CL5`；
+   - 实测捕获 Windows 亮屏期 `PEP_DPM_SYSTEM_LATENCY_UPDATE = 13,001`（`1.3001 ms`）；将 `CL5` 延迟设为 `12,000`（`1.20 ms < 1.30 ms`，保留 `9.144 ms` 最小驻留）并实现无锁原子每簇位图（Perf `0x3F` / Prime `0x03`）最后核心协调与 `-3 DENIED` 无感回退 `C4`；
+   - 注册表已持久化 `EnableClusterIdle=3`、`ClusterIdleLatency100ns=12000`。
+3. **阶段 3（下一优先）：GPU GMU IFPC（`qcdxkm8750`, `EnableGmuIfpc=1`）**：
+   - 安卓实测 13 分钟内即执行 220 万次 IFPC 将 GPU 压到 `24.7°C`（仅高于电池 `3.5°C`）；当前 Windows `gpuT = 32.8°C` 仍有约 `0.3~0.4 W` GX 轨静态漏电，待离线根除前次 IFPC 蓝屏隐患后再恢复。
 4. **阶段 4：子系统空闲投票收敛（`dada_cdsp` / `dada_modem` / `dada_wlan`）**：无 NPU 负载时及时释放 CDSP `nsp/mxc/cx` 投票，对齐安卓 `cdsp 98.8%` 睡眠率。
 
-## 5. 阶段 1 实机对比结果（2026-12-17，`dada_cpupwr 26.12.17.4`）
+## 5. 阶段 1 & 阶段 2 实机对比结果（2026-12-17）
 
-同一台 Xiaomi 15 在相同 USB CDP 输入（`~4.52 V × 1.19 A ≈ 5.4 W`）、相近电池温度（`24.8°C`）下亮屏待机对比：
+### 5.1 阶段 1（`dada_cpupwr 26.12.17.4` + 平衡计划 PPM 调优，同 USB CDP `~5.4 W` 输入）
 
 | 指标 | 优化前（`26.12.17.3` + 默认平衡计划） | 优化后（`26.12.17.4` + PPM 调优） | 实测变化 |
 |---|---|---|---|
 | 空载 DDR/LLCC 状态 | 长期卡死 Tier 3 (`sh0=14080, mc0=14080`) | 稳定回落 **Tier 0 (`sh0=128, mc0=128`)** | 消除空载满频内存锁死 |
 | 空载 RPMh `ACV` | 永久 `acv=1` | 空载 2 秒自动释放 **`acv=0`**（`fail=0`） | 首次实现空载 `ACV=0` |
 | 电池净充入电流 (`ibat`) | `+518 ~ +601 mA` (`4.13~4.17 V`) | **`+807 mA`** (`4.223 V`) | **`+206 ~ +289 mA`（整机省电 `~0.9–1.2 W`）** |
-| 推算整机亮屏待机功耗 | `~2.5 ~ 2.8 W` | **`~1.57 W`** | **下降 ~37%–44%**（距安卓 `1.00 W` 仅差 `~0.57 W`） |
+| 推算整机亮屏待机功耗 | `~2.5 ~ 2.8 W` | **`~1.57 W`** | **下降 ~37%–44%** |
 | 硅片温度 (`cpuPerf / cpuPrime`) | `37.8 ~ 39.3°C` | **`35.1 / 34.7°C`** | **`-3 ~ -4°C`** |
 | SCMI 邮箱轮询 (`dq`) | `61.3 次/秒` | **`6.5 ~ 9.0 次/秒`** | **降低 ~7–9×** |
 | SCMI 调频抖动 (`ds`) | `7.7 次/秒` | **`1.5 ~ 2.0 次/秒`** | **降低 ~4–5×** |
-| `C4` (`C2`) 驻留 / 中断率 | `84.1%` / `5,026 中断/秒` | **`89.3%` / `2,727 中断/秒`** | **中断减半、深睡 +5.2%** |
+| `C4` (`C2`) 驻留 / 中断率 | `84.1%` / `5,026 中断/秒` | **`89.3%`** / **`2,727 中断/秒`** | **中断减半、深睡 +5.2%** |
 | 显示与 GPU 健康 | `fault=0, ubwcErr=0` | `fault=0, ubwcErr=0, gopFallbacks=0, PREEMPT 132/132` | 零异常、零回退 |
 
-- 构建与签名产物：`artifacts/dada-cpupwr-261217-4-signed/package/dada_cpupwr.sys`（SHA-256 `c940750aee2923d5791ea21ddeb93ee784e407b70386b9be1a69056dee834b58`，子模块提交 `16d6805`）。
+### 5.2 阶段 2（`dada_cpupwr 26.12.17.7` — PSCI OSI `CL5 0x01000054`，纯电池拔线直测，63% 亮度）
+
+| 指标 | CL5 关闭（`EnableClusterIdle=0`） | CL5 全核开启（`EnableClusterIdle=3`） | 实测变化 |
+|---|---|---|---|
+| 纯电池放电功耗 (`vbat × ibat`) | `3.864 V × -529 mA =` **`2.04 W`** | `3.885 V × -412 mA =` **`1.60 W`** | **`-440 mW`（`-21.6%`）**（含 63% 亮度 OLED） |
+| `C3 (CL5)` 全核驻留率 | `0.00%` | **`82.71%`**（`CPU7` **`99.93%`**、`CPU2` `91.26%`、`CPU6` `89.45%`） | **首次在 Windows 跑通 SM8750 硬件 CL5** |
+| 硬件 `CL5 (0x01000054)` 次数 | `0` | **`2,100`（Perf）+ `294`（Prime）= 2,394 次** | `denied=8`（0.33% 竞态自动回退），**`rej=0` / `err=0`** |
+| 硅片温度 (`gpuT / cpuPerf / cpuPrime`) | `34.3 / 34.3 / 34.3°C` | **`32.8 / 32.8 / 31.6°C`**（电池 `23.5°C`） | Prime 仅高于电池 `8.1°C` |
+| 显示与 GPU 健康 | `fault=0, ubwcErr=0` | `fault=0, ubwcErr=0, gopFallbacks=0, PREEMPT 105/105` | 零异常、零回退 |
+
+- 构建与签名产物：`artifacts/dada-cpupwr-261217-7-signed/package/dada_cpupwr.sys`（SHA-256 `629ab3f5a0775f93d0bc520b132e8489862cbfa43c1afc7d936d45ee67755386`，子模块提交 `f81b000`，`oem23.inf`）。
