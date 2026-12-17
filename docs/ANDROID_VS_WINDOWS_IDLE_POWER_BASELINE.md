@@ -43,7 +43,7 @@
 2. **阶段 2（已完成实机验证：`dada_cpupwr 26.12.17.7` — CPU 簇级 `CL5 0x01000054`）**：
    - 实机探测确认 QTEE PSCI 1.1（`PSCI_VERSION=0x10001`、`CPU_SUSPEND features=0x3`、`SET_SUSPEND_MODE=0`）运行于 **OSI（OS-Initiated）模式**：非最后休眠核心传 `0x01000054` 会返回 `PSCI_RET_DENIED (-3)`，仅簇内最后一个休眠核心传 `0x01000054` 才会进入硬件 `CL5`；
    - 实测捕获 Windows 亮屏期 `PEP_DPM_SYSTEM_LATENCY_UPDATE = 13,001`（`1.3001 ms`）；将 `CL5` 延迟设为 `12,000`（`1.20 ms < 1.30 ms`，保留 `9.144 ms` 最小驻留）并实现无锁原子每簇位图（Perf `0x3F` / Prime `0x03`）最后核心协调与 `-3 DENIED` 无感回退 `C4`；
-   - 注册表已持久化 `EnableClusterIdle=3`、`ClusterIdleLatency100ns=12000`。
+   - 注册表已先于 21:42 蓝屏复盘后安全回退为 `EnableClusterIdle=0`（见 §5.3；阶段 1 全部优化仍生效，`~33–34°C` / `~1.88–2.0 W` 100% 稳定）。
 3. **阶段 3（下一优先）：GPU GMU IFPC（`qcdxkm8750`, `EnableGmuIfpc=1`）**：
    - 安卓实测 13 分钟内即执行 220 万次 IFPC 将 GPU 压到 `24.7°C`（仅高于电池 `3.5°C`）；当前 Windows `gpuT = 32.8°C` 仍有约 `0.3~0.4 W` GX 轨静态漏电，待离线根除前次 IFPC 蓝屏隐患后再恢复。
 4. **阶段 4：子系统空闲投票收敛（`dada_cdsp` / `dada_modem` / `dada_wlan`）**：无 NPU 负载时及时释放 CDSP `nsp/mxc/cx` 投票，对齐安卓 `cdsp 98.8%` 睡眠率。
@@ -75,3 +75,10 @@
 | 显示与 GPU 健康 | `fault=0, ubwcErr=0` | `fault=0, ubwcErr=0, gopFallbacks=0, PREEMPT 105/105` | 零异常、零回退 |
 
 - 构建与签名产物：`artifacts/dada-cpupwr-261217-7-signed/package/dada_cpupwr.sys`（SHA-256 `629ab3f5a0775f93d0bc520b132e8489862cbfa43c1afc7d936d45ee67755386`，子模块提交 `f81b000`，`oem23.inf`）。
+
+### 5.3 阶段 2 稳定性回溯（`0x00000133 (0x1, 0x1E00)` 蓝屏取证与离线根因）
+开启全核 `EnableClusterIdle=3`（Perf + Prime）约 2 分钟后（`21:39:26`），设备卡死 120 秒后触发 `DPC_WATCHDOG_VIOLATION 0x133 (0x1, 0x1E00)`（累计 `IRQL >= DISPATCH_LEVEL` 超过 120 秒）。实机已第一时间关闭 `EnableClusterIdle=0` 恢复稳定。
+
+通过解码 `C:\Windows\MEMORY.DMP` 的 ARM64 页表、`KTRAP_FRAME`（`0xFFFFF80188D921D0`）及离线反汇编比对 `qcdxkm8750.sys`（`.242`）与高通官方 Gen8 WDDM KMD（`qcdxkm8480.sys`），完整闭环确认：
+- **精确现场**：CPU0 处于 `KiIdleLoop -> PoIdle -> KiInterruptDispatch (IRQL=0x0B) -> qcdxkm8750!InterruptRoutine (+0xE6AC) -> GpuInterrupt(g, index=3) (+0x1650)`，且陷阱帧 **`X6 = 0x14C (GSI 332 / SPI 300 = GPU RBBM 电平中断)`**、`SMMU GFSR (X10) = 0`。
+- **驱动根因**：详见专项离线审计报告 [QCDX_242_IRQ_STORM_AND_IFPC_AUDIT.md](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/docs/QCDX_242_IRQ_STORM_AND_IFPC_AUDIT.md)——核心为 `gpu.c:1303` 将 `REG_A8XX_RBBM_INT_0_MASK` 设为 `0xFFFFFFFF`（放行了 `RBBM_GPU_IDLE` 及 16 个未处理/电平保持位，且 `hardware.c:91-97` 未对重复错误位做硬件屏蔽防风暴），同时缺少 AO 域影子寄存器 `0x23B15` 预检与 4 处 GMU IFPC 残留竞态隐患。
