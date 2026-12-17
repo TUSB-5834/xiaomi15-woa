@@ -47,7 +47,41 @@
   - `qcdxkm8750.cat` SHA-256：`b1908ca25c278ea7199991fdf86b47fa48f75b2593fab5bd5ee9419aa823813b`
   - 反汇编已确认 `GpuInterrupt(0)` 顶部编译出 AO 影子寄存器 `0x23B15`（`+0x8EC54`），`Core()` 编译出 `0x33D003C2` 掩码。
 
-## 4. 后续真机灰度验证计划（待用户确认时执行）
-1. 部署 `.243` 签名包并重启确认基线稳定（`EnableGmuIfpc=2`、`EnableClusterIdle=0`）；
-2. 在线热切 `EnableGmuIfpc=1`（免重启），观测 `ifpcCount` 递增、`ifpcFenceErr=0`、`ifpcAhbErr=0`、`ifpcTimeouts=0`，验证待机 `gpuT` 逼近安卓基线（`~25–27°C`）；
-3. 单独灰度验证 `dada_cpupwr` **仅 Prime 簇 `CL5`（`EnableClusterIdle=2`）** 长时间稳定性，最后再评估是否开放 Perf 簇 `CL5`。
+## 4. `.243` 真机实测结果与 `WATCHDOG-20261217-2258.dmp` 取证
+
+1. **基线（`EnableGmuIfpc=2`）**：`.243` 修复全部生效——系统总中断从 `~2,727/s` 降至 **`689–790/s`**，`fault=0`、`PREEMPT 128/128`、`DPU ubwcErr=0`。
+2. **热开启 `EnableGmuIfpc=1` 空载验证**：空闲 GX 硬件断电成功工作——`gxOn=0`、`gxPwr=0x00000003`、`ifpcCount` 攀升至 **`22,480`（+1,124/s）**、`fencedRetry=40`、`timeout=0`、GPU 温度 5 秒内由 `47.1°C -> 40.1°C`，证明 `.243` 的 Keepalive / OOB / IRQ 修复 100% 有效。
+3. **重负载唤醒触发 `SMMU CB0 Translation Fault (FAR=0x0)`**：连续跑 `gl_probe` / `VkComputeProbe` / `Dx11Dx12Probe` 后出现 `fault=4`、`resets=6` 进而黑屏 TDR；随后通过 Android ADB 将 `SYSTEM` hive `EnableGmuIfpc` 原子恢复回 `2` 并拉回 `WATCHDOG-20261217-2258.dmp`。
+4. **`QCDXDBG6` 精确解码**：
+   - `LastFaultRbbm=0x0`、`Pipe1/Pipe2 HwFault=0x0`、零 `0x5C00BD00`（排除了 AHB fence / Keepalive 竞态）；
+   - 精确故障点：**`LastFaultFsr = 0x80000402`（SMMU CB0 `MULTI | AArch64 | Translation Fault`），`LastFaultFar = 0x0000000000000000`（访问 NULL GPU VA）**。
+
+---
+
+## 5. 对照 `qcdxkm8480.sys` 查透 `PatchPwrupReglist()` 与 `.244` 根治方案
+
+对照许可参考的高通官方 Gen8 Windows KMD `qcdxkm8480.sys`（`0x1407810ec..0x1407813dc`、`0x14078bf50`、`0x140784404..0x1407844a8`、`0x140045cf0..0x140045d44`）与本仓 `src/qcom-gpu/gpu.c`，定位出导致 IFPC 唤醒后访问 `FAR=0x0` 及恢复段不全的 **5 处根因**：
+
+| 编号 | `qcdxkm8480.sys` 官方实现 | `.243` 原有实现缺陷 | `.244` 修复 |
+|---|---|---|---|
+| **PWRUP-1（核心根因）** | 先完整写入 `PwrupReglist`（16B 头 + 3 段数据），**随后**才提交 `CP_ME_INIT`（`0x1407813dc`）；待 `CP_SET_SECURE_MODE 0` 后再调用 `UpdateDynamicPwrupReglist (0x14078c1d8)` 刷新 `0x8E09`。 | `Core()` 在 `CP_ME_INIT` 前将 `g->PwrupReglist.Cpu` **清零**，`CP_ME_INIT` 执行结束后才调用 `PatchPwrupReglist(g)`。若 SQE 在 `CP_ME_INIT` 阶段缓存 `IfpcListLen`/`PreemptionListLen` 为 `0`，IFPC 唤醒后 `UCHE_*_TRAP_BASE / WRITE_THRU_BASE`（`0xE06..0xE09`、`0xF04..0xF07`）全部跌回硬件复位值 **`0x0`**，立刻触发 `SMMU CB0 FAR=0x0`！ | 将 `PatchPwrupReglist(g)` 移至 `CP_SQE_CNTL=1` 之后、**`CP_ME_INIT` 之前**；`CP_SET_SECURE_MODE 0` 写完 `RB_GC_GMEM_PROTECT (0x8E09)` 后调用新增的 `UpdateDynamicPwrupReglist()` 刷新动态段。 |
+| **PWRUP-2（IFPC 段严重缺失）** | Table 1（`.data 0x140577620`，**68 项** `IfpcList`）：`0x0440`、`0x058F`、`0x05EC`、12 个 SP 全局/鸡血位（`0xAE02/03/05/08/09/0A/0B/0F/6C/73/74/76`）、`0x08B6`、`0x0815 (CP_SQE_CNTL)`、`0x0850..0x0881`（50 项 `CP_PROTECT_REG`）+ `0x088F (CP_PROTECT_CNTL)`。 | 旧 `kIfpcPipe0Regs[]` 仅 **8 项**且把 `0x05EC` 写了两次，缺失 63 项（含 `CP_SQE_CNTL`、全部 51 项 `CP_PROTECT`、12 项 SP 全局寄存器）；其中 5 项 SP 寄存器被错放到 `PreemptionList`。 | 完整对齐 68 项 `IfpcList`（同时剔除读回 `0xDEAFBEAD` 未实现哨兵的寄存器以防 Gen8 芯片差异）；`0x0460`/`0x0500` 按官方移入 `DynamicList` pipe-0。 |
+| **PWRUP-3（Preempt / Dynamic 段错漏 + Pipe 3 越界）** | Table 2（`.data 0x14051ea80`，43 项）含 `0x0E11`；Table 3（`.data 0x14051e900`）按特性位**跳过未启用的 Pipe 3（LPAC）**，并包含 `0x08B2 (CP_CHICKEN_DBG_PIPE)`、`0x8600`、`0x084E`、`0x08AF`、`0x8E01`，且 `0x8E09` 为单 32 位寄存器。 | `PreemptionList` 缺 `0x0E11`；`DynamicList` 的 `kAllPipes[]` **误包含未初始化的 Pipe 3**，多写了不存在的 `0x8E0A`，且漏了 `0x08B2`、`0x8600`、`0x084E`、`0x08AF`、`0x8E01`。 | `PreemptionList` 补齐 `0x0E11` 并保留 A830 写入的 `0xE04/0xE16/0xF0A/0xF0B/0xDF0`（48 项）；`DynamicList` 改为 `kActivePipes={1,2,4,5,6,7}` 跳过 Pipe 3，补齐 `0x08B2`/`0x8600`/`0x084E`/`0x08AF`/`0x8E01`，移除 `0x8E0A`，总占用 1,784 B < 4,096 B。 |
+| **PWRUP-4（IFPC 标记与 Yield 载荷）** | 每次提交流在 `IFPC_DISABLE (0x101)` 与 `IFPC_ENABLE (0x100)` 之间执行 SMMU 切表；`CP_CONTEXT_SWITCH_YIELD (0x6B)` 4 个载荷字全为 `0`（`0x140045cf0..0x140045d44`）。 | `GpuRestoreDefaultRoot()`（多环/单环）切回默认页表时**未包裹 `IFPC_DISABLE`/`IFPC_ENABLE`**；`EmitYield()` 第 3 字传入了 `1u`（按 A8xx/Linux `adreno_pm4` 布局可能被解释为非零 `ADDRESS_HI`）。 | 为 `GpuRestoreDefaultRoot()` 补齐 `IFPC_DISABLE` / `IFPC_ENABLE` 包裹；将 `EmitYield()` 改为 `(0, 0, 0, 0)` 完全对齐 `qcdxkm8480.sys`。 |
+| **BOOT-SAFE（永不锁死开机）** | — | 热切 `EnableGmuIfpc=1` 若触发崩溃，重启后注册表仍为 `1`，可能卡死桌面需进安卓恢复。 | 新增 **`EnableGmuIfpc=3`（一次性热测模式）**：`QcdxReloadGpuThermalConfig` 读到 `3` 后**先将注册表写回 `2` 再在内存中激活 IFPC**；任意 TDR GPU Reset 或崩溃重启都会自动回到 `EnableGmuIfpc=2` 安全态（`4` 可在线即时解除回 `2`）。 |
+
+---
+
+## 6. `.244` 离线构建与测试签名产物（已完成）
+
+- 子模块提交：`sources/woa-oneplus-ace5-pro` `ccb81c3`（`sourceDirty=false`，3 files changed, `+188 / -93`）。
+- 干净构建产物：`artifacts/qcdxkm8750-244-build/qcdxkm8750.sys`（`32.0.8750.244`，未签名 SHA-256 `dfd994a0cef30898de1b2a0d113ef5cc6ab11cffb6996c5fba9f7d4037d3ab9e`）。
+- 测试签名包：`artifacts/qcdxkm8750-244-signed/`（与 `.242`/`.243` 使用同一 `dada-test.cer`，`osslsigncode verify` 双验签通过）：
+  - `qcdxkm8750.sys` SHA-256：`cd469028be9b345fd999730250756321284d640f3514a902463e86ab946538d5`
+  - `qcdxkm8750.cat` SHA-256：`407127b23ab8d26655b50762d5bcfac9289b91a99249e0b0f3c3d32f1a24650a`
+  - `qcdxkm8750.inf` SHA-256：`3f7713442ed10900534d4a3ce3d50490bd885e5b535b3e6bab9a66edad81a7bc`
+
+### 下一步真机验证步骤（待用户切回 Windows 并确认时执行）
+1. 部署 `artifacts/qcdxkm8750-244-signed/` 并重启确认基线稳定（默认 `EnableGmuIfpc=2`）；
+2. 写入 **`EnableGmuIfpc=3`（一次性安全热测）**，验证空载 `ifpcCount` 正常增长、温度下降，并依次运行多环 3D/计算探针（`gl_probe` / `VkComputeProbe` / `Dx11Dx12Probe`），确认 **`fault=0`、`resets=0`、无 `FAR=0x0` 翻译错误**；
+3. 确认长期稳定后再决定是否把 `EnableGmuIfpc` 切到持久档 `1`，并继续验证 Prime 簇 `CL5`。
