@@ -100,3 +100,12 @@
      - 开启前（`ClusterIdleMask=0`）：`avg = 1957 mW` / `min = 1783 mW`；
      - 开启后（`ClusterIdleMask=2`）：**`avg = 1768 mW`（`-189 mW`）** / **`min = 1687 mW`（`-96 mW`）**，`primeCL5=+2`（20 秒内长期深睡）、`perfCL5=+0`、`rejects=0`、`lastErr=0`、`CPU0_Irq/s` 平稳无风暴。
    - 已写入持久化 `EnableClusterIdle=2` 与 `EnableGmuIfpc=1` 并执行 `Write-VolumeCache C:` 落盘。
+3. **阶段 2c — PSCI `C4/CL5` 瞬时弹回根因闭环与 `dada_cpupwr 26.12.18.1` 防护上线（2026-12-18 实机验证）**：
+   - **现象与复现**：此前热重启后观测到 `CPU0/CPU1` 在 `PSCI_CPU_SUSPEND(C4=0x00000004)` 出现 `65,226–195,472 次/秒` 空转，连锁触发 `Microsoft-Windows-Kernel-Power` Event 557（`HROS` 高精度单次时钟重编程 `56,286 次/秒`）及向时钟核心 `CPU0` 狂发 **`60,719 次/秒` IPI**，白烧 **`+498 mW`**（关闭 Retention 退回 WFI 功耗瞬间从 `2485 mW` 降至 `1987 mW`）；
+   - **零 MMIO 硬件直测证据**：8 核独立调用 `PSCI_CPU_SUSPEND(C4)` vs `__wfi()` 对照确认：`CPU2..7` 正常深睡 `472–1747 us`（真实硬件退出延迟 Perf `+62 us` / Prime `+32 us`），而受影响态下 `CPU0/CPU1` 在 `ISR_EL1=0, HPPIR1=0x3FF, CNTV_TVAL~1 ms` 条件下于 `2–4 us` 内即返回 `rc=0`，但同条件 `__wfi()` 正常睡满 `1676–1690 us`；
+   - **驱动修复（`dada_cpupwr 26.12.18.1`，子模块 `8885e46`，SHA-256 `7c0031d94b0c3dbc2fac39d5fa319035becfeb3d6bf5c330f6bc4f6e6e756340`）**：
+     - `pep.c` 新增 `SmPsciSleepChecked()`：`CNTVCT_EL0` 计时检测到 `rc==0 && dt < 15 us (288 ticks) && ISR_EL1 == 0` 瞬时弹回时立即原地 `__wfi()` 兜底；单核连弹 4 次后进入 `500 ms` WFI 自适应冷却（期间不置位簇 `CL5` 位图，到期自动重探恢复）；`GET_CPU_STANDBY` 扩展至 32 ULONG 暴露每核 `PsciBounceCount[0..7]` / `PsciBounceSkipped[0..7]`；
+   - **重启后实机验证**：
+     - `MASK=2`（Prime `CL5`，持久化默认）：`CPU0 Irq/s = 286, C2/s = 87`、`CPU1 Irq/s = 29, C2/s = 15`、`CPU2..7 = 0/s`，`Bounce = 0`，`med = 1702 mW / min = 1633 mW`；
+     - `MASK=3`（Perf + Prime `CL5` 临时压测）：`dPerfCL5 = 311 (31.1/s)`、`dPrimeCL5 = 61 (6.1/s)`、`dDeny = 3`、`rej = 0 / err = 0`、`DDR_T0 = 10/10`、`ACV0 = 4/10`，`CPU0 Irq/s = 284, C3/s = 38`，`min = 1711 mW`（零 60k/s 风暴、零弹回）。
+   - **下一优先（阶段 4）**：当前空载底噪仍停留在 `~1.63–1.71 W`，源码与开机日志实锤 `dada_modem` / `dada_cdsp` / `dada_sensors` 三大 PAS 驱动开机后永久锁死 `xo/cx/mx/mxc/mss/nsp/lcx/lmx` 至最高 TURBO 档且从未释放，`dada_wlan` 关闭 PCIe ASPM L1 且未开 WMI STA PS；下一步依次推进释放三路 PAS 代理投票与 WLAN 省电。
