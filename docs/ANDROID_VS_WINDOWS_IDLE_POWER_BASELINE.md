@@ -109,3 +109,17 @@
      - `MASK=2`（Prime `CL5`，持久化默认）：`CPU0 Irq/s = 286, C2/s = 87`、`CPU1 Irq/s = 29, C2/s = 15`、`CPU2..7 = 0/s`，`Bounce = 0`，`med = 1702 mW / min = 1633 mW`；
      - `MASK=3`（Perf + Prime `CL5` 临时压测）：`dPerfCL5 = 311 (31.1/s)`、`dPrimeCL5 = 61 (6.1/s)`、`dDeny = 3`、`rej = 0 / err = 0`、`DDR_T0 = 10/10`、`ACV0 = 4/10`，`CPU0 Irq/s = 284, C3/s = 38`，`min = 1711 mW`（零 60k/s 风暴、零弹回）。
    - **下一优先（阶段 4）**：当前空载底噪仍停留在 `~1.63–1.71 W`，源码与开机日志实锤 `dada_modem` / `dada_cdsp` / `dada_sensors` 三大 PAS 驱动开机后永久锁死 `xo/cx/mx/mxc/mss/nsp/lcx/lmx` 至最高 TURBO 档且从未释放，`dada_wlan` 关闭 PCIe ASPM L1 且未开 WMI STA PS；下一步依次推进释放三路 PAS 代理投票与 WLAN 省电。
+4. **阶段 4a — 三大 PAS 驱动启动期 RPMh 代理投票释放与 CDSP 空载轮询降频（`26.12.18.1`, 子模块 `88e5a28`, 2026-12-18 实机验证）**：
+   - **修复内容**：
+     - **`dada_cdsp 26.12.18.1`**（`oem29.inf`，SHA-256 `f55393ae2a233c59e72d5c04f17f78445cc6788192a4e20518d22f839c6aa048`）：新增 `RpmhReadSingle()` 预读共享轨（UEFI 基线实测 `xo=3, cx=5, mxc=2`），CDSP 握手完成后释放 `nsp.lvl -> 0` 与启动期 BCM（`CO0/CE0/SN3`）、共享轨与共享 BCM 恢复至预读基线；无客户端时 `NpuTimer` 由 `20 ms (50 Hz)` 降至 `500 ms (2 Hz)`；
+     - **`dada_modem 26.12.18.1`**（`oem30.inf`，SHA-256 `751dfd6780233b3b5881b93b805ee0a73dce7c4ee9fab54873ad2056b70b427d`）：握手完成后释放 `mss.lvl -> 0` 与 `CE0/SN3`，共享轨（`xo/cx/mx/mxc`）从 `count-1` 最高 TURBO 恢复至 UEFI 基线（`0x02050503`），`CN0/SN0/SH1/ACV` 恢复原值，`SH0/MC0` 回落至 `0x80`（DDR Tier 0）；
+     - **`dada_sensors 26.12.18.1`**（`oem31.inf`，SHA-256 `e3efc8d06f1acc74a018d5d31565040317592bd91d4d41e1b9b100178987a8b7`）：握手完成后释放 `lcx.lvl -> 0`、`lmx.lvl -> 0` 与 `LP0/CE0/SN3`，`SH1` 恢复原值。
+   - **冷启动开机 trace 实锤**：
+     - CDSP：`step=0x0a before_ARC_orig a0=0x07020503` → `step=0x3d after_proxy_unvote a0=4 a1=7 st=0x0`；
+     - Modem：`step=0x0a before_ARC_orig a0=0x02050503` → `step=0x2b after_proxy_unvote a0=5 a1=8 st=0x0`；
+     - ADSP/Sensors：`step=0x28 ADSP_PAS_COMPLETE st=1` → `step=0x29 after_proxy_unvote a0=2 a1=4 st=0x0`；
+     - GPU / Modem / Wi-Fi / Sensors / CDSP / Audio 全部 `OK / Running`。
+   - **纯电池亮屏待机实测对比**：
+     - `MASK=2`（Prime `CL5`）：从 `med = 1702 mW / min = 1633 mW` 降至 **`med = 1491 mW (-211 mW)` / `min = 1284 mW (-349 mW)`**（`DDR_T0 = 14/15`, `ACV0 = 12/15`, `C0 Irq = 258/s`, `dBounce = 0`）；
+     - `MASK=3`（Perf + Prime `CL5`）：共享电压轨解锁后 Perf `CL5` 省电效果完全释放，进一步降至 **`avg = 1502 mW` / `med = 1303 mW` (`1.30 W`) / `min = 1224 mW` (`1.22 W`)**（相比 `MASK=2` 再省 `-188 ~ -225 mW`，`dPerfCL5 = 557 (37/s)`, `dPrimeCL5 = 39`, `dDeny = 5`, `dBounce = 0`, `rej = 0`, `err = 0`, `C0 Irq = 378/s`）。
+   - **剩余差距（距安卓亮屏 `1.00 W` 仅差 `~220–300 mW`）**：下一步推进 **阶段 4b — `dada_wlan` PCIe ASPM L1 恢复 + WMI STA Power-Save**。
