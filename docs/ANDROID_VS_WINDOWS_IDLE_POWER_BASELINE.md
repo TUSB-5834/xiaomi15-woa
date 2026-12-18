@@ -134,3 +134,20 @@
    - **冷启动实机验证（纯电池亮屏待机，`EnableClusterIdle=3` + `EnableGmuIfpc=1` + `EnableStaPowerSave=1` + `EnablePcieAspmL1=0`）**：
      - **零断线与延迟**：开机后 45 秒静默采样期间 **`WLAN_DISCONNECTS_SINCE_BOOT = 0`**，`tx=794->886, rx=912->1005` 全程平滑无重连；10 次 `ping -i 0.5` **`0% 丢包`，RTT `min=3.99 ms / avg=13.52 ms / max=43.95 ms`**；
      - **硬件中断与功耗**：固件硬件 Beacon 过滤生效，**`CPU0_IRQ` 从 `258–378/s` 再降至 `127/s`**（`CPU_PCT = 1.0%`）；纯电池亮屏待机稳态尾段功耗降至 **`1102–1173 mW`（约 `1.12 W`，实测最低 `1067 mW` / `1.07 W`）**，相比阶段 4a（`1224–1303 mW`）再降 **`~150–180 mW`**，距 Android 亮屏待机 `1.00 W` 基线仅差 **`~0.07–0.12 W`**。
+6. **阶段 4c — 锁屏 Modern Standby 功耗审计与阶段 1 空载轮询优化（`dada_modem 26.12.18.2` + `dada_touch 26.12.18.1`，子模块 `455014d`，2026-12-18 实机验证）**：
+   - **优化前锁屏基线（离线库仑计实测，`15:45:13` Event 506 → `15:49:11` Event 507，`242.9 s`）**：
+     - 硬件 TI **BQ27Z561**（I2C `0x55`）剩余电量 `2872 → 2847 mAh`（消耗 `25 mAh`），平均电流 **`370.5 mA` / 平均功耗 `1.48 W`**（扣除末尾 11 秒唤醒突发约 `~1.25 W`），`powercfg /sleepstudy` 显示 `LowPowerStateTime = 0`（DRIPS 0%，`Resiliency Phase = 99.2%`）；
+     - 源码审计定位三大锁屏耗电元凶：
+       1. `dada_modem` `ipa.c` 24/7 `1 ms (1000 Hz)` 轮询 + `transport.c` 24/7 `2 ms (500 Hz)` 轮询，且 `DadaIpaRx()` 每次被 `dada_wwan` 的 `100 ms` 空闲读循环调用都会额外触发 `WakeEvent`；
+       2. `dada_touch` `driver.c` 未注册 `GUID_CONSOLE_DISPLAY_STATE` 回调，熄屏期间持续 `8 ms (125 Hz)` 轮询 SPI/GPIO；
+       3. `dada-display/command.c` 熄屏仅发 MIPI DCS `0x28 (Display Off)` 未发 `0x10 (Sleep In)`（留待阶段 2 注册表门控验证）及 `dada_wlan` `EnablePcieAspmL1=0`。
+   - **阶段 1 驱动改动（子模块 `455014d`）**：
+     - **`dada_modem 26.12.18.2`**（`oem35.inf`，SHA-256 `b17704563a0e28cd6204a97a137c1d8ac41685531ed7002693b371a0143e1d1b`）：注册 `GUID_CONSOLE_DISPLAY_STATE`；GLINK 活跃期（`< 1 s`）保持 `2 ms`，静默后降至 **亮屏 `50 ms` / 熄屏 `250 ms`**；IPA 数据面保留 `< 4 ms` `50 us` NAPI 突发和 `< 2 s` `1 ms` 低延迟窗口，静默 `>= 2 s` 后降至 **亮屏 `20 ms`（高于 Perf CL5 `9.144 ms` 门槛）/ 熄屏 `100 ms`**，并移除 `DadaIpaRx()` 无效 `WakeEvent` 唤醒。
+     - **`dada_touch 26.12.18.1`**（`oem36.inf`，SHA-256 `bd9f22153dd29ef80534ed8d3cb7211404ab993f46465dcb144923e733d9280b`）：注册 `GUID_CONSOLE_DISPLAY_STATE`；熄屏释放残留触点并暂停 `8 ms` 轮询（仅留 `2000 ms` 兜底心跳），亮屏瞬间 `1 ms` 立即恢复。
+   - **重启后离线锁屏 Modern Standby 实测（`16:31:03.957` Event 506 → `16:36:03.834` Event 507，精确 5.00 分钟，硬件 `BQ27Z561` + `DadaCpuPower` 采样）**：
+     - **纯锁屏稳态段（`16:31:41.1` → `16:34:11.2`，`150.1 s`，Resiliency 自动冻结后台脚本无采样扰动）**：
+       - 库仑计消耗 `2627 → 2617 mAh`（`10 mAh / 150.1 s`），折算平均电流 **`239.8 mA`**、平均功耗 **`950 mW`（`0.95 W`）**；
+       - 瞬时硬采样：`3963 mV / -249 mA / 986.8 mW`（`0.99 W`）与 `3961 mV / -256 mA / 1014.0 mW`（`1.01 W`），电池温度从 `30.8 °C` 降至 `30.0 °C`；
+       - **首次突破 `1 W` 以下（`0.95 W`）**；含锁屏切换初始段（`16:31:07.1` → `16:34:11.2`，`184.1 s`，`13 mAh`）平均 **`254.2 mA` / `1.00 W`**，相比优化前（`1.48 W` / 稳态 `~1.25 W`）直降 **`~300–480 mW`（-32% ~ -36%）**；
+     - **亮屏稳态下探**：锁屏前亮屏稳态低点 **`1088.7 mW`（`1.09 W`）**，`CPU0_IRQ` 最低下探至 **`107.9/s`**；
+     - **CPU 睡眠遥测与阶段 2 线索**：锁屏 `150.1 s` 内 `PrimeCL5` 仅 `+1`（大核簇几乎 100% 持续深睡），而 `PerfCL5` 为 `+8095`（`53.9/s`，约每 `18.5 ms` 被唤醒一次），剩余锁屏耗电主力明确指向：OLED 面板未进 MIPI DCS `0x10 Sleep In`（估算 `~250–400 mW`）、`dada_wlan` PCIe ASPM L1 未开（`EnablePcieAspmL1=0`，估算 `~150–250 mW`）以及 `dada_keys` 熄屏 `30 ms (33 Hz)` 轮询。
