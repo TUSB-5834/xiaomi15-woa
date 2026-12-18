@@ -113,7 +113,7 @@
    - **修复内容**：
      - **`dada_cdsp 26.12.18.1`**（`oem29.inf`，SHA-256 `f55393ae2a233c59e72d5c04f17f78445cc6788192a4e20518d22f839c6aa048`）：新增 `RpmhReadSingle()` 预读共享轨（UEFI 基线实测 `xo=3, cx=5, mxc=2`），CDSP 握手完成后释放 `nsp.lvl -> 0` 与启动期 BCM（`CO0/CE0/SN3`）、共享轨与共享 BCM 恢复至预读基线；无客户端时 `NpuTimer` 由 `20 ms (50 Hz)` 降至 `500 ms (2 Hz)`；
      - **`dada_modem 26.12.18.1`**（`oem30.inf`，SHA-256 `751dfd6780233b3b5881b93b805ee0a73dce7c4ee9fab54873ad2056b70b427d`）：握手完成后释放 `mss.lvl -> 0` 与 `CE0/SN3`，共享轨（`xo/cx/mx/mxc`）从 `count-1` 最高 TURBO 恢复至 UEFI 基线（`0x02050503`），`CN0/SN0/SH1/ACV` 恢复原值，`SH0/MC0` 回落至 `0x80`（DDR Tier 0）；
-     - **`dada_sensors 26.12.18.1`**（`oem31.inf`，SHA-256 `e3efc8d06f1acc74a018d5d31565040317592bd91d4d41e1b9b100178987a8b7`）：握手完成后释放 `lcx.lvl -> 0`、`lmx.lvl -> 0` 与 `LP0/CE0/SN3`，`SH1` 恢复原值。
+     - **`dada_sensors 26.12.18.2`**（`oem34.inf`，子模块 `a8af6af`，SHA-256 `26a7be24d1e8a838702cf80aa742b79e4f5b65460c621f9ec178f7e956f68a2a`）：修复初版 `26.12.18.1` 仅凭 SMEM RX 队列创建即提前撤除 `lcx/lmx/LP0` 导致 ADSP 卡死在 `GlinkVersionReady=0`（连带陀螺仪/传感器与 `audiopd` 扬声器失效）的问题；改为严格等待 `DadaTransportIsAdspReady()`（`gBus.VersionReady == 1`）+ 稳定窗口（兼读 SMP2P `slave-kernel` 位）后再释放 `lcx.lvl -> 0`、`lmx.lvl -> 0` 与 `LP0/CE0/SN3`、恢复 `SH1`。实机复验 `ADSP_PAS_COMPLETE st=0x00010000` → `after_proxy_unvote a0=2 a1=4 st=0x00010000`，`audiopd` 正常注册，`Gyro/Accel/Rotation` 精度 `acc=3` 实时有效，且全功能运行下亮屏待机低点维持 **`1088 mW`（`1.09 W`）**。
    - **冷启动开机 trace 实锤**：
      - CDSP：`step=0x0a before_ARC_orig a0=0x07020503` → `step=0x3d after_proxy_unvote a0=4 a1=7 st=0x0`；
      - Modem：`step=0x0a before_ARC_orig a0=0x02050503` → `step=0x2b after_proxy_unvote a0=5 a1=8 st=0x0`；
