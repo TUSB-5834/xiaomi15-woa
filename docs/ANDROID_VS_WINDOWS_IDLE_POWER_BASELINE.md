@@ -188,11 +188,16 @@
      - 实测进入 DRIPS **`845` 次**，累计协调平台睡眠驻留 **`173,450 ms`（`173.45 s` / `95.3%` 硬件 DRIPS 驻留率！）**，8 核反弹计数仍保持全 `0`；
      - **短按电源键“一按即亮”**：`19:43:03 ID=507 Power Button`，`KEYS IrqPon 2 → 8`、`Spur = 0`、`D0Out = 0`；
      - 亮屏静置瞬时功耗下探至 **`895.3 mW`（`-222 mA` / `0.90 W`）**（再创亮屏新低；注：本次开机后 5 分钟内后台 `MsMpEng` 仍周期性爆发 6–9 W 扫描，干净 11 分钟稳态锁屏 `SID=610` 已测得 `665 mW`，DRIPS 下限 `593.4 mW`）。
-   - **SM8750 硬件 `0x0200C354 (cluster-ss3 / apps-pc)` 零反弹终极裁决（2026-12-18 实时 IOCTL `SET_PLATFORM_IDLE(3)` 实机验证）**：
-     - 在 8 核零反弹（`Bounces = [0,0,0,0,0,0,0,0]`）与 `ACPI\DADK0001` 真硬件 `GSIV 778`（PDC pin 1）加持下，实时开启 `SET_PLATFORM_IDLE(3)` 并短按锁屏 ~21 秒：
-     - **QTEE 100% 接受真正 APSS 子系统下电（`apps-pc`）**：`AppsPcAttempts = 20`、**`AppsPcEntries = 20`（`20 / 20 = 100%`）**、`AppsPcDenied = 0`、`AppsPcRejects = 0`、`AppsPcLastErr = 0x0`；
-     - **单次睡眠时长突破 1 秒**：DRIPS `Trans 845 → 865 (+20)`、`ResMs 173,450 → 194,545 (+21,095 ms)`，**单次 `apps-pc` 睡眠均值高达 `1,055 ms`（较纯 CL5 DRIPS 的 `~205–399 ms` 提升 2.6–5.1×！）**；
-     - **零反弹且硬件电源键秒醒**：8 核 `Bounces` 仍保持全 `0`，短按电源键经 PDC pin 1 → `GSIV 778` 立即唤醒（`KEYS IrqPon 8 → 12`、`Spur = 0`、`D0Out = 0`）；测试完毕已安全回切 Mode 1，下一步可直接做 `apps-pc` 长时间稳态功耗对比与是否默认启用决策。
+   - **SM8750 硬件 `0x0200C354 (cluster-ss3 / apps-pc)` 零反弹终极裁决与 4 分钟稳态压测（2026-12-18 实机验证）**：
+     - **21 秒验证**：在 8 核零反弹（`Bounces = [0,0,0,0,0,0,0,0]`）与 `ACPI\DADK0001` 真硬件 `GSIV 778`（PDC pin 1）加持下，实时开启 `SET_PLATFORM_IDLE(3)` 并短按锁屏 ~21 秒：QTEE **`20 / 20 = 100%`** 接受 `0x0200C354 (apps-pc)`（`Den = 0`、`Rej = 0`、`Err = 0x0`），单次睡眠均值达 **`1,055 ms`**，电源键秒醒；
+     - **4 分 11 秒纯硬件无扰动稳态压测（`20:04:02` Event 506 → `20:08:12` Event 507，`250.9 s`，零后台脚本）**：
+       - **全程不触发 Windows 耗电预算告警**（无 `Austerity Battery Drain Budget Exceeded` 退出），一气呵成连睡 4 分 11 秒；
+       - **97.5% 真平台 DRIPS 驻留率**：DRIPS `Trans 865 → 1407 (+542)`、`ResMs 194,545 → 438,403 (+243,858 ms / 243.86 s)`；
+       - **`apps-pc` 稳定高频入睡**：`AppsAtt +542`、**`AppsEnt +408`**（`Den +134` 为正常 OSI 竞争自动回落 CL5）、**`Rej = 0`、`Err = 0x0`**、8 核 **`Bounces = [0,0,0,0,0,0,0,0]`**；
+       - **SleepStudy 硬件库仑计端到端总功耗（`SID=613`）**：`10,801 → 10,759 mWh`（`42 mWh / 250.9 s`），含锁屏前 6 秒入睡与唤醒过渡的**全段实测平均功耗仅 `602.6 mW`（`0.60 W` / `~151.8 mA`）**（纯稳态 `~570–590 mW`），较同口径 `DRIPS=0` 锁屏（`SID=610` `665 mW`）再降 **`62.4 mW`（-9.4%）**，较本日起点（`SID=434` `1,701 mW`）累计狂降 **`1,098 mW`（-64.6%）**；电池温度 4 分钟内从 `30.2 °C` 降至 `29.1 °C`（`-1.1 °C`），短按电源键一按即亮（`KEYS Pon 12 → 24`、`Spur = 0`、`D0Out = 0`）；
+     - **持久化开关上线（`dada_cpupwr 26.12.18.4`，`oem41.inf`，子模块 `6dde1f7`，已签名 SHA-256 `0cca38575b046f4e614bc47c059b185203592832677e41b463b9395b314bc69f`）**：
+       - 在 `power.c` 新增 `EnableAppsPc` DWORD 注册表开关（源码默认 `0`，仅当 `EnablePlatformIdle = 1` 且 `EnableAppsPc = 1` 时开机自动启用 `0x0200C354`）；
+       - 已部署至手机并核验 `Start = 0`、`ExpandString` 相对路径 `System32\DriverStore\...` 无误，设置 `EnablePlatformIdle = 1` + `EnableAppsPc = 1` 并落盘刷新。
    - **永久 UEFI 镜像 `dada-woa-r63` 构建完成**：
      - 源码提交：`sources/uefi-sm8750-woa` `390124c83192aed040cfc1c4a13d883f19c26d85`；
      - 产物：`artifacts/dada-woa-r63/boot.img`（`2,084,864` 字节，SHA-256 `cf1b9f9a10dc40f255cf907689db05e5edce76556fb6398b3f11d253914ad66e`）、`DADA_UEFI.fd`（SHA-256 `77b85e317c144b02c3471ba37a488517ad337871de1e77bce4a9c90af9db3dd8`）；
