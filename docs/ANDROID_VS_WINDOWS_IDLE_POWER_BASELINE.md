@@ -151,3 +151,18 @@
        - **首次突破 `1 W` 以下（`0.95 W`）**；含锁屏切换初始段（`16:31:07.1` → `16:34:11.2`，`184.1 s`，`13 mAh`）平均 **`254.2 mA` / `1.00 W`**，相比优化前（`1.48 W` / 稳态 `~1.25 W`）直降 **`~300–480 mW`（-32% ~ -36%）**；
      - **亮屏稳态下探**：锁屏前亮屏稳态低点 **`1088.7 mW`（`1.09 W`）**，`CPU0_IRQ` 最低下探至 **`107.9/s`**；
      - **CPU 睡眠遥测与阶段 2 线索**：锁屏 `150.1 s` 内 `PrimeCL5` 仅 `+1`（大核簇几乎 100% 持续深睡），而 `PerfCL5` 为 `+8095`（`53.9/s`，约每 `18.5 ms` 被唤醒一次），剩余锁屏耗电主力明确指向：OLED 面板未进 MIPI DCS `0x10 Sleep In`（估算 `~250–400 mW`）、`dada_wlan` PCIe ASPM L1 未开（`EnablePcieAspmL1=0`，估算 `~150–250 mW`）以及 `dada_keys` 熄屏 `30 ms (33 Hz)` 轮询。
+7. **阶段 4d — `dada_wlan` PCIe ASPM L1 实机启用与 `qcdxkm8750 32.0.8750.247` OLED `0x10 Sleep In`（子模块 `fc9e0b5`，2026-12-18 实机验证）**：
+   - **第 1 项：`dada_wlan` `EnablePcieAspmL1 = 1`（免重编注册表切换，`HKLM\SYSTEM\CurrentControlSet\Services\dada_wlan\Parameters`）**：
+     - **PCIe 链路硬件确认**（`DADA_WLAN_POWER_IOCTL`）：Endpoint `LNKCTL` `0x10210000 → 0x10110002`、Root Port `LNKCTL` `0x30210008 → 0x3011000A`（双端 ASPM L1 生效，链路同时从 Gen2 降至 Gen1），`aspm_restored = 1`，唤醒后 ASPM L1 与 STA PS（`twt_state = 2`）完好零异常；
+     - **实测功耗**：
+       - 亮屏待机稳态（`DisplayOn = 1`，锁屏前 30 秒）下探至 **`1.00 W`（瞬时最低 `937.0 mW` / `-238 mA`）**，首次追平 Android 亮屏待机 `1.00 W` 基线；
+       - 锁屏 Modern Standby 稳态瞬时功耗降至 **`929.4–968.3 mW`（`-236 ~ -246 mA`）**，再降 **`~50–60 mW`**，电池温度降至 `29.0 °C`（由于 MHI `wake_asserted = 1` 尚未切入 M2/M3，暂只释放 L1 PHY 节电而非完整 L1.2）。
+   - **第 2 项：`qcdxkm8750 32.0.8750.247`（`oem37.inf`，子模块 `fc9e0b5`，SHA-256 `f31fe80dd76a3ea69418f5941626aa0c7c3a07a2ea2ccd956c8608b88519c0c6`）**：
+     - 参照小米 15 原厂 O3 设备树 `qcom,mdss_dsi_o3_42_0d_0a_dsc_cmd`（`off-command-state = "dsi_hs_mode"`, `on-command-state = "dsi_lp_mode"`），在 `dada-display/command.c` 新增 `DadaPanelPowerEx()`，并在 `qcdx_display.c` 动态读取 `EnablePanelSleepIn`（默认 `0`，支持免重启实时切换 `1/0`）：
+       - 熄屏：`0x28 Display Off (HS)` → `20 ms` → `0x10 Sleep In (HS)` → `120 ms`；
+       - 亮屏：`0x11 Sleep Out (LP)` → `120 ms` → `0x29 Display On (LP)` → `20 ms`，随后自动重刷 DBV 亮度 / HBM / DC 调光 / 刷新率与 DPU 首帧；
+     - **实机亮熄屏与锁屏待机实测**（`EnablePanelSleepIn = 1`，注：本次开机因 INF 更新 `EnableGmuIfpc` 暂为 `2`，已恢复写回 `1` 待下次重启叠加）：
+       - 5 秒短按亮熄屏与 4 分钟深睡唤醒均 **一次正常点亮、亮度与触控即时恢复**；
+       - 锁屏稳态（`DisplayOn = 0`）硬件 `BQ27Z561` 瞬时功耗直降至 **`634.6–665.9 mW`（`-162 ~ -170 mA` / `0.63–0.67 W`）**，仅 OLED `0x10 Sleep In` 单项即再省 **`~295–335 mW`**；
+       - `195.3 s` 锁屏含唤醒 `20.5 W` 突发总耗 `14 mAh`（扣除 3 秒唤醒突发 `~4.6 mAh` 后纯休眠约 `~0.67–0.70 W`），电池温度降至 **`28.4 °C`**，`PrimeCL5` 3 分 15 秒仅 `+4`；
+       - 相比本日锁屏优化起点（`1.48 W` / `370.5 mA`），锁屏待机功耗累计下降 **`~810–850 mW`（-55% ~ -57%）**。
