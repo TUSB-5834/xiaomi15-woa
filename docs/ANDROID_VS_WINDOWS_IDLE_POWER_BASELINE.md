@@ -205,6 +205,10 @@
        - **前 11.03 分钟（`SID=414`，`Adaptive Connected Standby`）**：`10,492 → 10,360 mWh`（`132 mWh / 661.6 s`）= **`718.2 mW`（`~185 mA`）**；
        - **后 37.84 分钟（`SID=416`，`20:29:48` 切入 `Disconnected: Policy Setting` 断网待机）**：扣除解锁后 55 s 亮屏开销（`~40 mWh`）后约 `~590 mWh / 2270.5 s` = **`~935 mW`（`~241 mA`）**，48.9 分钟纯锁屏加权均值 **`~885 mW`（`~229 mA`）**；
      - **新定位的下一大耗电元凶（非 CPU）**：CPU 已 99.0% 深睡在 DRIPS/`apps-pc`，但 `20:29:48` 切入 `Disconnected: Policy Setting` 后功耗反升 `~217 mW`；读回 `DADA_WLAN_POWER_STATUS` 发现 `wake_asserted = 1`（WCN7850 MHI 始终停在 M0 未进 M2/M3，PCIe 未进 L1.2）且 `twt = 0`，21:07:28 唤醒时触发 `WLAN-AutoConfig 8003/8000` 断线重连——说明断网长睡后 WCN7850 失去 AP 省电同步且未切 MHI M2/M3，是下一步将长时锁屏压进 `0.35–0.50 W` 的最大突破口。
+   - **DRIPS / `apps-pc` 轻按电源键吞按修复（`dada_keys 26.12.18.2`，`oem42.inf`，子模块 `72d0e6a`，SHA-256 `3ae7b84b19abf7892d785bcdf6cf75c4e506aef49ef5aa3d5f6f4eef1d52e686`）**：
+     - **根因**：`WDFTIMER` 底层携带 `EX_TIMER_NO_WAKE`，在 DRIPS + `apps-pc`（单次睡眠 ~1 s）中无法唤醒 CPU 完成 `32 ms` 软件消抖，导致快速短按在松开中断到来时 `candidate` 被翻回 `0` 而整次吞按（此前需按多下才能亮屏）；
+     - **修复**：(1) 熄屏态（`display_on == 0`）利用 PMK8550 PON 硅片内置 `>= 15.6 ms` 硬件消抖直接确认电源键边沿；(2) `DkIsr` 释放设备锁后同步直推 `FlushReportsPassive()`，确保 `VhfReadReportSubmit()` 在中断返回前即送达电源管理器；(3) 极速轻触在 APSS 醒来前已松手时（`PIC_IRQ_STATUS` bit 7 置位且满足 `300 ms` 防误触发保护窗）自动补发完整按下+松开脉冲；(4) 消抖/连按定时器升级为不带 `EX_TIMER_NO_WAKE` 的真可唤醒 `ExAllocateTimer(EX_TIMER_HIGH_RESOLUTION)`（空闲仍严格 `0 Hz`）；
+     - **实机连续验收**：在 `DRIPS + apps-pc`（`ResMs = 236,154 ms`，`AppsEnt = 537`）下连续测试 4 轮锁屏唤醒，**每次均单按一下立刻亮屏**；遥测精确匹配 **`PressPower = 8` / `ReleasePower = 8` / `IrqPon = 16`（完美 `1:2` 零漏按）**、`Spur = 0`、`Fail = 0`、`D0Out = 0`。
    - **永久 UEFI 镜像 `dada-woa-r63` 构建完成**：
      - 源码提交：`sources/uefi-sm8750-woa` `390124c83192aed040cfc1c4a13d883f19c26d85`；
      - 产物：`artifacts/dada-woa-r63/boot.img`（`2,084,864` 字节，SHA-256 `cf1b9f9a10dc40f255cf907689db05e5edce76556fb6398b3f11d253914ad66e`）、`DADA_UEFI.fd`（SHA-256 `77b85e317c144b02c3471ba37a488517ad337871de1e77bce4a9c90af9db3dd8`）；
