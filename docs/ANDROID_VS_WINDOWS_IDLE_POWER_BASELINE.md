@@ -175,3 +175,16 @@
      - 进入 DRIPS 约 `52 s` 后（`18:12:24`），系统无蓝屏（Event 41 `BugcheckCode = 0`、`ConnectedStandbyInProgress = true`、**`PowerButtonTimestamp = 0`**），完全接收不到电源键事件；
      - **根因**：小米 15 WoA 的 `dada_keys` 并未接入硬件 GIC/PDC 唤醒中断，而是靠 `30 ms` `WDFTIMER` 轮询 PMIC 电源键；一旦 PEP 声明 `PlatformStateCount = 1` 让 Windows 进入 Deep / Directed DRIPS，OS 会压制非唤醒定时器或把 `dada_keys` 切入 D3（`WdfTimerStop`），导致手机在深度 DRIPS 下彻底听不到电源键；
      - **安全处置**：已在手机端实时 IOCTL 否决 DRIPS（`SET_PLATFORM_IDLE(0)`）并持久化 `EnablePlatformIdle = 0`（已落盘），同时源码默认值改为 **`0`（默认关闭）**；保留 DRIPS 完整代码框架，待未来 `dada_keys` 接入硬件 GIC/PDC 电源键唤醒中断后再安全开启。
+9. **阶段 4f — `dada_keys 26.12.18.1` 真硬件唤醒中断（`ACPI\DADK0001` / `GSIV 778`）改造与 DRIPS 深度休眠“一按即亮”闭环（子模块 `f9e7dac` + DSDT `rev 13`，2026-12-18 实机验证）**：
+   - **ACPI `Device (KEYS)` 节点（`Dsdt.asl` `rev 12 → 13`）**：
+     - 参照同 SoC `hummerPkg` 架构与小米 15 原厂 `dada.dtb`（SPMI PMIC Arbiter 0 EE0 → PDC pin 1 → GIC SPI `0x2EA (746)` → **Windows `GSIV 778`**），新增 `Device (KEYS)`：`_HID "DADK0001"`、`_S0W = 0`（S0 现代待机期间保持 D0 唤醒能力）、SPMI0 `core/cnfg/obsrvr/chnls/intr` MMIO（严格避开 XPU/Stage-2 保护的 PDC `0x0B220000`）与 `Interrupt (ResourceConsumer, Level, ActiveHigh, ExclusiveAndWake) { 778 }`；
+     - 先核验本地原版 `Dsdt.asl` 编译产物与手机在线 DSDT（`rev 12`）SHA-256 100% 一致（`6b7bb8c3...`），再通过微软官方 ARM64 WDK `asl.exe /loadtable` 写入注册表覆写 `HKLM\SYSTEM\CurrentControlSet\Services\ACPI\Parameters\DSDT\XIAOMI\DADA____\0000000d`（免刷 UEFI 即时生效，源码同步落入 `sources/uefi-sm8750-woa/Platforms/Xiaomi/dadaPkg/AcpiTables/Dsdt.asl`）。
+   - **`dada_keys 26.12.18.1` 真硬件中断驱动（`oem40.inf`，子模块 `f9e7dac`，SHA-256 `648f74bfe449abe31e1a2d39677868e0e9e1fb27eb8f646407cf7606faa9b091`）**：
+     - 兼容 `ACPI\DADK0001`（主路径）与 `ROOT\DADAKEYS`（回退路径）；接入被动级 `WDFINTERRUPT`（`EvtInterruptIsr / Enable / Disable`），配置 PMK8550 PON HLOS（`PPID 0x013`, `APID 581`, mask `0xC0`）与 PM8550 GPIO6（`PPID 0x18D`, `APID 610`, mask `0x01`）双边沿硬件中断与 SPMI Arbiter `PIC_ACC_ENABLE`；
+     - 在 `Start()` 与 `Isr()` 内加入基于 `OWNER0_ACC_STATUS (0x0C4C0000)` 的意外 EE=0 APID 防风暴自动屏蔽，并新增 `DK_GET_IRQ (0x226088)` 64 字节诊断 IOCTL；
+     - **空闲 `0 Hz` 零轮询**：仅在硬件中断唤醒、按键消抖（高分辨率 10 ms 定时器）或连按期间运行定时器，松手后彻底停表；实机 5 秒静置 `Samples 404 → 404 (+0)`、`IrqTotal 20 → 20 (+0)`、`Spur = 0`、`BootMask = 0`、`D0Out = 0`、`RawVec = 778`、`TransVec = 0xB00`、`Wake = 1`。
+   - **重新解锁 Windows S0ix DRIPS（`EnablePlatformIdle = 1`）实机深度休眠验证**：
+     - 在零反弹启动（8 核 `Bounces = [0,0,0,0,0,0,0,0]`）下锁屏静置 **3 分 02 秒（`19:40:01` Event 506 → `19:43:03` Event 507，含 `19:41:06 Disconnected: Policy Setting` 深度断网 DRIPS，远超此前 ~52 s 睡死点）**；
+     - 实测进入 DRIPS **`845` 次**，累计协调平台睡眠驻留 **`173,450 ms`（`173.45 s` / `95.3%` 硬件 DRIPS 驻留率！）**，8 核反弹计数仍保持全 `0`；
+     - **短按电源键“一按即亮”**：`19:43:03 ID=507 Power Button`，`KEYS IrqPon 2 → 8`、`Spur = 0`、`D0Out = 0`；
+     - 亮屏静置瞬时功耗下探至 **`895.3 mW`（`-222 mA` / `0.90 W`）**（再创亮屏新低；注：本次开机后 5 分钟内后台 `MsMpEng` 仍周期性爆发 6–9 W 扫描，干净 11 分钟稳态锁屏 `SID=610` 已测得 `665 mW`，DRIPS 下限 `593.4 mW`）。
