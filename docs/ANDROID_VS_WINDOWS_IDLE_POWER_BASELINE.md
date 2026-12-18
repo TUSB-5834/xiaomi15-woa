@@ -198,6 +198,13 @@
      - **持久化开关上线（`dada_cpupwr 26.12.18.4`，`oem41.inf`，子模块 `6dde1f7`，已签名 SHA-256 `0cca38575b046f4e614bc47c059b185203592832677e41b463b9395b314bc69f`）**：
        - 在 `power.c` 新增 `EnableAppsPc` DWORD 注册表开关（源码默认 `0`，仅当 `EnablePlatformIdle = 1` 且 `EnableAppsPc = 1` 时开机自动启用 `0x0200C354`）；
        - 已部署至手机并核验 `Start = 0`、`ExpandString` 相对路径 `System32\DriverStore\...` 无误，设置 `EnablePlatformIdle = 1` + `EnableAppsPc = 1` 并落盘刷新。
+   - **49 分钟长时锁屏零扰动实战压测（`standby-power-test.ps1`，`20:18:17 → 21:08:23`，2026-12-18）**：
+     - **稳定性满分**：连续锁屏 **48 分 48 秒**（`20:18:40` Event 506 → `21:07:28` Event 507），**DRIPS 平台驻留 `2,899.74 s`（占纯锁屏时长 `99.0%`！）**，`0x0200C354 (apps-pc)` 成功进入 **`1,361` 次**（`Rej = 0`、`Err = 0x0`），8 核 **`Bounces = [0,0,0,0,0,0,0,0]`**；`dada_keys`（`GSIV 778`）50 分钟内仅触发 `4` 次按键中断（锁屏+解锁各 2 次）、`Spur = 0`、`D0Out = 0`、**一按即亮**；电池温度从 `30.4 °C` 降至 **`24.4 °C`（`-6.0 °C`）**；
+     - **硬件库仑计与分段功耗真相**：
+       - 全程（`50.1 min`，含锁屏前 23 s + 解锁后 55 s 亮屏与 Wi-Fi 重连）：`BQ27Z561` `2714 → 2514 mAh`（`Soc 66% → 61%`，`FullMah` 稳定 `4151 mAh` 未漂移，`200 mAh / ~775.3 mWh`），全段均值 `928.5 mW`（`239.5 mA`）；
+       - **前 11.03 分钟（`SID=414`，`Adaptive Connected Standby`）**：`10,492 → 10,360 mWh`（`132 mWh / 661.6 s`）= **`718.2 mW`（`~185 mA`）**；
+       - **后 37.84 分钟（`SID=416`，`20:29:48` 切入 `Disconnected: Policy Setting` 断网待机）**：扣除解锁后 55 s 亮屏开销（`~40 mWh`）后约 `~590 mWh / 2270.5 s` = **`~935 mW`（`~241 mA`）**，48.9 分钟纯锁屏加权均值 **`~885 mW`（`~229 mA`）**；
+     - **新定位的下一大耗电元凶（非 CPU）**：CPU 已 99.0% 深睡在 DRIPS/`apps-pc`，但 `20:29:48` 切入 `Disconnected: Policy Setting` 后功耗反升 `~217 mW`；读回 `DADA_WLAN_POWER_STATUS` 发现 `wake_asserted = 1`（WCN7850 MHI 始终停在 M0 未进 M2/M3，PCIe 未进 L1.2）且 `twt = 0`，21:07:28 唤醒时触发 `WLAN-AutoConfig 8003/8000` 断线重连——说明断网长睡后 WCN7850 失去 AP 省电同步且未切 MHI M2/M3，是下一步将长时锁屏压进 `0.35–0.50 W` 的最大突破口。
    - **永久 UEFI 镜像 `dada-woa-r63` 构建完成**：
      - 源码提交：`sources/uefi-sm8750-woa` `390124c83192aed040cfc1c4a13d883f19c26d85`；
      - 产物：`artifacts/dada-woa-r63/boot.img`（`2,084,864` 字节，SHA-256 `cf1b9f9a10dc40f255cf907689db05e5edce76556fb6398b3f11d253914ad66e`）、`DADA_UEFI.fd`（SHA-256 `77b85e317c144b02c3471ba37a488517ad337871de1e77bce4a9c90af9db3dd8`）；
