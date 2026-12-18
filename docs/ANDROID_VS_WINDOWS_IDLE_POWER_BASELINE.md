@@ -123,3 +123,14 @@
      - `MASK=2`（Prime `CL5`）：从 `med = 1702 mW / min = 1633 mW` 降至 **`med = 1491 mW (-211 mW)` / `min = 1284 mW (-349 mW)`**（`DDR_T0 = 14/15`, `ACV0 = 12/15`, `C0 Irq = 258/s`, `dBounce = 0`）；
      - `MASK=3`（Perf + Prime `CL5`）：共享电压轨解锁后 Perf `CL5` 省电效果完全释放，进一步降至 **`avg = 1502 mW` / `med = 1303 mW` (`1.30 W`) / `min = 1224 mW` (`1.22 W`)**（相比 `MASK=2` 再省 `-188 ~ -225 mW`，`dPerfCL5 = 557 (37/s)`, `dPrimeCL5 = 39`, `dDeny = 5`, `dBounce = 0`, `rej = 0`, `err = 0`, `C0 Irq = 378/s`）。
    - **剩余差距（距安卓亮屏 `1.00 W` 仅差 `~220–300 mW`）**：下一步推进 **阶段 4b — `dada_wlan` PCIe ASPM L1 恢复 + WMI STA Power-Save**。
+5. **阶段 4b — `EnableClusterIdle=3` 持久化 + `dada_wlan 26.12.18.2` 全 AP 802.11 STA Power-Save（子模块 `00a4fff`, 2026-12-18 实机验证）**：
+   - **根因定位**：
+     - 实机 `DADA_WLAN_POWER_IOCTL` 确认 `twt_enable0/1 = 3`、`ap_he_twt = 0`（802.11ac AP `7Night_5G` 不支持 HE TWT），原 `twt.c` 把 `WcnStationPower(TRUE)`（`WMI_STA_POWERSAVE_MODE_CMDID 0x9001`）绑定在 TWT 能力门控之后，导致 WCN7861 永远停留在 CAM 常醒模式；
+     - `26.12.18.1` 初版验证中发现静默约 `25s` 后出现 `WLAN-AutoConfig 8003` 断线重连：原因为开启固件 STA PS 后硬件 Beacon 过滤不再向主机转发 Beacon，而 `stage8.cpp:725-727` 的主机侧 `WcnPeerExpired()` 仍按 `UnreachableMs (~25s)` 误判 AP 失联并调用 `WcnStage7Fail`（真实 Beacon 丢失已由固件 `WMI_ROAM_EVENTID 0xB001` 通知 `roaming.cpp`）。
+   - **驱动改动（`dada_wlan 26.12.18.2`, `oem33.inf`, SHA-256 `b549f7a3fe7dbe5cc32f076c4bb930bbd1c54c36399f94243b0200470c2d3c29`）**：
+     - `twt.c`：拆分 `PsAllow` 与 `TwtAllow`，新增 `TpsOnly` / `TpsAwake` 状态，所有 AP 在连续 3 秒低流量（`<32 frames/s`）后进入 802.11 STA Power-Save，突发流量或扫描/漫游/换钥/热点的同一 tick 立即唤醒（保留 `EnableStaPowerSave=0` 注册表一键开关）；
+     - `twt.c` / `stage8.cpp`：新增 `WcnStationPowerActive()`，处于固件 STA PS/TWT 状态时暂停主机侧 `WcnPeerExpired()` Beacon 倒计时，退出 PS 后立刻恢复检测；
+     - `pcie.c` / `driver.c` / `diag.c` / `public.h`：保留原 232B `DADA_WLAN_SNAPSHOT` ABI 不变，新增只读 `DADA_WLAN_POWER_IOCTL (0x00222008)` 暴露 `twt_state`、`ps_entries/exits` 及 Root Port (`0x007A4C23`) / Endpoint (`0x00424C23`) PCIe `LNKCAP/LNKCTL`；将 PCIe ASPM L1 恢复置于注册表门控 `EnablePcieAspmL1`（默认 `0` 安全上线，后续可免重编切换 `1` 实测）。
+   - **冷启动实机验证（纯电池亮屏待机，`EnableClusterIdle=3` + `EnableGmuIfpc=1` + `EnableStaPowerSave=1` + `EnablePcieAspmL1=0`）**：
+     - **零断线与延迟**：开机后 45 秒静默采样期间 **`WLAN_DISCONNECTS_SINCE_BOOT = 0`**，`tx=794->886, rx=912->1005` 全程平滑无重连；10 次 `ping -i 0.5` **`0% 丢包`，RTT `min=3.99 ms / avg=13.52 ms / max=43.95 ms`**；
+     - **硬件中断与功耗**：固件硬件 Beacon 过滤生效，**`CPU0_IRQ` 从 `258–378/s` 再降至 `127/s`**（`CPU_PCT = 1.0%`）；纯电池亮屏待机稳态尾段功耗降至 **`1102–1173 mW`（约 `1.12 W`，实测最低 `1067 mW` / `1.07 W`）**，相比阶段 4a（`1224–1303 mW`）再降 **`~150–180 mW`**，距 Android 亮屏待机 `1.00 W` 基线仅差 **`~0.07–0.12 W`**。
