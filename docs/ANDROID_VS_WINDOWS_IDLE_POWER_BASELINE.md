@@ -82,3 +82,21 @@
 通过解码 `C:\Windows\MEMORY.DMP` 的 ARM64 页表、`KTRAP_FRAME`（`0xFFFFF80188D921D0`）及离线反汇编比对 `qcdxkm8750.sys`（`.242`）与高通官方 Gen8 WDDM KMD（`qcdxkm8480.sys`），完整闭环确认：
 - **精确现场**：CPU0 处于 `KiIdleLoop -> PoIdle -> KiInterruptDispatch (IRQL=0x0B) -> qcdxkm8750!InterruptRoutine (+0xE6AC) -> GpuInterrupt(g, index=3) (+0x1650)`，且陷阱帧 **`X6 = 0x14C (GSI 332 / SPI 300 = GPU RBBM 电平中断)`**、`SMMU GFSR (X10) = 0`。
 - **驱动根因**：详见专项离线审计报告 [QCDX_242_IRQ_STORM_AND_IFPC_AUDIT.md](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/docs/QCDX_242_IRQ_STORM_AND_IFPC_AUDIT.md)——核心为 `gpu.c:1303` 将 `REG_A8XX_RBBM_INT_0_MASK` 设为 `0xFFFFFFFF`（放行了 `RBBM_GPU_IDLE` 及 16 个未处理/电平保持位，且 `hardware.c:91-97` 未对重复错误位做硬件屏蔽防风暴），同时缺少 AO 域影子寄存器 `0x23B15` 预检与 4 处 GMU IFPC 残留竞态隐患。
+
+---
+
+## 6. 阶段 3 闭环与阶段 2b 恢复（2026-12-18 实机验证）
+
+1. **阶段 3 — GPU GMU IFPC（`qcdxkm8750 32.0.8750.246`, `oem27.inf`）已持久化开启（`EnableGmuIfpc=1`）**：
+   - 修复 `PatchPwrupReglist()`（对齐 `qcdxkm8480.sys` 68+48+70 项，消除 `SMMU CB0 FAR=0x0`）及 A8xx `GMU_AHB_FENCE_RANGE_0 = 0x80C808C0`（覆盖 `0x08C0..0x08CC`，消除多环跨环抢占 `FENCE_ERR`）；
+   - **60 秒亮屏待机实测**：`gxOff = 240/240`（GX 断电占比 ~99.9%），每分钟 `19` 次 IFPC 断电/唤醒，`fErr=0, resets=0`，GPU/CPU 静息温度低至 `32.0°C / 31.6°C`，低温静息底噪省电约 `~80–150 mW`；
+   - **FurMark 2 `1920×1080` Vulkan 30 秒同温对照**（起点 `44.0°C vs 43.6°C`，`--vsync 0`）：
+     - **IFPC 开启**：Score **`967`**（Avg `32` / Min `30` / Max `39 FPS`，`utilAvg=93.6%`，`120` 次 IFPC 切换，**`fErr=0, resets=0`**）；
+     - **IFPC 关闭**：Score **`933`**（Avg `31` / Min `29` / Max `39 FPS`，`fErr=0, resets=0`）；
+     - 结论：满载自动退让零性能损失、极限 21–22W / 120°C 烤机稳定零错误。
+2. **阶段 2b — CPU Prime 簇 `CL5`（`dada_cpupwr 26.12.17.7`, `EnableClusterIdle=2`）已在线验证并持久化开启**：
+   - 仅启用 Prime 簇（`bit 1 = 2`，CPU6/7），不触碰承接外设 SPI 的 Perf 簇（CPU0..5）；
+   - 在线热测对比（GPU IFPC 已开启，纯电池亮屏待机）：
+     - 开启前（`ClusterIdleMask=0`）：`avg = 1957 mW` / `min = 1783 mW`；
+     - 开启后（`ClusterIdleMask=2`）：**`avg = 1768 mW`（`-189 mW`）** / **`min = 1687 mW`（`-96 mW`）**，`primeCL5=+2`（20 秒内长期深睡）、`perfCL5=+0`、`rejects=0`、`lastErr=0`、`CPU0_Irq/s` 平稳无风暴。
+   - 已写入持久化 `EnableClusterIdle=2` 与 `EnableGmuIfpc=1` 并执行 `Write-VolumeCache C:` 落盘。
