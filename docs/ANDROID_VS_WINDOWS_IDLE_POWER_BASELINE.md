@@ -166,3 +166,12 @@
        - 锁屏稳态（`DisplayOn = 0`）硬件 `BQ27Z561` 瞬时功耗直降至 **`634.6–665.9 mW`（`-162 ~ -170 mA` / `0.63–0.67 W`）**，仅 OLED `0x10 Sleep In` 单项即再省 **`~295–335 mW`**；
        - `195.3 s` 锁屏含唤醒 `20.5 W` 突发总耗 `14 mAh`（扣除 3 秒唤醒突发 `~4.6 mAh` 后纯休眠约 `~0.67–0.70 W`），电池温度降至 **`28.4 °C`**，`PrimeCL5` 3 分 15 秒仅 `+4`；
        - 相比本日锁屏优化起点（`1.48 W` / `370.5 mA`），锁屏待机功耗累计下降 **`~810–850 mW`（-55% ~ -57%）**。
+8. **阶段 4e — `dada_cpupwr` Windows S0ix DRIPS（Platform Idle State）与 SM8750 `0x0200C354 (apps-pc)` 实机验证及“睡死”根因闭环（2026-12-18）**：
+   - **DRIPS 协议层验证（`dada_cpupwr 26.12.18.3`）**：
+     - 在 `pep.c` 实现 Windows 11 V2 Coordinated Idle States（`PEP_NOTIFY_PPM_QUERY_PLATFORM_STATES = 1`、`QUERY_COORDINATED_STATES`、`QUERY_COORDINATED_DEPENDENCY`（`LooseDependency = TRUE`）、`QUERY_PLATFORM_STATE_RESIDENCIES` 及 DPM `DEVICE/COMPONENT_IDLE_CONSTRAINTS`）；
+     - 实机握手 `Mode = 2`，锁屏后实测稳定进入 `PlatformState = 0`（`PreExec = Entries = Complete = 553`，驻留 `42,805 ms`，`ResQueries = 26`，平均单次睡眠 `325–399 ms`）；
+     - **叠加 `EnableGmuIfpc = 1` + `OLED 0x10 Sleep In` + `ASPM L1` 时的实测极值**：亮屏稳态下探至 **`926.6–937.9 mW`（`0.93 W` / `-241 mA`，首次低于 Android 亮屏 `1.00 W` 基线！）**，锁屏稳态下探至 **`593.4 mW`（`0.59 W` / `-154 mA`）**；
+   - **长时锁屏“睡死”（短按电源键无反应）根因定位与安全回退**：
+     - 进入 DRIPS 约 `52 s` 后（`18:12:24`），系统无蓝屏（Event 41 `BugcheckCode = 0`、`ConnectedStandbyInProgress = true`、**`PowerButtonTimestamp = 0`**），完全接收不到电源键事件；
+     - **根因**：小米 15 WoA 的 `dada_keys` 并未接入硬件 GIC/PDC 唤醒中断，而是靠 `30 ms` `WDFTIMER` 轮询 PMIC 电源键；一旦 PEP 声明 `PlatformStateCount = 1` 让 Windows 进入 Deep / Directed DRIPS，OS 会压制非唤醒定时器或把 `dada_keys` 切入 D3（`WdfTimerStop`），导致手机在深度 DRIPS 下彻底听不到电源键；
+     - **安全处置**：已在手机端实时 IOCTL 否决 DRIPS（`SET_PLATFORM_IDLE(0)`）并持久化 `EnablePlatformIdle = 0`（已落盘），同时源码默认值改为 **`0`（默认关闭）**；保留 DRIPS 完整代码框架，待未来 `dada_keys` 接入硬件 GIC/PDC 电源键唤醒中断后再安全开启。
