@@ -229,3 +229,16 @@
     - **根因定性与处置**：
       - 实锤该弹回状态位于**非安全 EL1 不可见且不可写的 EL2（Gunyah `hyp.mbn`）或 EL3（QTEE `tz.mbn`）内部每核唤醒锁存 / 安全组 0 中断状态**，无法在 Windows EL1 侧清除；运行期由 `dada_cpupwr` `SmPsciSleepChecked()` 自动降级 WFI 冷却避免 60k/s 风暴；
       - 同步实测 `PSCI_FEATURES(SYSTEM_RESET2_AARCH64 0xC4000012) = 0`，定位 UEFI `sources/uefi-sm8750-woa/Platforms/Xiaomi/dadaPkg/Library/ResetSystemLib/ResetSystemLib.c` 中 `ResetWarm()` 此前优先调用架构热复位 `PSCI_SYSTEM_RESET2_AARCH64` 而非完整冷复位 `PSCI_SYSTEM_RESET`，已将 `ResetWarm()` 改为统一走 `ResetCold()`（待下次更新 UEFI 镜像一并合入；当前遇到热重启偶发弹回时执行一次关机冷启即可 100% 恢复全 8 核零弹回）。
+    - **永久 UEFI 镜像 `dada-woa-r64` 构建完成**：
+      - 源码提交：`sources/uefi-sm8750-woa` `73ae90325c2916af5d8747e99d665713d27adf0e`（合并 `DADK0001` DSDT rev 13 + `ResetWarm → ResetCold` 冷复位修复）；
+      - 产物：`artifacts/dada-woa-r64/boot.img`（`2,084,864` 字节，SHA-256 `3842bc938e6cc99aa5d7c59b75a36969253620e0603a31a34be0b9f5b3164b48`）、`DADA_UEFI.fd`（SHA-256 `5e6fa4bfa77f2a8ea91b7815f529871d6d0a452761523504e14b7793c0c84d08`）；静态核验 `Dsdt.aml`（`1370` 字节，`123756bd...`）与在线覆写 100% 一致，`ResetSystemRuntimeDxe.dll` 反汇编确认已彻底移除 `PSCI_SYSTEM_RESET2`。
+12. **阶段 4i — `qcdxkm8750 32.0.8750.248` 熄屏 MDSS/DPU12/DSI0 时钟与 `disp_cc_pll0` 门控 + 零熄屏后台轮询（子模块 `a7b28d0`，2026-12-19 实机验证）**：
+    - **驱动改动（`qcdxkm8750 32.0.8750.248`，`oem45.inf`，子模块 `a7b28d0`，已签名 SHA-256 `625b76a2af778e1b...`）**：
+      - **消除熄屏后台轮询唤醒**：`QcdxColorPoll` 与 `QcdxPhysDpHotplugTick` 在 `!PanelOn` 熄屏期直接返回，消除此前每 `250 ms`（4 Hz）的 `config.bin` UFS 文件打开与每 `1.5 s` 的 `dada_power` 轮询；
+      - **分级熄屏 MDSS 门控（`EnableMdssGating` 注册表动态开关，默认 `0` 安全上线，支持免重启切换 `1 / 2`）**：
+        - **Level 1**：启用 `DISP_CC_MISC_CMD (0x0AF0F000) |= 0x10`（SM8750 MDP 硬件动态门控），熄屏发完 `0x28 + 0x10` 并安全挂起 `DpuTimerPoll` 与全部 DPU MMIO（`QcdxDpuSuspendForClockGate`）后，依次关断 9 路 `DISP_CC` 分支时钟（`pclk0/mdp/mdp_lut/vsync/byte0/byte0_intf/esc0/osc/ahb`）与 `GCC_DISP_HF_AXI/AHB`（保留 `MDSS_GDSC` 不折叠以 100% 维持 UEFI 继承状态）；
+        - **Level 2**：叠加清除 `DSI0_CLK_CTRL (0x0AE9411C)` 强制常开位（停 HS 时钟通道）并将 `disp_cc_mdss_mdp_clk_src` 停靠至 XO 后令 `disp_cc_pll0` 进入 Standby，亮屏前严格逆序解锁恢复。
+    - **实机验证结果（`EnableMdssGating = 2`，`standby-power-test.ps1`，`14:15:57 → 14:26:49`，10.95 分钟纯联网锁屏零扰动）**：
+      - **稳定性与唤醒**：Level 1 与 Level 2 冒烟测试及 11 分钟深睡唤醒均 **一次秒亮**（`CsExitLatencyInMs = 229 ms`，`MonitorPowerOnTime = 194 ms`），唤醒后 DPU12 + UBWC 零报错（`enabled=1, ubwc=1, ubwcErr=0x0, gopFallbacks=0, flips=2450/2450`），`dada_wlan` `M1=165/M2=165/M0W=165/TO=0`；
+      - **全程联网不触发耗电预算断网**：连续锁屏 **`657.25 s`（`10.95 min`）** 全程保持 Wi-Fi 连接（`DisconnectedStandby = 0`，未触发 `Austerity Battery Drain Budget Exceeded`），**HW DRIPS 驻留 `635.90 s`（`96.8%`）**，`apps-pc +379`、`Rej = 0`、`Bounces = [0,0,0,0,0,0,0,0]`，电池温度 `32.0 °C → 27.4 °C`（`-4.6 °C`）；
+      - **SleepStudy 端到端联网锁屏实测功耗（`Id=8`）**：`11,277 → 11,177 mWh`（`100 mWh / 657.25 s`）= **`547.7 mW`（`0.55 W` / `~137 mA`）**，较同口径联网锁屏（`SID=324` `681.0 mW`）再省 **`-133.3 mW`（`-19.6%`）**，较优化起点（`1,701 mW`）累计狂降 **`-1,153 mW`（`-67.8%`）**，折合满电联网锁屏续航约 **`29.4 小时`**。
