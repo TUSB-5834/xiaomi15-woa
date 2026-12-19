@@ -256,8 +256,8 @@
       - **已验证 100% 稳定（零重启）**：
         - 上游 `rpmh-rsc.c` 规范的末核原子 `TCS 3/5` 刷新（仅写 `CMD_ENABLE=0` 失效、不碰 `Control/Wait`、与 `Worker()` 通过 `RscBusy` 互斥）；
         - 实时证实 SM8750 `PDC (0x0B360000)` 为 v3.8（`0x00030800`）且开机 `pin 1`（电源键 SPMI0）默认 `0x00000004`（`IRQ_ENABLE=0`），驱动开启至 `0x0000000C` 并写入每核 ARM 定时器到 `RSC_DRV_CTL_TCS_DATA_LO/HI (0x40/0x38)` 后，**Mode 4（`MC0 + SH0(commit=0) + SH1/SN0/CN0` + `cx/mx/xo→0`）** 连续实测 **32+ 分钟（`99.38%` HW DRIPS、`+1,359` 次 `apps-pc`、`203 ms` 单按秒醒、`fail=0`）** 零崩溃，纯锁屏约 `~640–710 mW`（因 `APPS DRV2` 仍保留 6 路 UEFI 残留 BCM `SN2/SN4/MM0/CN1/IP0/QUP1` 与 `mmcx=1`，AOP 未折叠 CX/XO）；
-      - **Windows WoA 当前硬边界**：
-        - 在 Active 态撤 `SN2/QUP1` 或 `cx→0` 会导致无 `icc-rpmh` 的 Windows UFS/Wi-Fi/NoC DMA 超时复位；
-        - 降 `mmcx.lvl→0` 会断掉 `MDSS_GDSC` 供电（CPU 唤醒震动但黑屏卡死）；
-        - **Mode 5**（将剩余 6 路 UEFI BCM 一并放入 `TCS 3/5` 真正触发 `CXSD + AOSD`）导致睡死看门狗重启——原因在于完整 `CXSD` 仍需安全态 SCM 配置 `PDC_GPIO_INT_CTL_ENABLE (0x0B2045E8)` 与外设级 `GDSC/UFS/PCIe` 断电重建框架。
-      - **最终落地策略**：保持注册表 **`EnableRpmhSleep = 0`** 安全默认（全部 `TCS 3/5` + `PDC` + `CONTROL_TCS` 实验能力保留在 `dada_cpupwr 26.12.19.11` 供后续研究），线上稳定基线维持 **`547–640 mW`（99.58–99.79% HW DRIPS、206 ms 单按秒醒、22.8 °C 室温待机）**。
+      - **Windows WoA 当前硬边界（`26.12.19.12–26.12.19.14` 进一步精确定位）**：
+        - 对照上游 `sm8750.dtsi` 修正真 APPS PDC 基址为 **`0x0B220000`**（`v3.8 = 0x00030800`，`pin 1` 电源键 SPMI0 成功由 `0x04` 开启为 `0x0C`），并直接映射 **`qcom,rpmh-stats (0x0C3F0000)`** 实时读出硬件 `aosd / cxsd / ddr` 计数；
+        - 逐项二分排查 6 路 UEFI 残留 BCM（`TCS 3 BCMs → TCS 4 cx/mx/xo→0 → 唤醒 TCS 5→6`）：`MC0/SH0/SH1/SN0/CN0 + MM0 + IP0 + QUP1 + SN4 + CN1` **共 10 路 BCM 全撤票 + `SN2` 降最低地板 `0x60000001` + `cx/mx/xo→0`** 12 分钟实测 **100% 稳醒（`+562` 次 `apps-pc`、`fail=0`）**，但只要把 **`SN2 (0x50018, aggre_noc)`** 彻底撤票（`0x40000000`）即无法唤醒；
+        - 在上述 10 路全撤 + `SN2` 地板的 12 分钟稳态实测中，硬件计数器仍为 **`aosd = 0, cxsd = 0, ddr = 0`**，纯锁屏功耗约 `~782 mW`——实锤要真正触发安卓级 `DDR / CXSD / AOSD`（`57–125 mW`），必须同时补齐四项外设/子系统级大工程：(1) UFS Hibern8 + PCIe D3cold 以安全彻底撤票 `SN2`；(2) `qcdxkm8750` 熄屏真断 `MDSS_GDSC` 并亮屏完整重建 DPU12/DSI0/面板以释放 `mmcx.lvl→0`；(3) 释放 `mxc.lvl→0`；(4) 通过 `SMP2P sleepstate` / SMEM 审计确保 `ADSP / CDSP / MPSS / WPSS` 子系统同步进入睡眠。
+      - **最终落地策略**：保持注册表 **`EnableRpmhSleep = 0`** 安全默认（全部 `TCS 3..6` + 真 APPS PDC `0x0B220000` + `CONTROL_TCS` + `0x0C3F0000` 统计能力保留在 `dada_cpupwr 26.12.19.14` 供后续外设级睡眠框架对接），线上稳定基线维持 **`547–640 mW`（99.58–99.79% HW DRIPS、206 ms 单按秒醒、22.8 °C 室温待机）**。
