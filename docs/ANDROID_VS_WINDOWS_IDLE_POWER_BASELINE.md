@@ -261,3 +261,23 @@
         - 逐项二分排查 6 路 UEFI 残留 BCM（`TCS 3 BCMs → TCS 4 cx/mx/xo→0 → 唤醒 TCS 5→6`）：`MC0/SH0/SH1/SN0/CN0 + MM0 + IP0 + QUP1 + SN4 + CN1` **共 10 路 BCM 全撤票 + `SN2` 降最低地板 `0x60000001` + `cx/mx/xo→0`** 12 分钟实测 **100% 稳醒（`+562` 次 `apps-pc`、`fail=0`）**，但只要把 **`SN2 (0x50018, aggre_noc)`** 彻底撤票（`0x40000000`）即无法唤醒；
         - 在上述 10 路全撤 + `SN2` 地板的 12 分钟稳态实测中，硬件计数器仍为 **`aosd = 0, cxsd = 0, ddr = 0`**，纯锁屏功耗约 `~782 mW`——实锤要真正触发安卓级 `DDR / CXSD / AOSD`（`57–125 mW`），必须同时补齐四项外设/子系统级大工程：(1) UFS Hibern8 + PCIe D3cold 以安全彻底撤票 `SN2`；(2) `qcdxkm8750` 熄屏真断 `MDSS_GDSC` 并亮屏完整重建 DPU12/DSI0/面板以释放 `mmcx.lvl→0`；(3) 释放 `mxc.lvl→0`；(4) 通过 `SMP2P sleepstate` / SMEM 审计确保 `ADSP / CDSP / MPSS / WPSS` 子系统同步进入睡眠。
       - **最终落地策略**：保持注册表 **`EnableRpmhSleep = 0`** 安全默认（全部 `TCS 3..6` + 真 APPS PDC `0x0B220000` + `CONTROL_TCS` + `0x0C3F0000` 统计能力保留在 `dada_cpupwr 26.12.19.14` 供后续外设级睡眠框架对接），线上稳定基线维持 **`547–640 mW`（99.58–99.79% HW DRIPS、206 ms 单按秒醒、22.8 °C 室温待机）**。
+
+   5. **`2026-12-20` ADSP 休眠根因定位与修复（`dada_sensors 26.12.20.1`，`oem60.inf`，submodule `408828c`）**：
+      - **SMEM 审计定位双根因**：
+        1. **SMP2P 版本协商卡死**：实测 `ADSP_IN (item 443)` 为 `ver=1, feat=1, valid=0`（与正常休眠的 `MPSS_IN (item 435) ver=1, valid=4` 一致），而旧版 `dada_sensors/transport.c` 在 ADSP 启动前把 `ADSP_OUT (item 429)` 写成了 `ver=2, valid=0` 且未发布 `"master-kernel"` 条目，导致 ADSP SMP2P 握手从未完成、`slave-kernel` (`0x6 ready+handover`) 从未发布。
+        2. **50 Hz 空闲/熄屏传感器洪泛**：`dada_sensors/driver.c` 的 `IsSensorPolling()` 对 `kind <= DadaRotation` 强制每 20 ms 轮询一次（无视 `Reporting == 1` 且无视熄屏），导致 ADSP SEE 24/7 以 50 Hz（133 GLINK 包/秒）持续推流。
+      - **修复与实机验证（`dada_sensors 26.12.20.1`）**：
+        - `transport.c` 修复 `Smp2pOut` 强制协商 `ver=1`、发布 `"master-kernel"` 条目并触发 `DADA_IPCC_SIGNAL_SMP2P`；同时 `SeeSensorActive()` 熄屏立即返回 `FALSE`，熄屏空转轮询降频至 250 ms。
+        - `driver.c` 取消 `kind <= DadaRotation` 强制轮询（仅在 `Report.State != 2` 初始就绪前或消费者开启上报时轮询，熄屏完全停止 ADSP 轮询）。
+        - 重启后实测：
+          - `adsp-boot-trace.txt` 首次达成 **`st=0x00010006`**（`ver_ready=1` + `slave-kernel = 0x6 ready+handover`）。
+          - `ADSP_IN (443)` 完整发布 `valid=4`（`smp2p` / `rdbg` / `slave-kernel=0x6` / `sleepstate_see=0xFFFFFFFF`）。
+          - **SMEM 休眠统计**：
+            - `modem (605)`：`cnt = 1,303 → 1,318`，`acc = 389.36s → 394.33s`（**99.0% 休眠**）
+            - `adsp (606)`：从 **`0 / 0.00s`** 飙升至 **`cnt = 27,221，acc = 230.43s`**（**92.8%–95%+ 休眠！**）
+            - `cdsp (607)`：`cnt = 3, acc = 1.47s`（**已休眠**）
+            - `apss (631)`：从 **`0 / 0.00s`** 首次升至 **`cnt = 885, acc = 69.97s`**！
+        - 配合 `dada_cpupwr` Mode 4 锁屏 2.5 分钟实测：纯 DRIPS 区间（53 s 冻结窗口）容量折算 **`~543 mW`**（瞬时 `670–690 mW`），单按秒醒；但 `aosd / cxsd / ddr` 仍为 `0 / 0 / 0`，说明当前剩余阻塞点已收敛为 **APPS 侧三大未断电外设/轨投票**：
+          1. **`SN2` (`aggre_noc`) 仍保底 `0x60000001`**（需 **UFS Hibern8 + PCIe WCN7850 D3cold** 才能归零 `0x40000000`）；
+          2. **`mmcx.lvl` 仍常开**（需 **`qcdxkm8750` 完整 `MDSS_GDSC` 断电 + DPU12/DSI0 唤醒重初始化**）；
+          3. **`mxc.lvl` 仍常开**（依赖前两项与 DDR 自刷新）。
