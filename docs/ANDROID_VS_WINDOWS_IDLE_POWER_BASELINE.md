@@ -245,3 +245,19 @@
     - **1 小时超长零扰动锁屏压测（`14:32:08 → 15:34:48`，`62.67 min` 全窗 / `61.70 min` 纯锁屏，2026-12-19）**：
       - **硬件库仑计实测**：`BQ27Z561` `Soc 69% → 65%（-4% / 小时）`，`Rem 2,857 → 2,668 mAh`（含 58 秒亮屏与唤醒重连总耗 **`189 mAh` / `~716.3 mWh`**，全窗均值 **`685.8 mW` / `181.0 mA`**，扣亮屏后纯 61.7 分钟锁屏均值约 **`~640 mW` / `~166 mA`**），相比此前 49 分钟长测（优化前全窗 `928.5 mW / 239.5 mA`、纯锁屏 `~885 mW`）直降 **`~245 mW（-27%）`**，满电实测续航折合 **`23–25 小时`**；电池温度降至室温 **`22.8 °C`**（`27.4 → 22.8 °C`）；
       - **99.58% 硬件 DRIPS 与 206 ms 秒醒**：纯锁屏 `3,702 s` 内 DRIPS 驻留 **`3,686.45 s`（`99.58%`）**，其中断网后 `57 min`（`Id=13`）达 **`99.79%`（`3,412.1 / 3,419.4 s`）**；`apps-pc` 成功进入 **`+828` 次**（平均单次睡眠 `2.86 s`、`Rej = 0`、`Bounces = [0,0,0,0,0,0,0,0]`）；`dada_wlan` 1 小时仅触发 **`+63` 次 MHI M2 循环（`TO = 0`）**；1 小时深睡后短按电源键 **`206 ms` 秒醒**（亮屏 `197 ms`，`KeysPon +4 / Spur = 0 / D0Out = 0`），DPU12 + UBWC 全绿（`ubwcErr=0x0, gopFallbacks=0, flips=2918/2918`）。
+13. **阶段 4j — SM8750 RPMh DRV2 / PDC / 原厂安卓 HyperOS `ftrace` 对比与 `CXSD / AOSD` 边界实证（`dada_cpupwr 26.12.19.4–26.12.19.11`，子模块 `e157b4a`，2026-12-19 实机验证）**：
+    - **飞行模式 A/B 与只读 RPMh 审计**：
+      - 7.2 分钟飞行模式（5G MPSS QMI `LPM` + Wi-Fi/BT 关）纯锁屏仍约 `~580–640 mW`，证实射频仅占 `~30–70 mW`，剩余 `~550–600 mW` 地板来自 SoC RPMh 电压轨；
+      - 活体只读 `DadaRpmhProbe`（`APPS RSC DRV2 0x16520000` v3.8 + `Cmd-DB 0x81C60000`）证实：`TCS 3..6`（Sleep/Wake TCS）开机全空（`en = 0`），UEFI 遗留 5 路 ARC 高挂（`cx.lvl=5 NOM`、`mx.lvl=5 NOM`、`mmcx.lvl=1`、`mxc.lvl=2`、`xo.lvl=3 ON`）及 11 路 BCM 高挂（`MC0, SH0, SH1, SN0, SN2, SN4, MM0, CN0, CN1, IP0, QUP1`）。
+    - **原厂小米 15 安卓 HyperOS 活体 `ftrace`（`rpmh:rpmh_send_msg`）与 `subsystem_sleep_state` 实测**：
+      - 原厂锁屏电流 **`14–31 mA` @ `4.05 V`（`57–125 mW`）**，`aosd=19,161`、`cxsd=1,082`、`ddr=1,248`，`cxvt_state` 中 `APPS DRV2` 投票为 `0`；
+      - 原厂在 Active 态即将 `cx.lvl=0`、`mx.lvl=1`、`xo.lvl=0` 及闲置 BCM 清零，并在 `TCS 3 (SLEEP0) / TCS 5 (WAKE0)` 中仅放置 5 路核心 BCM（`MC0, SH0, SH1, SN0, CN0`），且 **`SH0 (0x50004)` 必须 `commit=0`（睡眠写 `0x0`，唤醒写 `0x20xxxxxx` 且 `NOACK 0x10008`）**。
+    - **`dada_cpupwr` 原子末核 `apps-pc` `SLEEP_TCS / WAKE_TCS` + `PDC (0x0B360000)` + `RSC_DRV_CTL_TCS_DATA_LO/HI` 实机验证结论**：
+      - **已验证 100% 稳定（零重启）**：
+        - 上游 `rpmh-rsc.c` 规范的末核原子 `TCS 3/5` 刷新（仅写 `CMD_ENABLE=0` 失效、不碰 `Control/Wait`、与 `Worker()` 通过 `RscBusy` 互斥）；
+        - 实时证实 SM8750 `PDC (0x0B360000)` 为 v3.8（`0x00030800`）且开机 `pin 1`（电源键 SPMI0）默认 `0x00000004`（`IRQ_ENABLE=0`），驱动开启至 `0x0000000C` 并写入每核 ARM 定时器到 `RSC_DRV_CTL_TCS_DATA_LO/HI (0x40/0x38)` 后，**Mode 4（`MC0 + SH0(commit=0) + SH1/SN0/CN0` + `cx/mx/xo→0`）** 连续实测 **32+ 分钟（`99.38%` HW DRIPS、`+1,359` 次 `apps-pc`、`203 ms` 单按秒醒、`fail=0`）** 零崩溃，纯锁屏约 `~640–710 mW`（因 `APPS DRV2` 仍保留 6 路 UEFI 残留 BCM `SN2/SN4/MM0/CN1/IP0/QUP1` 与 `mmcx=1`，AOP 未折叠 CX/XO）；
+      - **Windows WoA 当前硬边界**：
+        - 在 Active 态撤 `SN2/QUP1` 或 `cx→0` 会导致无 `icc-rpmh` 的 Windows UFS/Wi-Fi/NoC DMA 超时复位；
+        - 降 `mmcx.lvl→0` 会断掉 `MDSS_GDSC` 供电（CPU 唤醒震动但黑屏卡死）；
+        - **Mode 5**（将剩余 6 路 UEFI BCM 一并放入 `TCS 3/5` 真正触发 `CXSD + AOSD`）导致睡死看门狗重启——原因在于完整 `CXSD` 仍需安全态 SCM 配置 `PDC_GPIO_INT_CTL_ENABLE (0x0B2045E8)` 与外设级 `GDSC/UFS/PCIe` 断电重建框架。
+      - **最终落地策略**：保持注册表 **`EnableRpmhSleep = 0`** 安全默认（全部 `TCS 3/5` + `PDC` + `CONTROL_TCS` 实验能力保留在 `dada_cpupwr 26.12.19.11` 供后续研究），线上稳定基线维持 **`547–640 mW`（99.58–99.79% HW DRIPS、206 ms 单按秒醒、22.8 °C 室温待机）**。
