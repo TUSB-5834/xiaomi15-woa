@@ -298,3 +298,13 @@
         - 对照上游 Linux `dsi_phy_7nm.c` + `dsi_phy_7nm.xml` 新增 `EnableMdssGating = 3`，锁屏时停泊 3nm `DSI0_PLL` (`0x0AE95000`)、亮屏时按规范重新锁定并脉冲复位 PHY 数字域，实测单按秒醒、画面 100% 正常（已持久化 `EnableMdssGating = 3`）。
         - 同步确认 `EnableMhiM3 = 1` 与 `dada_cpupwr Mode 4` 叠加超过 2 分钟会触发 WCN7850 MHI 异常掉驱动，已将 `dada_wlan\Parameters\EnableMhiM3` 恢复为安全默认 `0`（保持 `MHI M2 + PCIe L1.2` 不断网）。
         - 当前全栈稳定配置（`r65` + `dada_sensors 26.12.20.4` + `dada_cpupwr 26.12.20.1` + `dada_wlan 26.12.20.2` + `qcdxkm8750 32.0.8750.249`）下，全部协处理器（MPSS/ADSP/CDSP/APSS）与 UFS/DSI0_PLL 均已休眠，但 `aosd / cxsd / ddr` 仍为 `0 / 0 / 0`，剩余硬门槛已收窄为 **`MDSS_GDSC (0x0AF09000)` 真断电 + DPU12/DSI0/3nm-PHY 完整重建**（以释放 `mmcx.lvl → 0`）。
+
+   7. **`2026-12-20` Phase 3B — `qcdxkm8750 32.0.8750.273`（`oem91.inf`）`MDSS_CORE_GDSC` 硬断电与全管线冷恢复闭环**：
+      - **核心定位（对照小米 15 官方开源显示驱动 `dada-v-oss` + 官方 `sun-sde-common.dtsi`）**：
+        1. **唤醒黑屏卡死（`CTL_STATUS = 0x30`, `INTF_FRAME_COUNT = 0`）**：对照 `msm/sde/sde_hw_ctl.c` 发现 `qcdx_dpu.c` 中 3 处 SM8750 DPU 12.0 刷新寄存器偏移错误/遗漏——`CTL_MERGE_3D_FLUSH` 应为 **`0x100`**（原误写 `0x120`）、`CTL_DSC_FLUSH` 应为 **`0x104`**（原误写 `0x124`）、缺失 **`CTL_PERIPH_FLUSH (0x128)`** 及 `CTL_FLUSH` bit 30；同时 `DSC_ENC0/1` 保存长度补齐至 `0x9C`（含 `DSC_RC_MAX_QP_2` 与 `DSC_RC_RANGE_BPG_OFFSETS_0..2`），唤醒恢复时清除 `INTF_TEAR_AUTOREFRESH_CONFIG` bit 31。
+        2. **唤醒偏色（发紫发绿、缺蓝色）**：对照 `sde_hw_dsc_1_2.c` 与 `sun-sde-common.dtsi` 确认小米 15 UEFI 启用 **`DSC 1.2 Native 4:2:2`（`DSC_CFG = 0x3501`）+ `DSPP SPR`（Pentile RGBG 4:2:2 子像素渲染打包）**，寄存器位于 `SPR_0 = 0x69400..0x695FC`（`0x0AE6A400`）与 `SPR_1 = 0x6A400..0x6A5FC`（`0x0AE6B400`）；GDSC 掉电将 `SPR_0/1` 清零后裸 RGB 直接送入 4:2:2 DSC。补齐 `SPR_0/1` 保存/恢复并刷新 `CTL_DSPP_0/1_FLUSH (BIT 8)` + `CTL_FLUSH (BIT 29)` 后色彩 100% 还原。
+        3. **随机睡死重启竞态修复**：修复 `QcdxPanelUngateMdssLocked(..., deferDpuRestore=TRUE)` 在 `QcdxDpuRestoreSnapshot` 尚未执行前即提前清零 `MdssClocksGated` 的 140 ms 窗口竞态、补齐 `QcdxDpuSetCursorPosition` 门控检查，并补入 GDSC/PLL/DSI 切态 1~2 ms 显式稳压延时；同时保留可选开关 `EnableMdssMmcxUnvote`（默认 `0`，直接将 `mmcx.lvl` 撤至 `0` 会掉电清除 `DISP_CC` / `DISP_CC_PLL0`，后续需改用 `RETENTION` 档位或唤醒重配 `DISP_CC_PLL0`）。
+      - **实机验收（`EnablePanelSleepIn = 1, EnableMdssGating = 5, EnableMdssMmcxUnvote = 0`）**：
+        - 锁屏确认 `DISP_CC_MDSS_CORE_GDSCR (0x0AF09000)` 硬断电（`PWR_ON = 0`）、全时钟/PLL 停泊、OLED 进入 `Sleep-In`；连续多次锁屏→唤醒稳定点亮、色彩完全正常。
+        - 纯电池锁屏静置实测（Modern Standby 挂起 93 s 窗口）：唤醒瞬间电池放电功耗低至 **`611 mW`**（电压回升至 `4245 mV`，亮屏态 `1131~1403 mW`）。
+
