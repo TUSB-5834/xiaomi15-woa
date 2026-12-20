@@ -281,3 +281,16 @@
           1. **`SN2` (`aggre_noc`) 仍保底 `0x60000001`**（需 **UFS Hibern8 + PCIe WCN7850 D3cold** 才能归零 `0x40000000`）；
           2. **`mmcx.lvl` 仍常开**（需 **`qcdxkm8750` 完整 `MDSS_GDSC` 断电 + DPU12/DSI0 唤醒重初始化**）；
           3. **`mxc.lvl` 仍常开**（依赖前两项与 DDR 自刷新）。
+
+   6. **`2026-12-20` Phase 0 / Phase 1 / Phase 2 逐项落地与实测验收**：
+      - **Phase 0 — ADSP 锁屏唤醒回归根因修复（`dada_sensors 26.12.20.4`，`oem65.inf`，submodule `ede27a6`）**：
+        - **根因**：开启 SMP2P v1 后，`ADSP_IN` 暴露 `sleepstate_see`，而 `ADSP_OUT (429)` 缺少高通标准 `"sleepstate"`（`PROC_AWAKE_ID = bit 12`），导致 Windows 锁屏进 DRIPS 后 ADSP `qsh_process` 触发 `sns_watchdog.c:84` 看门狗崩溃（`slave-kernel = 0x107 FATAL`），连带陀螺仪和 `PMIC_GLINK` 充电失效。
+        - **修复**：在 `ADSP_OUT (429)` 发布 `entry[1] = "sleepstate"`，亮屏置 `0x00001000`、熄屏置 `0x00000000` 并触发 `DADA_IPCC_SIGNAL_SMP2P`。
+        - **实测**：锁屏唤醒后陀螺仪与充电 100% 恢复；`ADSP_IN` 为 `slave-kernel = 0x6`、`sleepstate_see = 0x0`；`adsp (606)` 保持 **`cnt = 52,001 → 52,620`（93.0% 休眠）**、`modem` **99.4%**、`cdsp` 与 `apss` 均正常休眠。
+      - **UFS 4.0 硬件自动 Hibern8（`dada_cpupwr 26.12.20.1`，`oem61.inf`，submodule `b59583f`）**：
+        - 实测 `storufs.sys` 将 `AHIT (0x01D84018)` 留为 `0`；驱动开机自动配置 `AHIT = 0x00000C0F`（15 ms Auto-Hibern8），实测冷启动自动生效且磁盘读写透明无误。
+      - **Phase 2 — WCN7850 锁屏 MHI M3（`dada_wlan 26.12.20.2`，`oem66.inf`，submodule `84b80b2`）**：
+        - 修复初版 `WcnMhiResumeFromM3` 在 `WindowLock` 自旋锁 `DISPATCH_LEVEL` 下调用 `KeDelayExecutionThread` 的问题，并拆分 `EnableMhiM3 = 1`（仅 MHI M3 + PCIe L1.2）与 `2`（M3 + PCIe D3hot）。
+        - A/B 实测：**Step 2A（`EnableMhiM3 = 1`）** 锁屏进 M3、唤醒 0 超时秒连 Wi-Fi（已持久化写入注册表）；Step 2B（`D3hot`）不重启但会掉 Wi-Fi（缺少完整 Root Port L2/PERST# 暖复位）。
+      - **Phase 1 — UEFI `USB0` (`ACPI\PNP0D10\0`) `_S0W / _PS3 / _PS0` 断电（`r65/boot.img`，UEFI submodule `12f52a2`）**：
+        - 在 `Dsdt.asl` 为 `USB0` 补齐 `_S0W = 3` 与 `_PS3 / _PS0`（关闭 `GCC_USB30_PRIM_GDSCR 0x00139004` 与时钟分支），`iasl` 0 错 0 警，已编译输出 `artifacts/dada-woa-r65/boot.img` 待刷机实测。
