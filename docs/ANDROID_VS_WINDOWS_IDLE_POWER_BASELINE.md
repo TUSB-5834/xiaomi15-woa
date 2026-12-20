@@ -293,4 +293,8 @@
         - 修复初版 `WcnMhiResumeFromM3` 在 `WindowLock` 自旋锁 `DISPATCH_LEVEL` 下调用 `KeDelayExecutionThread` 的问题，并拆分 `EnableMhiM3 = 1`（仅 MHI M3 + PCIe L1.2）与 `2`（M3 + PCIe D3hot）。
         - A/B 实测：**Step 2A（`EnableMhiM3 = 1`）** 锁屏进 M3、唤醒 0 超时秒连 Wi-Fi（已持久化写入注册表）；Step 2B（`D3hot`）不重启但会掉 Wi-Fi（缺少完整 Root Port L2/PERST# 暖复位）。
       - **Phase 1 — UEFI `USB0` (`ACPI\PNP0D10\0`) `_S0W / _PS3 / _PS0` 断电（`r65/boot.img`，UEFI submodule `12f52a2`）**：
-        - 在 `Dsdt.asl` 为 `USB0` 补齐 `_S0W = 3` 与 `_PS3 / _PS0`（关闭 `GCC_USB30_PRIM_GDSCR 0x00139004` 与时钟分支），`iasl` 0 错 0 警，已编译输出 `artifacts/dada-woa-r65/boot.img` 待刷机实测。
+        - 在 `Dsdt.asl` 为 `USB0` 补齐 `_S0W = 3` 与 `_PS3 / _PS0`（关闭 `GCC_USB30_PRIM_GDSCR 0x00139004` 与时钟分支），`iasl` 0 错 0 警；清除注册表旧版 ACPI DSDT 覆盖项后实测 `r65` 1,552 字节 DSDT（含 `_PS3 / USBS`）已正式生效。
+      - **Phase 3 (Step 3A) — `qcdxkm8750 32.0.8750.249`（`oem67.inf`，submodule `7f83887`）3nm `DSI0_PLL` 锁屏停泊与重锁**：
+        - 对照上游 Linux `dsi_phy_7nm.c` + `dsi_phy_7nm.xml` 新增 `EnableMdssGating = 3`，锁屏时停泊 3nm `DSI0_PLL` (`0x0AE95000`)、亮屏时按规范重新锁定并脉冲复位 PHY 数字域，实测单按秒醒、画面 100% 正常（已持久化 `EnableMdssGating = 3`）。
+        - 同步确认 `EnableMhiM3 = 1` 与 `dada_cpupwr Mode 4` 叠加超过 2 分钟会触发 WCN7850 MHI 异常掉驱动，已将 `dada_wlan\Parameters\EnableMhiM3` 恢复为安全默认 `0`（保持 `MHI M2 + PCIe L1.2` 不断网）。
+        - 当前全栈稳定配置（`r65` + `dada_sensors 26.12.20.4` + `dada_cpupwr 26.12.20.1` + `dada_wlan 26.12.20.2` + `qcdxkm8750 32.0.8750.249`）下，全部协处理器（MPSS/ADSP/CDSP/APSS）与 UFS/DSI0_PLL 均已休眠，但 `aosd / cxsd / ddr` 仍为 `0 / 0 / 0`，剩余硬门槛已收窄为 **`MDSS_GDSC (0x0AF09000)` 真断电 + DPU12/DSI0/3nm-PHY 完整重建**（以释放 `mmcx.lvl → 0`）。
