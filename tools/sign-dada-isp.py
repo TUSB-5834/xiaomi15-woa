@@ -47,6 +47,11 @@ def main():
     manifest = json.loads((build / 'build.json').read_text())
     if (manifest['sourceDirty'] and not args.allow_dirty) or manifest['target'] != 'ARM64' or manifest['hardwareId'] != 'ROOT\\DADAISP':
         raise ValueError('Require a valid dada ARM64 hardware ISP build')
+    required_binaries = ('dada_isp.sys', 'dada_isp_collector.exe', 'dada_isp.inf',
+                         'dada_cam_avstream.sys', 'dada_cam_avstream.inf')
+    for req_bin in required_binaries:
+        if req_bin not in manifest.get('binaries', {}):
+            raise ValueError('Build receipt missing required binary: ' + req_bin)
     for name, item in manifest['binaries'].items():
         if hashlib.sha256((build / name).read_bytes()).hexdigest() != item['sha256']:
             raise ValueError('Build output changed: ' + name)
@@ -72,6 +77,7 @@ def main():
 
     shutil.copyfile(cer, output / 'dada-test.cer')
     shutil.copyfile(build / 'dada_isp.inf', package / 'dada_isp.inf')
+    shutil.copyfile(build / 'dada_cam_avstream.inf', package / 'dada_cam_avstream.inf')
     ossl = ROOT / 'environment/native-signing/usr/bin/osslsigncode'
     commands = []
 
@@ -84,11 +90,13 @@ def main():
             raise RuntimeError(result.stdout + result.stderr)
 
     driver = package / 'dada_isp.sys'
+    avstream = package / 'dada_cam_avstream.sys'
     collector_pkg = package / 'dada_isp_collector.exe'
     collector_top = output / 'dada_isp_collector.exe'
 
     for src_name, dst_path in (
         ('dada_isp.sys', driver),
+        ('dada_cam_avstream.sys', avstream),
         ('dada_isp_collector.exe', collector_pkg),
     ):
         run([ossl, 'sign', '-certs', public, '-key', private, '-h', 'sha256',
@@ -96,17 +104,13 @@ def main():
     shutil.copyfile(collector_pkg, collector_top)
 
     pe_digests = {}
-    for pe_file in (driver, collector_pkg):
+    for pe_file in (driver, avstream, collector_pkg):
         encoded, sha256_digest = verifier.pe_signature(pe_file.read_bytes())
         _, indirect = verifier.verify_signed_data(encoded, certificate)
         if algos.DigestInfo.load(indirect[1].dump())['digest'].native != sha256_digest:
             raise ValueError(f'Signed PE Authenticode digest differs: {pe_file.name}')
         sha1_digest = verifier.pe_signature(pe_file.read_bytes(), 'sha1')[1]
         pe_digests[pe_file.name] = {'sha1': sha1_digest, 'sha256': sha256_digest}
-
-    inf_bytes = (package / 'dada_isp.inf').read_bytes()
-    inf_sha256 = hashlib.sha256(inf_bytes).digest()
-    inf_sha1 = hashlib.sha1(inf_bytes).digest()
 
     def oid_der(value):
         return core.ObjectIdentifier(value).dump()
@@ -138,44 +142,65 @@ def main():
             'digest': digest,
         }).dump())
 
-    members = []
-    expected_subjects = []
-    for algorithm, inf_h in (('sha1', inf_sha1), ('sha256', inf_sha256)):
-        sys_h = pe_digests['dada_isp.sys'][algorithm]
-        col_h = pe_digests['dada_isp_collector.exe'][algorithm]
-        members += [
-            (inf_h, member('dada_isp.inf', inf_h, sip_indirect(flat_data, algorithm, inf_h), False)),
-            (sys_h, member('dada_isp.sys', sys_h, sip_indirect(pe_data, algorithm, sys_h), True)),
-            (col_h, member('dada_isp_collector.exe', col_h, sip_indirect(pe_data, algorithm, col_h), True)),
-        ]
-        expected_subjects += [inf_h, sys_h, col_h]
-    members.sort()
+    def build_and_sign_catalog(cat_name, inf_file, pe_files):
+        inf_bytes = inf_file.read_bytes()
+        inf_digests = {
+            'sha1': hashlib.sha1(inf_bytes).digest(),
+            'sha256': hashlib.sha256(inf_bytes).digest(),
+        }
+        members = []
+        expected_subjects = []
+        for algorithm in ('sha1', 'sha256'):
+            inf_h = inf_digests[algorithm]
+            members.append((inf_h, member(inf_file.name, inf_h, sip_indirect(flat_data, algorithm, inf_h), False)))
+            expected_subjects.append(inf_h)
+            for pe_file in pe_files:
+                pe_h = pe_digests[pe_file.name][algorithm]
+                members.append((pe_h, member(pe_file.name, pe_h, sip_indirect(pe_data, algorithm, pe_h), True)))
+                expected_subjects.append(pe_h)
+        members.sort()
 
-    ctl = der(0x30,
-              der(0x30, oid_der('1.3.6.1.4.1.311.12.1.1')) +
-              core.OctetString(uuid.uuid4().bytes_le).dump() +
-              core.UTCTime(datetime.datetime.now(datetime.timezone.utc)).dump() +
-              der(0x30, oid_der('1.3.6.1.4.1.311.12.1.3') + core.Null().dump()) +
-              der(0x30, b''.join(encoded for _, encoded in members)))
-    unsigned = output / 'catalog-unsigned.cat'
-    encapsulated = der(0x30, oid_der('1.3.6.1.4.1.311.10.1') + der(0xa0, ctl))
-    signed = der(0x30, core.Integer(1).dump() + der(0x31, b'') + encapsulated + der(0x31, b''))
-    unsigned.write_bytes(der(0x30, oid_der('1.2.840.113549.1.7.2') + der(0xa0, signed)))
+        ctl = der(0x30,
+                  der(0x30, oid_der('1.3.6.1.4.1.311.12.1.1')) +
+                  core.OctetString(uuid.uuid4().bytes_le).dump() +
+                  core.UTCTime(datetime.datetime.now(datetime.timezone.utc)).dump() +
+                  der(0x30, oid_der('1.3.6.1.4.1.311.12.1.3') + core.Null().dump()) +
+                  der(0x30, b''.join(encoded for _, encoded in members)))
+        unsigned = output / f'{cat_name}.unsigned.cat'
+        encapsulated = der(0x30, oid_der('1.3.6.1.4.1.311.10.1') + der(0xa0, ctl))
+        signed = der(0x30, core.Integer(1).dump() + der(0x31, b'') + encapsulated + der(0x31, b''))
+        unsigned.write_bytes(der(0x30, oid_der('1.2.840.113549.1.7.2') + der(0xa0, signed)))
 
-    catalog = package / 'dada_isp.cat'
-    run([ossl, 'sign', '-certs', public, '-key', private, '-h', 'sha256', '-in', unsigned, '-out', catalog])
-    cat_oid, cat = verifier.verify_signed_data(catalog.read_bytes(), certificate)
-    actual = [cat[4][i][0].native for i in range(len(cat[4]))]
-    if cat_oid != '1.3.6.1.4.1.311.10.1' or sorted(actual) != sorted(expected_subjects):
-        raise ValueError('Catalog membership differs')
-    if actual != sorted(actual):
-        raise ValueError('Catalog subjects must be in digest order')
+        cat_path = package / cat_name
+        run([ossl, 'sign', '-certs', public, '-key', private, '-h', 'sha256', '-in', unsigned, '-out', cat_path])
+        cat_oid, cat = verifier.verify_signed_data(cat_path.read_bytes(), certificate)
+        actual = [cat[4][i][0].native for i in range(len(cat[4]))]
+        if cat_oid != '1.3.6.1.4.1.311.10.1' or sorted(actual) != sorted(expected_subjects):
+            raise ValueError(f'Catalog membership differs: {cat_name}')
+        if actual != sorted(actual):
+            raise ValueError(f'Catalog subjects must be in digest order: {cat_name}')
+        return cat_path
 
-    for f in (driver, collector_pkg, collector_top, catalog):
+    catalog = build_and_sign_catalog('dada_isp.cat', package / 'dada_isp.inf', (driver, collector_pkg))
+    av_catalog = build_and_sign_catalog('dada_cam_avstream.cat', package / 'dada_cam_avstream.inf', (avstream,))
+
+    for f in (driver, avstream, collector_pkg, collector_top, catalog, av_catalog):
         run([ossl, 'verify', '-CAfile', public, '-in', f])
     for f in (driver, collector_pkg):
         run([ossl, 'verify', '-CAfile', public, '-catalog', catalog, '-in', f])
+    run([ossl, 'verify', '-CAfile', public, '-catalog', av_catalog, '-in', avstream])
 
+    packaged_files = (
+        driver,
+        collector_pkg,
+        catalog,
+        package / 'dada_isp.inf',
+        avstream,
+        av_catalog,
+        package / 'dada_cam_avstream.inf',
+        collector_top,
+        output / 'dada-test.cer',
+    )
     receipt = {
         'signedAt': datetime.datetime.now().astimezone().isoformat(),
         'sourceBuildReceipt': str(build / 'build.json'),
@@ -186,11 +211,16 @@ def main():
         'collectorSignatureVerified': True,
         'catalogSignatureVerified': True,
         'catalogMembershipVerified': True,
+        'avstreamSignatureVerified': True,
+        'avstreamCatalogSignatureVerified': True,
+        'avstreamCatalogMembershipVerified': True,
+        'avstreamCatalogVerified': True,
         'driverAuthenticodeSha256': pe_digests['dada_isp.sys']['sha256'].hex(),
+        'avstreamAuthenticodeSha256': pe_digests['dada_cam_avstream.sys']['sha256'].hex(),
         'collectorAuthenticodeSha256': pe_digests['dada_isp_collector.exe']['sha256'].hex(),
         'files': {
             str(p.relative_to(output)): {'bytes': p.stat().st_size, 'sha256': signer.sha(p)}
-            for p in (driver, collector_pkg, catalog, package / 'dada_isp.inf', collector_top, output / 'dada-test.cer')
+            for p in packaged_files
         },
         'privateKeyPackaged': False,
         'hostCertificateStoreModified': False,
@@ -200,7 +230,14 @@ def main():
     (output / 'verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps({
         k: receipt[k]
-        for k in ('driverSignatureVerified', 'collectorSignatureVerified', 'catalogSignatureVerified', 'catalogMembershipVerified')
+        for k in (
+            'driverSignatureVerified',
+            'collectorSignatureVerified',
+            'catalogSignatureVerified',
+            'catalogMembershipVerified',
+            'avstreamSignatureVerified',
+            'avstreamCatalogVerified',
+        )
     }, indent=2))
 
 

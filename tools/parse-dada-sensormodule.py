@@ -13,6 +13,88 @@ import json
 from pathlib import Path
 import struct
 
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_SENSORMODULE_DIR = ROOT / 'artifacts/isp-android-baseline-20261128/ro/sensor-modules/odm/lib64/camera'
+
+DADA_DSR2_MAGIC = 0x32525344  # 'DSR2'
+DADA_DSR2_VERSION = 1
+DADA_DSR2_FLAG_16BIT_VAL = 1 << 0
+DADA_DSR2_FLAG_SKEW_CAL = 1 << 1
+DADA_SENSOR_MAX_REG_ENTRIES = 65536
+DADA_SENSOR_MAX_REG_BLOB_BYTES = 512 * 1024
+
+BAYER_ORDERS = {
+    'ovx9100': 0,  # RGGB
+    's5kjn5': 1,   # GRBG
+    's5kjn1': 1,   # GRBG
+    'ov32b40': 2,  # BGGR
+}
+
+# Exact SPEC.md §3.1 mapping table:
+# variant -> [(sensormodule_filename, [(out_blob_name, mode_index, expected_w, expected_h), ...]), ...]
+DADA_EXPORT_SPECS = {
+    'i': [
+        ('com.qti.sensormodule.dada_ofilm_ovx9100_wide_i.bin', [
+            ('ovx9100_mode24.bin', 24, 2560, 1920),
+            ('ovx9100_4096x2304_30fps.bin', 8, 4096, 2304),
+            ('ovx9100_4096x2304_60fps.bin', 31, 4096, 2304),
+            ('ovx9100_4096x2560_60fps.bin', 25, 4096, 2560),
+            ('ovx9100_7680x4320_30fps.bin', 26, 7680, 4320),
+            ('ovx9100_8192x6144_12fps.bin', 30, 8192, 6144),
+            ('ovx9100_8192x6144_30fps.bin', 0, 8192, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_sunny_s5kjn5_tele3x_i.bin', [
+            ('s5kjn5_tele3x.bin', 10, 4096, 2560),
+            ('s5kjn5_4096x3072_30fps.bin', 2, 4096, 3072),
+            ('s5kjn5_4096x2560_60fps.bin', 10, 4096, 2560),
+            ('s5kjn5_8192x6144_15fps.bin', 0, 8192, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_sunny_s5kjn1_ultra_i.bin', [
+            ('s5kjn1_ultra.bin', 7, 2560, 1920),
+            ('s5kjn1_3456x2160_30fps.bin', 3, 3456, 2160),
+            ('s5kjn1_3456x2160_60fps.bin', 4, 3456, 2160),
+            ('s5kjn1_4080x3072_30fps.bin', 1, 4080, 3072),
+            ('s5kjn1_8160x6144_10fps.bin', 0, 8160, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_sunny_ov32b40_front_i.bin', [
+            ('ov32b40_front.bin', 2, 3264, 2448),
+            ('ov32b40_1632x1224_10fps.bin', 7, 1632, 1224),
+            ('ov32b40_3264x1836_60fps.bin', 5, 3264, 1836),
+            ('ov32b40_6528x4896_15fps.bin', 0, 6528, 4896),
+        ]),
+    ],
+    'ii': [
+        ('com.qti.sensormodule.dada_sunny_ovx9100_wide_ii.bin', [
+            ('ovx9100_mode24.bin', 24, 2560, 1920),
+            ('ovx9100_4096x2304_30fps.bin', 8, 4096, 2304),
+            ('ovx9100_4096x2304_60fps.bin', 31, 4096, 2304),
+            ('ovx9100_4096x2560_60fps.bin', 25, 4096, 2560),
+            ('ovx9100_7680x4320_30fps.bin', 26, 7680, 4320),
+            ('ovx9100_8192x6144_12fps.bin', 30, 8192, 6144),
+            ('ovx9100_8192x6144_30fps.bin', 0, 8192, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_ofilm_s5kjn5_tele3x_ii.bin', [
+            ('s5kjn5_tele3x.bin', 10, 4096, 2560),
+            ('s5kjn5_4096x3072_30fps.bin', 2, 4096, 3072),
+            ('s5kjn5_4096x2560_60fps.bin', 10, 4096, 2560),
+            ('s5kjn5_8192x6144_15fps.bin', 0, 8192, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_ofilm_s5kjn1_ultra_ii.bin', [
+            ('s5kjn1_ultra.bin', 7, 2560, 1920),
+            ('s5kjn1_3456x2160_30fps.bin', 3, 3456, 2160),
+            ('s5kjn1_3456x2160_60fps.bin', 4, 3456, 2160),
+            ('s5kjn1_4080x3072_30fps.bin', 1, 4080, 3072),
+            ('s5kjn1_8160x6144_10fps.bin', 0, 8160, 6144),
+        ]),
+        ('com.qti.sensormodule.dada_ofilm_ov32b40_front_ii.bin', [
+            ('ov32b40_front.bin', 2, 3264, 2448),
+            ('ov32b40_1632x1224_10fps.bin', 7, 1632, 1224),
+            ('ov32b40_3264x1836_60fps.bin', 5, 3264, 1836),
+            ('ov32b40_6528x4896_15fps.bin', 0, 6528, 4896),
+        ]),
+    ],
+}
+
 POWER_TYPES = {
     0: 'MCLK',
     1: 'VANA',
@@ -262,14 +344,214 @@ def export_dsrg(parsed: dict, mode_index: int, out_path: Path, settle_cnt: int =
     out_path.write_bytes(bytes(buf))
 
 
+def infer_bayer_order(parsed: dict, override: int | None = None) -> int:
+    if override is not None:
+        if not 0 <= override <= 3:
+            raise ValueError(f'Invalid bayer_order: {override}')
+        return override
+    ident = f"{parsed.get('moduleName', '')} {parsed.get('file', '')}".lower()
+    for key, bayer in BAYER_ORDERS.items():
+        if key in ident:
+            return bayer
+    return 0
+
+
+def flatten_dsr2_section(entries: list[dict]) -> list[tuple[int, int, int, int]]:
+    flat = []
+    for entry in entries:
+        if entry['addrType'] != 2:
+            raise ValueError(f"Unsupported addrType for DSR2 export: {entry}")
+        data_type = int(entry['dataType'])
+        if data_type == 1:
+            val_bytes = 1
+            mask = 0xFF
+        elif data_type == 2:
+            val_bytes = 2
+            mask = 0xFFFF
+        else:
+            raise ValueError(f"Unsupported dataType for DSR2 export: {entry}")
+        vals = entry.get('data', [])
+        if not vals:
+            raise ValueError(f"Empty register data for DSR2 export: {entry}")
+        base_addr = int(entry['addr'], 16)
+        delay_ms = min(255, int(entry['delayUs']) // 1000)
+        last_idx = len(vals) - 1
+        for j, raw_val in enumerate(vals):
+            addr_j = base_addr + val_bytes * j
+            if addr_j > 0xFFFF:
+                raise ValueError(f"Flattened register address overflow: 0x{addr_j:x}")
+            val_j = int(raw_val, 16) & mask
+            d_ms = delay_ms if j == last_idx else 0
+            flat.append((addr_j, val_j, val_bytes, d_ms))
+    return flat
+
+
+def export_dsr2(
+    parsed: dict,
+    mode_index: int,
+    out_path: Path,
+    settle_cnt: int = 0,
+    bayer_order: int | None = None,
+    mipi_vc: int = 0,
+    skew_cal: bool | None = None,
+) -> dict:
+    if not 0 <= mode_index < len(parsed['modes']):
+        raise ValueError(f"modeIndex {mode_index} out of range (0..{len(parsed['modes']) - 1})")
+    if not 0 <= mipi_vc < 32:
+        raise ValueError(f"Invalid mipi_vc: {mipi_vc}")
+
+    mode = parsed['modes'][mode_index]
+    st0 = mode['streams'][0]
+    width = int(st0['width'])
+    height = int(st0['height'])
+    bits = int(st0['bitWidth'])
+    stride = ((width * bits // 8) + 15) & ~15
+    rate_mbps = max(1, int(round(int(mode['dataRateHint']) / 1_000_000)))
+    phy_type = 1 if mode['phy'] == 'C-PHY' else 0
+    lanes = int(mode['laneCount'])
+    mipi_dt = int(st0['mipiDataType'], 16) & 0xFF
+    bayer = infer_bayer_order(parsed, bayer_order)
+
+    init_flat = flatten_dsr2_section(parsed.get('initSettings', []))
+    mode_flat = flatten_dsr2_section(mode.get('regSettings', []))
+    on_flat = flatten_dsr2_section(parsed.get('streamOnSettings', []))
+    off_flat = flatten_dsr2_section(parsed.get('streamOffSettings', []))
+
+    for name, sec in (('init', init_flat), ('mode', mode_flat), ('on', on_flat), ('off', off_flat)):
+        if len(sec) > 0xFFFF:
+            raise ValueError(f"DSR2 section '{name}' exceeds uint16_t count: {len(sec)}")
+
+    total_entries = len(init_flat) + len(mode_flat) + len(on_flat) + len(off_flat)
+    if total_entries > DADA_SENSOR_MAX_REG_ENTRIES:
+        raise ValueError(f"DSR2 total entries {total_entries} exceeds DADA_SENSOR_MAX_REG_ENTRIES ({DADA_SENSOR_MAX_REG_ENTRIES})")
+
+    all_flat = init_flat + mode_flat + on_flat + off_flat
+    has_16bit = any(vb == 2 for _, _, vb, _ in (init_flat + mode_flat)) or any(vb == 2 for _, _, vb, _ in all_flat)
+    val_width = 2 if has_16bit else 1
+
+    flags = DADA_DSR2_FLAG_16BIT_VAL if val_width == 2 else 0
+    use_skew = skew_cal if skew_cal is not None else (phy_type == 0 and rate_mbps > 1500)
+    if use_skew:
+        flags |= DADA_DSR2_FLAG_SKEW_CAL
+
+    hdr = struct.pack(
+        '<IHHBBBBHHIIIHHHHBBH',
+        DADA_DSR2_MAGIC,
+        DADA_DSR2_VERSION,
+        flags,
+        val_width,
+        bayer,
+        phy_type,
+        lanes,
+        width,
+        height,
+        stride,
+        rate_mbps,
+        settle_cnt,
+        len(init_flat),
+        len(mode_flat),
+        len(on_flat),
+        len(off_flat),
+        mipi_dt,
+        mipi_vc,
+        0,
+    )
+    if len(hdr) != 40:
+        raise AssertionError(f"Unexpected DSR2 header size: {len(hdr)}")
+
+    buf = bytearray(hdr)
+    for addr_j, val_j, val_bytes, d_ms in all_flat:
+        buf += struct.pack('<HHBB', addr_j, val_j, val_bytes, d_ms)
+
+    if len(buf) > DADA_SENSOR_MAX_REG_BLOB_BYTES:
+        raise ValueError(
+            f"DSR2 blob size {len(buf)} exceeds DADA_SENSOR_MAX_REG_BLOB_BYTES ({DADA_SENSOR_MAX_REG_BLOB_BYTES})"
+        )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(bytes(buf))
+    return {
+        'blob': out_path.name,
+        'modeIndex': mode_index,
+        'width': width,
+        'height': height,
+        'stride': stride,
+        'fps': mode['fps'],
+        'phy': mode['phy'],
+        'lanes': lanes,
+        'rateMbps': rate_mbps,
+        'valWidth': val_width,
+        'bayerOrder': bayer,
+        'flags': flags,
+        'counts': {
+            'init': len(init_flat),
+            'mode': len(mode_flat),
+            'on': len(on_flat),
+            'off': len(off_flat),
+            'total': total_entries,
+        },
+        'bytes': len(buf),
+    }
+
+
+def export_all_dada(
+    sensormodule_dir: Path,
+    out_dir: Path,
+    variant: str = 'i',
+    settle_cnt: int = 0,
+) -> list[dict]:
+    if variant not in DADA_EXPORT_SPECS:
+        raise ValueError(f"Unsupported sensormodule variant: {variant}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest = []
+    for sm_name, items in DADA_EXPORT_SPECS[variant]:
+        sm_path = sensormodule_dir / sm_name
+        if not sm_path.is_file():
+            raise FileNotFoundError(f"Missing sensormodule binary: {sm_path}")
+        for blob_name, mode_idx, exp_w, exp_h in items:
+            parsed = parse_sensormodule(sm_path, export_mode_regs=mode_idx)
+            mode = parsed['modes'][mode_idx]
+            st0 = mode['streams'][0]
+            if int(st0['width']) != exp_w or int(st0['height']) != exp_h:
+                raise ValueError(
+                    f"{sm_name} mode {mode_idx} expected {exp_w}x{exp_h}, got {st0['width']}x{st0['height']}"
+                )
+            info = export_dsr2(parsed, mode_idx, out_dir / blob_name, settle_cnt=settle_cnt)
+            info['sourceSensormodule'] = sm_name
+            manifest.append(info)
+    return manifest
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('inputs', nargs='+', type=Path, help='One or more com.qti.sensormodule.*.bin files')
+    ap.add_argument('inputs', nargs='*', type=Path, help='One or more com.qti.sensormodule.*.bin files')
     ap.add_argument('--output', type=Path, default=None, help='Optional JSON output path')
     ap.add_argument('--export-mode-regs', type=int, default=None, help='Include decoded register table for this mode index')
     ap.add_argument('--export-dsrg', type=Path, default=None, help='Export compact DSRG binary register table for --export-mode-regs')
-    ap.add_argument('--settle-cnt', type=int, default=0, help='Optional CSIPHY settle_cnt override in DSRG header')
+    ap.add_argument('--export-dsr2', type=Path, default=None, help='Export versioned DSR2 binary register table for --export-mode-regs')
+    ap.add_argument('--export-all-dada', type=Path, default=None, help='Export all Xiaomi 15 (dada) DSR2 blobs to output directory')
+    ap.add_argument('--sensormodule-dir', type=Path, default=DEFAULT_SENSORMODULE_DIR, help='Directory containing com.qti.sensormodule.*.bin files')
+    ap.add_argument('--variant', choices=('i', 'ii'), default='i', help='Sensormodule hardware variant (default: i)')
+    ap.add_argument('--settle-cnt', type=int, default=0, help='Optional CSIPHY settle_cnt override in DSRG/DSR2 header')
+    ap.add_argument('--bayer-order', type=int, default=None, choices=(0, 1, 2, 3), help='Optional DSR2 Bayer order override (0=RGGB,1=GRBG,2=BGGR,3=GBRG)')
+    ap.add_argument('--mipi-vc', type=int, default=0, help='Optional DSR2 MIPI virtual channel (0..31)')
     args = ap.parse_args()
+
+    if args.export_all_dada is not None:
+        manifest = export_all_dada(args.sensormodule_dir, args.export_all_dada, variant=args.variant, settle_cnt=args.settle_cnt)
+        if args.output:
+            args.output.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        for item in manifest:
+            print(
+                f"Exported DSR2: {item['blob']:32s} mode={item['modeIndex']:2d} "
+                f"{item['width']}x{item['height']}@{item['fps']:5.2f}fps {item['phy']} {item['lanes']}L "
+                f"w={item['valWidth']*8}b entries={item['counts']['total']:4d} bytes={item['bytes']}"
+            )
+        print(f"Exported {len(manifest)} DSR2 blobs (variant={args.variant}) to {args.export_all_dada}")
+        return
+
+    if not args.inputs:
+        raise SystemExit('Provide at least one input .bin path or --export-all-dada <out_dir>')
 
     results = [parse_sensormodule(p, export_mode_regs=args.export_mode_regs) for p in args.inputs]
     if args.export_dsrg is not None:
@@ -277,6 +559,21 @@ def main():
             raise SystemExit('--export-dsrg requires exactly 1 input and --export-mode-regs <N>')
         export_dsrg(results[0], args.export_mode_regs, args.export_dsrg, settle_cnt=args.settle_cnt)
         print(f'Exported DSRG blob: {args.export_dsrg} ({args.export_dsrg.stat().st_size} bytes)')
+    if args.export_dsr2 is not None:
+        if args.export_mode_regs is None or len(results) != 1:
+            raise SystemExit('--export-dsr2 requires exactly 1 input and --export-mode-regs <N>')
+        info = export_dsr2(
+            results[0],
+            args.export_mode_regs,
+            args.export_dsr2,
+            settle_cnt=args.settle_cnt,
+            bayer_order=args.bayer_order,
+            mipi_vc=args.mipi_vc,
+        )
+        print(
+            f"Exported DSR2 blob: {args.export_dsr2} ({info['bytes']} bytes, "
+            f"entries={info['counts']['total']}, val_width={info['valWidth']})"
+        )
     text = json.dumps(results, indent=2) + '\n'
     if args.output:
         args.output.write_text(text, encoding='utf-8')

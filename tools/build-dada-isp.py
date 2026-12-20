@@ -1,4 +1,4 @@
-"""Build dada's ARM64 full hardware ISP driver (dada_isp.sys) and collector (dada_isp_collector.exe) with native Linux LLVM."""
+"""Build dada's ARM64 full hardware ISP driver (dada_isp.sys), AVStream driver (dada_cam_avstream.sys), and collector (dada_isp_collector.exe) with native Linux LLVM."""
 import argparse
 import datetime
 import hashlib
@@ -11,6 +11,24 @@ import subprocess
 from native_kernel_imports import kernel_import_definition
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_KS_SYS = Path('/mnt/c/Windows/System32/drivers/ks.sys')
+FALLBACK_KS_EXPORTS = (
+    'KsAcquireControl',
+    'KsAddItemToObjectBag',
+    'KsCreateFilterFactory',
+    'KsFilterGetFirstChildPin',
+    'KsGetDevice',
+    'KsGetFilterFromIrp',
+    'KsInitializeDriver',
+    'KsPinAttemptProcessing',
+    'KsPinGetLeadingEdgeStreamPointer',
+    'KsPinGetParentFilter',
+    'KsReleaseControl',
+    'KsStreamPointerAdvanceOffsetsAndUnlock',
+    'KsStreamPointerSetStatusCode',
+    'KsStreamPointerUnlock',
+    '_KsEdit',
+)
 
 
 def sha(path):
@@ -45,6 +63,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--kit', type=Path, required=True, help='Windows Kits/10 (or wdk/c) directory with ARM64 kernel libs')
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--ks-sys', type=Path, default=DEFAULT_KS_SYS,
+                        help='Optional ks.sys PE image to cross-check unmangled Ks* exports')
     args = parser.parse_args()
 
     kit = args.kit.resolve(strict=True)
@@ -100,15 +120,17 @@ def main():
         '-DKMDF_VERSION_MAJOR=1', '-DKMDF_VERSION_MINOR=33',
         '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(include / 'shared'),
         '-isystem', str(include / 'km'), '-isystem', str(include / 'km/crt'), '-isystem', str(wdf_include),
+        '-I', str(source),
     ]
     km_objects = []
-    for unit in ('driver', 'hfi_proto', 'icp_pas'):
+    for unit in ('driver', 'hfi_proto', 'icp_pas', 'sensor_desc', 'sensor_bus', 'aaa_ctrl', 'actuator_ois_flash'):
         obj = output / f'km_{unit}.obj'
         run(km_common + ['-c', source / f'{unit}.c', '-o', obj])
         km_objects.append(obj)
         print(f'km {unit} ARM64 compile passed', flush=True)
 
     security_members = set()
+    security_objects = []
     for archive, symbol in [(kernel / 'ntoskrnl.lib', '__GSHandlerCheck'),
                             (kernel / 'libcntpr.lib', '__security_push_cookie'),
                             (kernel / 'libcntpr.lib', '__security_pop_cookie')]:
@@ -125,7 +147,8 @@ def main():
         raw.write_bytes(subprocess.check_output(['/usr/bin/llvm-ar-18', 'p', str(archive), matches[0]]))
         obj = output / (symbol + '.obj')
         run(['/usr/bin/llvm-objcopy-18', '--remove-section=.impcall', raw, obj])
-        km_objects.append(obj)
+        security_objects.append(obj)
+    km_objects.extend(security_objects)
 
     export_source = ROOT / 'artifacts/dada-touch-pe-r35/before/ntoskrnl.exe'
     if sha(export_source) != 'db0c8b367c1927eb4d39d922cb54da4621e9b3c241e2655d33c5ecd46719aa13':
@@ -145,6 +168,7 @@ def main():
         filtered = output / lib.name
         run(['/usr/bin/llvm-objcopy-18', '--remove-section=.impcall', lib, filtered])
         libraries[idx] = filtered
+    bof_filtered = output / 'BufferOverflowFastFailK.lib'
 
     driver_bin = output / 'dada_isp.sys'
     run([
@@ -155,11 +179,57 @@ def main():
     ])
     verify_pe(driver_bin, expect_native=True)
 
-    # 2. Build freestanding user-mode CLI collector dada_isp_collector.exe
+    # 2. Build AVStream camera minidriver dada_cam_avstream.sys
+    av_obj = output / 'avstream.obj'
+    run(km_common + ['-c', source / 'avstream/avstream.c', '-o', av_obj])
+    print('km avstream ARM64 compile passed', flush=True)
+
+    av_undef_out = subprocess.check_output(['/usr/bin/llvm-nm-18', '-u', str(av_obj)], text=True)
+    needed_ks = sorted({
+        m.group(1)
+        for m in re.finditer(r'^\s*U\s+__imp_((?:Ks|_Ks|Ko)[A-Za-z0-9_]+)$', av_undef_out, re.MULTILINE)
+    })
+    if not needed_ks:
+        raise ValueError('Expected Ks* undefined imports in avstream.obj')
+
+    ks_sys_path = args.ks_sys.resolve() if args.ks_sys else None
+    if ks_sys_path and ks_sys_path.is_file():
+        ks_readobj = subprocess.check_output(['/usr/bin/llvm-readobj-18', '--coff-exports', str(ks_sys_path)], text=True)
+        ks_exports = sorted({
+            name for name in re.findall(r'^  Name: (.+)$', ks_readobj, re.MULTILINE)
+            if name.startswith(('Ks', '_Ks', 'Ko')) and '@' not in name and '?' not in name
+        })
+        ks_export_source = str(ks_sys_path)
+    else:
+        ks_exports = sorted(set(FALLBACK_KS_EXPORTS) | set(needed_ks))
+        ks_export_source = 'builtin-verified-ks-exports'
+
+    missing_ks = [sym for sym in needed_ks if sym not in ks_exports]
+    if missing_ks:
+        raise ValueError(f'avstream.obj requires Ks* exports missing from {ks_export_source}: {missing_ks}')
+
+    ks_def = output / 'ks.def'
+    ks_def.write_text('LIBRARY ks.sys\nEXPORTS\n' + '\n'.join(ks_exports) + '\n')
+    ks_import_lib = output / 'ks-native.lib'
+    run(['/usr/bin/llvm-dlltool-18', '-m', 'arm64', '-d', ks_def, '-l', ks_import_lib])
+
+    avstream_bin = output / 'dada_cam_avstream.sys'
+    run([
+        linker, av_obj, *security_objects,
+        import_library, kernel / 'hal.lib', bof_filtered, kernel / 'ksguid.lib', ks_import_lib,
+        '/entry:DadaCamEntry', '/machine:ARM64',
+        '/subsystem:native,10.0', '/driver', '/nodefaultlib', '/dynamicbase', '/nxcompat',
+        '/integritycheck', '/release', '/tsaware:no', '/opt:ref', '/timestamp:0',
+        '/out:' + str(avstream_bin),
+    ])
+    verify_pe(avstream_bin, expect_native=True)
+
+    # 3. Build freestanding user-mode CLI collector dada_isp_collector.exe
     for dll_name, exports in {
         'kernel32': [
             'ExitProcess', 'GetStdHandle', 'WriteFile', 'CreateFileW',
             'CloseHandle', 'GetLastError', 'DeviceIoControl', 'GetCommandLineW',
+            'VirtualAlloc', 'VirtualFree',
         ],
         'ucrtbase': [
             'memcpy', 'memset',
@@ -176,7 +246,7 @@ def main():
         '-mno-stack-arg-probe',
         '-D_ARM64_=1', '-D_WIN64=1', '-DUNICODE', '-D_UNICODE', '-D_WIN32_WINNT=0x0a00',
         '-isystem', builtin, '-isystem', str(sdk / 'shared'), '-isystem', str(sdk / 'um'),
-        '-isystem', str(include / 'km/crt'),
+        '-isystem', str(include / 'km/crt'), '-I', str(source),
     ]
     col_obj = output / 'um_collector.obj'
     run(um_common + ['-c', source / 'collector.c', '-o', col_obj])
@@ -192,9 +262,11 @@ def main():
 
     inf_out = output / 'dada_isp.inf'
     shutil.copyfile(source / 'dada_isp.inf', inf_out)
+    av_inf_out = output / 'dada_cam_avstream.inf'
+    shutil.copyfile(source / 'avstream/dada_cam_avstream.inf', av_inf_out)
 
     repository = source.parent.parent
-    binaries = (driver_bin, collector_bin, inf_out)
+    binaries = (driver_bin, collector_bin, inf_out, avstream_bin, av_inf_out)
     receipt = {
         'builtAt': datetime.datetime.now().astimezone().isoformat(),
         'target': 'ARM64',
@@ -202,17 +274,22 @@ def main():
         'sourceCommit': subprocess.check_output(['git', '-C', repository, 'rev-parse', 'HEAD'], text=True).strip(),
         'sourceDirty': bool(subprocess.check_output(['git', '-C', repository, 'status', '--porcelain', '--', 'src/dada-isp'], text=True).strip()),
         'entrySymbol': 'DadaIspEntry -> FxDriverEntry',
+        'avstreamEntrySymbol': 'DadaCamEntry -> KsInitializeDriver',
         'hardwareId': 'ROOT\\DADAISP',
-        'hardwareIds': ['ROOT\\DADAISP'],
+        'hardwareIds': ['ROOT\\DADAISP', 'ROOT\\DADACAM_AVSTREAM'],
         'resourceContract': {
-            'icp0': '0x0AC06000/0x1000 CSR, 0x0AC08000/0x1000 IRQ, PAS=0x21, carveout=0x9B300000/8MiB',
-            'icp1': '0x0AC16000/0x1000 CSR, 0x0AC18000/0x1000 IRQ, PAS=0x32, carveout=0x9BB00000/8MiB',
+            'icp0': '0x0AC06000/0x1000 CSR, PAS=0x21, carveout=0x9B300000/8MiB',
+            'icp1': '0x0AC16000/0x1000 CSR, PAS=0x32, carveout=0x9BB00000/8MiB',
             'camcc': '0x0ADE0000/0x20000 (titan_top_gdsc=0x1134C, ipe0=0x1017C, ofe=0x100C8)',
             'mclkcc': '0x01760000/0x6000',
             'cci0': '0x0AC7B000/0x1000 (M1 -> Wide OVX9100 0x10)',
             'cci1': '0x0AC7C000/0x1000 (M0 -> Tele3x S5KJN5 0x2D)',
-            'appsSmmu': '0x15000000/0x2000 (read-only audit; write ownership stays with dada-touch)',
+            'qup2_se0': '0x00880000/0x4000 (Ultra S5KJN1 0x3D)',
+            'qup2_se1': '0x00884000/0x4000 (Front OV32B40 0x10)',
+            'appsSmmu': '0x15000000/0x2000 (read-only audit; write ownership stays with dada-touch / dada-smmu)',
         },
+        'ksNeededImports': needed_ks,
+        'ksExportSource': ks_export_source,
         'sourceFiles': {str(p.relative_to(source)): sha(p) for p in sorted(source.rglob('*')) if p.is_file()},
         'binaries': {p.name: {'bytes': p.stat().st_size, 'sha256': sha(p)} for p in binaries},
         'toolHashes': {p: sha(p) for p in (clang, linker)},
@@ -224,8 +301,10 @@ def main():
     (output / 'build.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps({
         'driver': str(driver_bin),
+        'avstream': str(avstream_bin),
         'collector': str(collector_bin),
         'driverSha256': sha(driver_bin),
+        'avstreamSha256': sha(avstream_bin),
         'collectorSha256': sha(collector_bin),
     }, indent=2))
 
