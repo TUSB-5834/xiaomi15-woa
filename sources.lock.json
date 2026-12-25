@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "main",
-      "commit": "74610262f94110880c88b56e0d21763e53be8553",
+      "commit": "1bc24b79978cb5267a0e639846c77394091f7e22",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",
@@ -50,7 +50,8 @@
         "src/qcom-cpupwr",
         "src/dada-cpupwr",
         "src/dada-display",
-        "src/qcom-gpu/wddm"
+        "src/qcom-gpu/wddm",
+        "src/dada-fp"
       ],
       "localAdaptationCommit": "54aa9f27827d68c8c1437c73583a8b36120922b9",
       "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
