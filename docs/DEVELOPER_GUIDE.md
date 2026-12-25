@@ -177,7 +177,7 @@ flowchart TD
 
 ## 4. UEFI 固件构建、静态校验与安全启动
 
-当前已验证稳定的日常启动镜像标签为 **`R49`**（支持 `ACPI\DADG8750` 独立显示节点、`signature-auto` 76 字节指令唯一匹配自动内核 AMU 补丁、CPU 原厂最高频率 SMBIOS 修正等，且不需要在 UEFI 阶段调 ADSP PAS）。
+当前 `main` 主线已合入 **`R60` 统一 GPU/显示 + CDSP 固件契约**（DSDT Revision 12，单节点 `ACPI\DADG0830` `GPU0` 统一托管 GOP 帧缓冲、DPU12/DSI0 与 Adreno 830 渲染核心，并附带 `ACPI\DADN8750` `DSPC`；同时历史基线 `R49` 对应独立显示节点 `ACPI\DADG8750`、`signature-auto` 76 字节指令唯一匹配自动内核 AMU 补丁、CPU 原厂最高频率 SMBIOS 修正等，且不需要在 UEFI 阶段调 ADSP PAS）。
 
 ### 4.1 构建前约束
 
@@ -198,18 +198,18 @@ DADA_DTB_PATH="$PWD/backups/my-device/live.dtb" \
 ./tools/build-dada.sh r50
 
 # 3. 上机前静态校验生成的 boot.img（解包 FV 检查 ACPI DSDT、AMU 签名匹配器与内存资源）
+# R60 统一 GPU/显示 + CDSP 固件（DSDT Rev 12，ACPI\DADG0830 + ACPI\DADN8750）请传 --unified-gpu；
+# 若校验旧版 R49 独立显示固件（DSDT Rev 8，ACPI\DADG8750）则改传 --display-adapter。
 environment/venv/bin/python3 tools/verify-dada-bluetooth-boot.py \
-  --boot artifacts/dada-woa-r50/boot.img \
+  --candidate artifacts/dada-woa-r60 \
+  --dtb "$PWD/backups/my-device/live.dtb" \
+  --unified-gpu \
   --amu-version signature-auto \
-  --output artifacts/verify-r50-bt
+  --output artifacts/verify-r60-bt.json
 
 environment/venv/bin/python3 tools/verify-dada-cpupwr-boot.py \
-  --boot artifacts/dada-woa-r50/boot.img \
-  --output artifacts/verify-r50-cpu
-
-environment/venv/bin/python3 tools/verify-dada-display-boot.py \
-  --boot artifacts/dada-woa-r50/boot.img \
-  --output artifacts/verify-r50-display
+  --candidate artifacts/dada-woa-r60 \
+  --output artifacts/verify-r60-cpu.json
 ```
 
 构建成功后产物位于 `artifacts/dada-woa-r50/`：
@@ -255,7 +255,8 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 | **4** | **电池电量** (`dada_battery`) | `src/dada-battery` | `ROOT\DADABATTERY` (`devgen` + 内存资源注入) | — | `build-dada-battery.py`<br/>`sign-dada-battery.py` | `prepare-battery-root.ps1`<br/>`read-battery.ps1` |
 | **5** | **物理按键** (`dada_keys`) | `src/dada-keys` | `ROOT\DADAKEYS` (`devgen` + SPMI/PON 资源注入) | — | `build-dada-keys.py`<br/>`sign-dada-keys.py` | `prepare-keys-root.ps1` -> `install-keys-probe.ps1`<br/>`configure-power-key.ps1` / `read-keys.ps1` / `capture-keys.ps1` |
 | **6** | **CPU 调频 PEP** (`dada_cpupwr`) | `src/dada-cpupwr` | 内核服务 / 8 核 PEP (`SCMI 4.0` + `TSENS` 温控) | — | `build-dada-cpupwr.py`<br/>`sign-dada-cpupwr.py` | `install-cpupwr-probe.ps1` -> `install-cpupwr-runtime.ps1`<br/>`read-cpupwr.ps1` / `test-cpupwr-load.ps1`<br/>回退：`disable-cpupwr.ps1` |
-| **7** | **显示/亮度/高刷** (`dada_display`) | `src/dada-display/dod` | `ACPI\DADG8750` (WDDM DOD 帧缓冲 + 60/90/120Hz + 亮度) | `test-dada-display-target-mode.py` | `build-dada-display-probe.py --display-only`<br/>`sign-dada-display-probe.py --display-only` | `install-display.ps1` -> **`read-display.ps1 -Accept`** -> `enable-display-controls.ps1`<br/>`read-display-console.ps1`<br/>回退：`rollback-display.ps1 -Force` / `restore-display-adapter.ps1 -Force` |
+| **7 (R60 主线)** | **统一 GPU + 显示** (`dada_adreno`) | `src/qcom-gpu` + `src/dada-accelerators` | `ACPI\DADG0830` (R60 WDDM Display+Render 统一驱动 + Adreno 830 / Mesa UMD) | — | `build-dada-accelerators.py --unified gpu`<br/>`sign-dada-adreno.py` | `install-unified-gpu.ps1` -> **`read-unified-gpu.ps1 -Accept`** -> `read-display-modes.ps1`<br/>回退：`restore-unified-gpu.ps1 -Force` |
+| **7 (R49 兼容)** | **独立显示/亮度/高刷** (`dada_display`) | `src/dada-display/dod` | `ACPI\DADG8750` (WDDM DOD 帧缓冲 + 60/90/120Hz + LTPO + 亮度) | `test-dada-display-target-mode.py` | `build-dada-display-probe.py --display-only`<br/>`sign-dada-display-probe.py --display-only` | `install-display.ps1` -> **`read-display.ps1 -Accept`** -> `enable-display-controls.ps1`<br/>`read-display-console.ps1`<br/>回退：`rollback-display.ps1 -Force` / `restore-display-adapter.ps1 -Force` |
 | **8 (底座)** | **传感器 + ADSP 宿主** (`dada_sensors`) | `src/dada-sensors` | `ROOT\DADASENSORS` + `dada_sensors_service.exe` (需 `dada_touch` + 本机 `adsp*` 固件与校准 JSON) | `test-dada-sensors.py` | `build-dada-sensors.py`<br/>`sign-dada-sensors.py` | `install-sensors.ps1`<br/>`read-sensors.ps1`<br/>回退：`rollback-sensors.ps1` |
 | **9** | **双扬声器 + 麦克风** (`dada_audio`) | `src/dada-audio` | `ROOT\DADAAUDIO` (PortCls WaveRT，需 `dada_touch` + `dada_sensors`) | `test-dada-audio.py` | `build-dada-audio.py`<br/>`sign-dada-audio.py` | `install-audio.ps1`<br/>`read-audio.ps1` / `test-audio-io.ps1`<br/>回退：`rollback-audio.ps1` |
 | **10** | **线性马达震动** (`dada_haptics`) | `src/dada-haptics` | `ROOT\DADAHAPTICS` (`mshidkmdf` HID `SimpleHapticsController` Page `0x0E` + `\Device\QcomHaptics` / `DadaHaptics`) | `test-dada-haptics.py` | `build-dada-haptics.py`<br/>`sign-dada-haptics.py` | `install-haptics.ps1`<br/>`read-haptics.ps1` / `test-haptics.ps1` / `set-haptics.ps1`<br/>回退：`rollback-haptics.ps1` |
@@ -602,7 +603,8 @@ scp -r artifacts/audio-signed-dev1/package \
 | **震动驱动 (`dada_haptics`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\haptics\rollback-haptics.ps1` | 停止马达输出、移除 `ROOT\DEVGEN\DADAHAPTICS` 节点并卸载驱动包 |
 | **音频驱动 (`dada_audio`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\audio\rollback-audio.ps1` | 移除 `ROOT\DADAAUDIO` 设备并卸载驱动包，不影响传感器与触摸 |
 | **传感器驱动 (`dada_sensors`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\sensors\rollback-sensors.ps1` | 停止并删除 `dada_sensors_service`、移除 `ROOT\DADASENSORS` 节点与驱动包 |
-| **显示驱动 (`dada_display`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\display\rollback-display.ps1 -Force`<br/>或 `restore-display-adapter.ps1 -Force` | 将 `ACPI\DADG8750` 切回微软内置 `BasicDisplay` 基础显示驱动（此外安装后若黑屏不操作，**等待 5 分钟看门狗也会自动回退**！） |
+| **统一 GPU/显示驱动 (`dada_adreno`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\gpu\restore-unified-gpu.ps1 -Force` | 将 `ACPI\DADG0830` 切回微软内置 `BasicDisplay` 基础显示驱动（若安装后未运行 `read-unified-gpu.ps1 -Accept`，**5 分钟看门狗也会自动回退**！） |
+| **独立显示驱动 (`dada_display`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\display\rollback-display.ps1 -Force`<br/>或 `restore-display-adapter.ps1 -Force` | 将 `ACPI\DADG8750` 切回微软内置 `BasicDisplay` 基础显示驱动（此外安装后若黑屏不操作，**等待 5 分钟看门狗也会自动回退**！） |
 | **CPU 调频 (`dada_cpupwr`)** | `powershell -ExecutionPolicy Bypass -File C:\Dada\incoming\cpupwr\disable-cpupwr.ps1` | 关闭运行时调频/禁用 PEP 服务，手动重启后恢复静态启动频率 |
 | **任意其他 PnP 驱动** | `pnputil /enum-drivers` 找到对应 `oemXX.inf`，执行：<br/>`pnputil /delete-driver oemXX.inf /uninstall /force` | 从设备卸载并从 DriverStore 移除问题版本，或重新 `/install` 上一版稳定签名包 |
 

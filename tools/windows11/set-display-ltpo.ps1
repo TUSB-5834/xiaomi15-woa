@@ -8,6 +8,8 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 if($Enable -eq $Disable){throw 'Specify exactly one of -Enable or -Disable.'}
+$unified=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG0830\*'})
+if($unified.Count -gt 0){throw 'LTPO idle policy is currently only supported on legacy dada_display (ACPI\DADG8750); unified dada_adreno (ACPI\DADG0830) controls refresh rate through Windows display modes (read-display-modes.ps1).'}
 $devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'})
 if($devices.Count -ne 1){throw 'Dedicated display adapter missing'}
 $service=(Get-PnpDeviceProperty -InstanceId $devices[0].InstanceId -KeyName DEVPKEY_Device_Service).Data

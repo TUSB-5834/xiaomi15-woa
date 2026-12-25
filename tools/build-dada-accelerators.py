@@ -93,8 +93,9 @@ def package_native_render(inf, directories, out, multiarch=None):
             files[name] = digest
     if files['vulkan_freedreno.dll'] != d3d_receipt['modules']['vulkan_freedreno.dll']['sha256']:
         raise ValueError('D3D backend expects a different Turnip DLL')
+    registry_section = 'Render.NativeRegistryMultiarch' if multiarch is not None else 'Render.NativeRegistry'
     inserts = {
-        'CopyFiles=DriverFiles': 'AddReg=Render.NativeRegistry',
+        'CopyFiles=DriverFiles': 'AddReg=' + registry_section,
         '[SourceDisksFiles]': '\n'.join(name + '=1' for name in files),
         '[DriverFiles]': '\n'.join(files),
     }

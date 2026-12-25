@@ -81,7 +81,7 @@ def main():
     public.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
     shutil.copyfile(cer, output / 'dada-test.cer')
 
-    for helper in ('install-unified-gpu.ps1', 'restore-unified-gpu.ps1', 'unified-gpu-install-api.ps1'):
+    for helper in ('install-unified-gpu.ps1', 'restore-unified-gpu.ps1', 'read-unified-gpu.ps1', 'unified-gpu-install-api.ps1'):
         shutil.copyfile(ROOT / 'tools/windows11' / helper, output / helper)
 
     ossl = ROOT / 'environment/native-signing/usr/bin/osslsigncode'

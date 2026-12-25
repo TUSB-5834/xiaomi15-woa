@@ -36,10 +36,16 @@ public static class DadaWindowsModes {
 }
 if($SetHz) {
     $model=Get-CimInstance Win32_ComputerSystem
-    $device=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'});if($device.Count -ne 1){throw 'Dedicated adapter missing'}
+    $device=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG0830\*'})
+    $expectedService='dada_adreno'
+    if($device.Count -ne 1) {
+        $device=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'})
+        $expectedService='dada_display'
+    }
+    if($device.Count -ne 1){throw 'Dedicated or unified display adapter missing'}
     $service=(Get-PnpDeviceProperty -InstanceId $device[0].InstanceId -KeyName DEVPKEY_Device_Service).Data
-    $driver=Get-CimInstance Win32_SystemDriver -Filter "Name='dada_display'"
-    if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $service -ne 'dada_display' -or $driver.State -ne 'Running'){throw 'Active dada miniport required before mode changes.'}
+    $driver=Get-CimInstance Win32_SystemDriver -Filter "Name='$expectedService'"
+    if($model.Manufacturer -ne 'Xiaomi' -or $model.Model -ne 'Xiaomi 15' -or $service -ne $expectedService -or !$driver -or $driver.State -ne 'Running'){throw 'Active dada miniport required before mode changes.'}
     [DadaWindowsModes]::Set($SetHz)
 }
 $current=[DadaWindowsModes]::Current()
