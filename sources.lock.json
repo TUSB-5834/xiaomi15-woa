@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "checkedAt": "2026-12-04",
+  "checkedAt": "2026-12-25",
   "device": "xiaomi-dada",
   "soc": "SM8750-AB",
   "sources": [
@@ -8,7 +8,7 @@
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
       "ref": "main",
-      "commit": "a0aace85d38872e973a171ef428c8d28c9388251",
+      "commit": "72e8ecc07dbd68b939baa75fa4d88f46711cbf4d",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "main",
-      "commit": "40f8f5cb899ddccb8c7917001562ecd9a9a955af",
+      "commit": "cd792c1760e57108f2828f86d806d627b58d12eb",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",

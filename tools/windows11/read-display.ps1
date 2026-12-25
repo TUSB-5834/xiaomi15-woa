@@ -22,7 +22,21 @@ if($trace.LifecycleTrace) {
         $lifecycle+=[ordered]@{Sequence=$sequence;Stage=[BitConverter]::ToUInt32($bytes,$offset);Status=('0x{0:X8}' -f [BitConverter]::ToUInt32($bytes,$offset+4));Irql=[BitConverter]::ToUInt32($bytes,$offset+8)}
     }
 }
-$result=[ordered]@{Time=(Get-Date).ToString('o');DedicatedAdapterPresent=$true;InstanceId=$instance;Service=$service;InfPath=$inf;ProblemCode=$problem;Driver=$driver|Select-Object Name,State,PathName;Trace=$trace|Select-Object TraceBuild,LastStage,LastStatus,LastFailureStage,LastFailureStatus,EnablePanelControl,StartupStartSequence,StartupCommitSequence,StartupPresentSequence,StartupStopSequence;Lifecycle=$lifecycle;Brightness=@($brightness|Select-Object Active,CurrentBrightness,Levels,InstanceName);BrightnessMethods=@($methods|Select-Object Active,InstanceName);Adapters=@(Get-PnpDevice -Class Display|Select-Object Status,FriendlyName,InstanceId);Monitors=@(Get-PnpDevice -Class Monitor|Select-Object Status,FriendlyName,InstanceId)}
+$ltpo=$null
+if($trace.LtpoSnapshot -and ([byte[]]$trace.LtpoSnapshot).Length -eq 64) {
+    $lb=[byte[]]$trace.LtpoSnapshot
+    $ltpo=[ordered]@{
+        Enabled=[BitConverter]::ToUInt64($lb,0) -ne 0
+        Active=[BitConverter]::ToUInt64($lb,8) -ne 0
+        TargetHz=[BitConverter]::ToUInt64($lb,16)
+        PhysicalHz=[BitConverter]::ToUInt64($lb,24)
+        IdleHz=[BitConverter]::ToUInt64($lb,32)
+        IdleDelayMs=[BitConverter]::ToUInt64($lb,40)
+        Transitions=[BitConverter]::ToUInt64($lb,48)
+        LastStatus=('0x{0:X8}' -f ([BitConverter]::ToUInt64($lb,56) -band 0xffffffff))
+    }
+}
+$result=[ordered]@{Time=(Get-Date).ToString('o');DedicatedAdapterPresent=$true;InstanceId=$instance;Service=$service;InfPath=$inf;ProblemCode=$problem;Driver=$driver|Select-Object Name,State,PathName;Trace=$trace|Select-Object TraceBuild,LastStage,LastStatus,LastFailureStage,LastFailureStatus,EnablePanelControl,EnableLtpoIdle,LtpoIdleHz,LtpoIdleDelayMs,StartupStartSequence,StartupCommitSequence,StartupPresentSequence,StartupStopSequence;Ltpo=$ltpo;Lifecycle=$lifecycle;Brightness=@($brightness|Select-Object Active,CurrentBrightness,Levels,InstanceName);BrightnessMethods=@($methods|Select-Object Active,InstanceName);Adapters=@(Get-PnpDevice -Class Display|Select-Object Status,FriendlyName,InstanceId);Monitors=@(Get-PnpDevice -Class Monitor|Select-Object Status,FriendlyName,InstanceId)}
 $result|ConvertTo-Json -Depth 6
 if($Accept -or $ValidateStartup) {
     $started=$trace.LastStage -ge 60 -and $trace.LastStage -lt 90

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][ValidateSet(60,90,120)][int]$Hz)
+param([Parameter(Mandatory=$true)][ValidateSet(24,30,40,60,90,120)][int]$Hz)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
