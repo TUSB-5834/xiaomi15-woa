@@ -67,17 +67,19 @@ def main():
         target = directory / (label + '.aml')
         target.write_bytes(data)
         subprocess.run(['/usr/bin/iasl', '-d', str(target)], check=True, capture_output=True)
+    candidate_dsl = (directory / 'candidate.dsl').read_text()
     before = normalized((directory / 'baseline.dsl').read_text())
     removed = ('GPU0', 'DSPC') if args.unified_gpu else ('GFX0',)
-    after = normalized((directory / 'candidate.dsl').read_text(), remove_devices=removed)
+    after = normalized(candidate_dsl, remove_devices=removed)
     if before != after:
         raise ValueError('Existing ACPI device behavior changed')
+    display_hid = ('ACPI\\QCOM0F36' if 'QCOM0F36' in candidate_dsl else 'ACPI\\DADG0830') if args.unified_gpu else 'ACPI\\DADG8750'
     receipt = {'bootSha256': hashlib.sha256((args.candidate / 'boot.img').read_bytes()).hexdigest(),
                'onlyAcpiFirmwareModuleChanged': True, 'otherAcpiTablesUnchanged': True,
                'allExistingDsdtDeviceBehaviorUnchanged': True,
                'cpuBootAndSignatureAutoMatcherBinaryUnchanged': True,
                'bootShimUnchanged': True,
-               'displayHardwareId': 'ACPI\\DADG0830' if args.unified_gpu else 'ACPI\\DADG8750',
+               'displayHardwareId': display_hid,
                'runtimeDisplayAcceptanceVerified': False}
     args.output.write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt, indent=2))

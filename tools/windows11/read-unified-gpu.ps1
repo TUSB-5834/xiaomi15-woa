@@ -2,9 +2,12 @@ param([string]$Incoming=$PSScriptRoot,[switch]$Accept,[switch]$ValidateStartup)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG0830\*'})
+$devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\QCOM0F36\*'})
 if($devices.Count -ne 1) {
-    if($Accept -or $ValidateStartup){throw 'Unified GPU adapter (ACPI\DADG0830) missing'}
+    $devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG0830\*'})
+}
+if($devices.Count -ne 1) {
+    if($Accept -or $ValidateStartup){throw 'Unified GPU adapter (ACPI\QCOM0F36 or ACPI\DADG0830) missing'}
     [ordered]@{UnifiedGpuPresent=$false}|ConvertTo-Json
     exit 0
 }
@@ -13,12 +16,14 @@ $status=$devices[0].Status
 $service=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_Service).Data
 $problem=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_ProblemCode).Data
 $inf=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_DriverInfPath).Data
-$driver=Get-CimInstance Win32_SystemDriver -Filter "Name='dada_adreno'"
-$params=Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\dada_adreno\Parameters' -ErrorAction SilentlyContinue
+$expectedServices=@('qcdxkm8750','dada_adreno')
+$activeService=if($service -in $expectedServices){$service}elseif($instance -like 'ACPI\QCOM0F36\*'){'qcdxkm8750'}else{'dada_adreno'}
+$driver=Get-CimInstance Win32_SystemDriver -Filter "Name='$activeService'"
+$params=Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$activeService\Parameters" -ErrorAction SilentlyContinue
 $startupRecords=@()
 if($params -and $params.StartupRecords) {
     $bytes=[byte[]]$params.StartupRecords
-    if($bytes.Length % 48 -ne 0){throw 'Malformed dada_adreno StartupRecords trace'}
+    if($bytes.Length % 48 -ne 0){throw "Malformed $activeService StartupRecords trace"}
     for($offset=0;$offset -lt $bytes.Length;$offset+=48) {
         $magic=[BitConverter]::ToUInt32($bytes,$offset)
         if($magic -ne 0x3150415A){continue}
@@ -42,7 +47,7 @@ $result=[ordered]@{
     InfPath=$inf
     ProblemCode=$problem
     Driver=$driver|Select-Object Name,State,PathName
-    Parameters=$params|Select-Object RecordStartup,EnablePanelControl,EnableDpuDirectScanout
+    Parameters=$params|Select-Object RecordStartup,EnableUnifiedDisplay,EnablePanelControl,EnableDpuDirectScanout,EnableDpuUbwc,EnableLtpoIdle,LtpoIdleHz,LtpoIdleDelayMs,EnableLtpoVrr,EnableDirectFlipMpo,EnableHdrFp16,EnableVirtualDisplay
     StartupRecords=$startupRecords
     RollbackTaskPresent=[bool]$rollbackTask
     Accepted=(Test-Path (Join-Path $acceptDir 'accepted.txt'))
@@ -53,7 +58,7 @@ $result=[ordered]@{
 }
 $result|ConvertTo-Json -Depth 6
 if($Accept -or $ValidateStartup) {
-    if($service -ne 'dada_adreno' -or $problem -ne 0 -or $status -ne 'OK' -or !$driver -or $driver.State -ne 'Running') {
+    if($service -notin $expectedServices -or $problem -ne 0 -or $status -ne 'OK' -or !$driver -or $driver.State -ne 'Running') {
         throw "Unified GPU startup has not passed acceptance: service=$service status=$status problem=$problem driverState=$($driver.State)"
     }
     if($Accept) {

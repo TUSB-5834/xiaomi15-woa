@@ -2,15 +2,15 @@ param([switch]$Accept,[switch]$ValidateStartup)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG0830\*'})
+$devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\QCOM0F36\*' -or $_.InstanceId -like 'ACPI\DADG0830\*'})
 $unified=$devices.Count -eq 1
 if(!$unified){$devices=@(Get-PnpDevice -PresentOnly|Where-Object {$_.InstanceId -like 'ACPI\DADG8750\*'})}
 if($devices.Count -ne 1){if($Accept -or $ValidateStartup){throw 'Dedicated or unified display adapter missing'};[ordered]@{DedicatedAdapterPresent=$false;UnifiedGpu=$false}|ConvertTo-Json;exit 0}
 $instance=$devices[0].InstanceId
 $devStatus=$devices[0].Status
-$expectedService=if($unified){'dada_adreno'}else{'dada_display'}
-$rollbackTaskName=if($unified){'DadaUnifiedGpuRollback'}else{'DadaDisplayAdapterRollback'}
 $service=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_Service).Data
+$expectedService=if($unified){if($service -in @('qcdxkm8750','dada_adreno')){$service}elseif($instance -like 'ACPI\QCOM0F36\*'){'qcdxkm8750'}else{'dada_adreno'}}else{'dada_display'}
+$rollbackTaskName=if($unified){'DadaUnifiedGpuRollback'}else{'DadaDisplayAdapterRollback'}
 $problem=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_ProblemCode).Data
 $inf=(Get-PnpDeviceProperty -InstanceId $instance -KeyName DEVPKEY_Device_DriverInfPath).Data
 $brightness=@(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue)
