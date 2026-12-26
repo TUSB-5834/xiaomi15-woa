@@ -21,7 +21,18 @@ import uuid
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_ENV = Path("/home/night/AI/Codex/WOA/xiaomi15-woa/environment")
+LEGACY_MAIN_ROOT = Path("/home/night/AI/Codex/WOA/xiaomi15-woa")
+
+
+def _default_path(rel: str) -> Path:
+    local = ROOT / rel
+    if local.exists():
+        return local
+    fallback = LEGACY_MAIN_ROOT / rel
+    return fallback if fallback.exists() else local
+
+
+MAIN_ENV = _default_path("environment")
 KIT_VER = "10.0.26100.0"
 MSVC_VER = "14.44.35207"
 
@@ -964,11 +975,11 @@ def main():
     parser.add_argument("--sdk", type=Path, default=MAIN_ENV / "windows-driver-kit/sdk")
     parser.add_argument("--env-root", type=Path, default=MAIN_ENV)
     parser.add_argument("--kernel", type=Path,
-                        default=Path("/home/night/AI/Codex/WOA/xiaomi15-woa/artifacts/dada-windows-update-20261124/ntoskrnl.exe"))
+                        default=_default_path("artifacts/dada-windows-update-20261124/ntoskrnl.exe"))
     parser.add_argument("--stock-zap", type=Path,
-                        default=Path("/home/night/AI/Codex/WOA/xiaomi15-woa/reference/dada_linux/firmware/qcom/gen80000_zap.mbn"))
+                        default=_default_path("reference/dada_linux/firmware/qcom/gen80000_zap.mbn"))
     parser.add_argument("--official-driver", type=Path,
-                        default=Path("/home/night/AI/Codex/WOA/xiaomi15-woa/reference/Qualcomm_Adreno_DriVer/Qualcomm_Adreno_Driver-v2026.10.1.exe"))
+                        default=_default_path("reference/Qualcomm_Adreno_DriVer/Qualcomm_Adreno_Driver-v2026.10.1.exe"))
     parser.add_argument("--umd-dir", type=Path, default=None,
                         help="Use a complete local user-mode release directory (qcdx11/12, qcvk, compiler, "
                              "adreno_utils, libgsluser) instead of the qcdx8480 files from --official-driver")

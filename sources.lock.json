@@ -21,7 +21,7 @@
       "name": "woa-oneplus-ace5-pro",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "main",
-      "commit": "0f4a08dc76286b37029148cf45c05c709f98da40",
+      "commit": "3cdb57b09a8b3c184907c97a85685fa58d2f51df",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
       "path": "sources/woa-oneplus-ace5-pro",
       "role": "windows-driver-adaptation",

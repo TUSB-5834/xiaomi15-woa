@@ -83,6 +83,8 @@ foreach ($line in (& pnputil.exe /enum-drivers)) {
 
 New-Item -ItemType Directory -Path 'C:\Dada' -Force | Out-Null
 New-Item -ItemType Directory -Path 'C:\Dada\fp' -Force | Out-Null
+& icacls.exe 'C:\Dada\fp' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Failed to harden NTFS ACL on C:\Dada\fp: $LASTEXITCODE" }
 Copy-Item -Path "$Incoming\package\dada_fp_cli.exe" -Destination 'C:\Dada\dada_fp_cli.exe' -Force
 Copy-Item -Path "$Incoming\package\dada_fp_overlay.exe" -Destination 'C:\Dada\fp\dada_fp_overlay.exe' -Force
 
