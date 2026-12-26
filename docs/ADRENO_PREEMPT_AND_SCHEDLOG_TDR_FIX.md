@@ -47,19 +47,19 @@
 
 ## 三、修复方案（`.207` → `.208`）
 
-1. **分级安全多环抢占策略**（[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c#L149-L162)、[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c#L418-L420)、[qcdx_adapter_info.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c#L219-L229)）：
+1. **分级安全多环抢占策略**（[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gpu.c#L149-L162)、[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gpu.c#L418-L420)、[qcdx_adapter_info.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c#L219-L229)）：
    - **Compute 环（`RB3`）**：保持 **Level-1 + `RM6_IB1LIST_START/END`**，维持 ~1 ms 调度内抢占能力；
    - **Direct 3D 环（`RB0..RB2`）**：默认（`PreemptLevel = 1`）采用 **Level-0 IB1/Yield 边界安全抢占**且不向闭源 3D UMD 注入外层 `0x00D/0x00E` 标记（仅当显式设置 `PreemptLevel >= 2` 时才对全环强制 L1/L2）；
    - 按实向 WDDM 上报 `GraphicsPreemptionGranularity = DMA_BUFFER_BOUNDARY`、`ComputePreemptionGranularity = DISPATCH_BOUNDARY`。
-2. **抢占状态机与寄存器加固**（[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c#L71-L250)、[gpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h#L55-L58)）：
+2. **抢占状态机与寄存器加固**（[gpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gpu.c#L71-L250)、[gpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gpu.h#L55-L58)）：
    - 补齐 `REG_A8XX_CP_CONTEXT_SWITCH_NON_PRIV_RESTORE (0x8C7)`；
    - DIRQL 抢占路径统一保存并切回 Pipe 0（`CP_APERTURE_CNTL_HOST = 0`），对 `GMU_PWR_COL_PREEMPT_KEEPALIVE` 与 `CP_CONTEXT_SWITCH_CNTL` 增加 posted-write 回读并防止 `STOP` 未清时重入；
    - `GpuPreemptCheckTimeout` 在触发 `20 ms` 后探测硬件寄存器，若 `CP_SW` 已置位或 `STOP` 已清零则立即调用 `PreemptIrqDirql` 无感自愈，真正卡死满 `2000 ms` 时记录精确 `CP_CONTEXT_SWITCH_CNTL` 到 `0x9E000001`；
    - `SMMU_SCRATCH` 仅在 `Core()` 初始化一次，避免 CPU/GPU 并发覆写；`GpuRestoreDefaultRoot` 补发 `EmitPseudoRegAndAmble` 并将空间检查余量提至 `96` DWORDs。
-3. **修复 `ResetToFence` 多环空闲判断与 `WorkerTimeout`**（[qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c#L1248-L1265)、[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c#L920-L926)）：
+3. **修复 `ResetToFence` 多环空闲判断与 `WorkerTimeout`**（[qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c#L1248-L1265)、[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c#L920-L926)）：
    - `gpuHealthyIdle` 改为要求 `GpuAllRingsIdle(&a->Hardware)`（全 4 环 + `PreemptState == NONE`）且全环 `RingIrq` 清空；
    - `WorkerTimeout` 纳入 `PreemptState != GPU_PREEMPT_NONE` 轮询看护。
-4. **修复 `QcdxSchedLog` 时钟纪元污染与 TDR 重置**（[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c#L462-L505)、[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c#L596-L625)、[qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c#L1291-L1296)）：
+4. **修复 `QcdxSchedLog` 时钟纪元污染与 TDR 重置**（[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c#L462-L505)、[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c#L596-L625)、[qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c#L1291-L1296)）：
    - `QcdxSchedLogTimestamp` 故障期间不再混入 QPC 纪元（返回 `0`，由 `EmitLocked` 安全递进 `+1`）；
    - 硬件计数器回退超过 1 秒时自动重同步 `LastGpuTs`；
    - 新增 `QcdxSchedLogOnReset` 并在 `ResetToFence` 完成后调用，主动发出 `IDLE` 并清空残留 `ActiveCount`/`RunningContext` 与同步 `LastGpuTs`。

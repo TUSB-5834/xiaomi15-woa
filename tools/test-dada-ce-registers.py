@@ -30,7 +30,7 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    ce = ROOT / 'sources/woa-oneplus-ace5-pro/src/qcom-wlan/ce.c'
+    ce = ROOT / 'sources/woa-dada/src/qcom-wlan/ce.c'
     header = ce.with_name('wcn7861.h')
     source = ce.read_text()
     reference = (args.linux_reference / 'wifi7/hal.c').read_text()

@@ -2,7 +2,7 @@
 	path = sources/uefi-sm8750-woa
 	url = https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git
 	branch = main
-[submodule "woa-oneplus-ace5-pro"]
-	path = sources/woa-oneplus-ace5-pro
+[submodule "sources/woa-dada"]
+	path = sources/woa-dada
 	url = https://github.com/TUSB-5834/woa-dada-windows.git
 	branch = main

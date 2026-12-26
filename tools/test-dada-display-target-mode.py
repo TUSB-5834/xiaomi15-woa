@@ -17,7 +17,7 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-display/tests/target_mode_test.c'
+    source = ROOT / 'sources/woa-dada/src/dada-display/tests/target_mode_test.c'
     log = json.loads((build / 'build-log.json').read_text())
     arm64 = next(item['argv'] for item in log if item['argv'][0] == '/usr/bin/clang-18')
     # Reuse the build's actual SDK/WDK types and case-insensitive VFS. The

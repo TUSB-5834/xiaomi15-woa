@@ -22,7 +22,7 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-modem'
+    source = ROOT / 'sources/woa-dada/src/dada-modem'
 
     env = dict(os.environ)
     env.setdefault('ASAN_OPTIONS', 'detect_leaks=0')

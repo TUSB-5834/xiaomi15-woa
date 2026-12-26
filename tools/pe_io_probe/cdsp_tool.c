@@ -2,7 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winioctl.h>
-#include "../../sources/woa-oneplus-ace5-pro/src/qcom-npu/uapi.h"
+#include "../../sources/woa-dada/src/qcom-npu/uapi.h"
 
 void *memset(void *dst, int c, size_t n)
 {

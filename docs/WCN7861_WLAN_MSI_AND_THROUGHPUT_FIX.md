@@ -16,7 +16,7 @@
 
 通过 `\\.\DadaWlanDiag`（IOCTL `0x00222004`）实测确认核心根因：
 1. **硬件 MSI 中断（`IRQ 173`）永久卡死**：`interrupts` 长期停在 `7,784`（5 分钟内、30 次 ping 与 2 MB 连续传输期间增量为 `+0`）。
-   - `WcnEvtIsr`（[driver.c](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/driver.c)）写 `DBI_MSI_INTR0_STATUS`（W1C）后未做回读屏障即返回，电平触发线未在 GIC EOI 前退下会导致虚假重入并返回 `FALSE`，长期累积触发 Windows HAL 中断风暴屏蔽；且未主动关闭/清空 DWC MSI Controller 1..7。
+   - `WcnEvtIsr`（[driver.c](../sources/woa-dada/src/qcom-wlan/driver.c)）写 `DBI_MSI_INTR0_STATUS`（W1C）后未做回读屏障即返回，电平触发线未在 GIC EOI 前退下会导致虚假重入并返回 `FALSE`，长期累积触发 Windows HAL 中断风暴屏蔽；且未主动关闭/清空 DWC MSI Controller 1..7。
    - 中断失效后，工作线程退化为依赖 `WcnWait(Dev, 100)` 每 **100 ms** 超时轮询一次，直接制造了 100 ms RTT 锯齿与 3.39 Mbps TCP 上传天花板。
 2. **热路径多余的每包全缓冲区清零**：
    - `stage7-dp.c` 在每包 TX 完成（`DtxDone`）时执行 `RtlSecureZeroMemory(..., 2048)`，在每包 RX 回收（`Drefill`）时执行 `RtlZeroMemory(..., 2048)`；
@@ -28,13 +28,13 @@
 
 ## 2. 核心修复与优化（`26.12.14.1`）
 
-1. **DWC MSI 中断防挂死与守护**（[driver.c](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/driver.c)）：
+1. **DWC MSI 中断防挂死与守护**（[driver.c](../sources/woa-dada/src/qcom-wlan/driver.c)）：
    - 初始化阶段关闭并清除 DWC MSI Controller 1..7（`0x834..0x884`）；
    - `WcnEvtIsr` 改为最多 8 轮循环排空 `DBI_MSI_INTR0_STATUS`，返回前强制执行 `(VOID)WcnDbiRead(Dev, DBI_MSI_INTR0_STATUS)` 回读屏障，确保电平线在 GIC EOI 前彻底拉低；
    - `WcnThread` 在超时唤醒时检查并自愈 `DBI_MSI_INTR0_ENABLE / MASK / STATUS`。
-2. **活跃数据路径自适应唤醒与 Burst 排空**（[driver.c](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/driver.c)、[wcn7861.h](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/wcn7861.h)）：
+2. **活跃数据路径自适应唤醒与 Burst 排空**（[driver.c](../sources/woa-dada/src/qcom-wlan/driver.c)、[wcn7861.h](../sources/woa-dada/src/qcom-wlan/wcn7861.h)）：
    - 追踪 `TxInFlight` 与 `LastActivityAt`：空闲时维持 `100 ms` 休眠零额外功耗；活跃收发期间超时兜底降至 `1 ms`，并支持连续最多 3 轮 `WcnStage7DpPoll + WcnStage8Service` 突发排空。
-3. **DP 与 NetAdapterCx 热路径优化**（[stage7-dp.c](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/stage7-dp.c)、[stage8-queue.cpp](../sources/woa-oneplus-ace5-pro/src/qcom-wlan/stage8-queue.cpp)）：
+3. **DP 与 NetAdapterCx 热路径优化**（[stage7-dp.c](../sources/woa-dada/src/qcom-wlan/stage7-dp.c)、[stage8-queue.cpp](../sources/woa-dada/src/qcom-wlan/stage8-queue.cpp)）：
    - DP 完成环中断合并阈值从 `8 entries / 64 µs` 调优为 `4 entries / 32 µs`；空环跳过无效 `Dpublish` MMIO 写；
    - TX DMA 槽位改为 `O(1)` 游标分配（`TxCursor`）；
    - 仅对 EAPOL 帧保留完整 `RtlSecureZeroMemory`，普通数据帧免除自旋锁内与 TX 完成时的全包清零；RX 回收仅清零 392 字节硬件描述符头（`S6_QCC_DESCRIPTOR_BYTES`）。

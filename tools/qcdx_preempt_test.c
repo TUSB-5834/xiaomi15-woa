@@ -10,8 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../sources/woa-oneplus-ace5-pro/src/qcom-gpu/preempt-protocol.h"
-#include "../sources/woa-oneplus-ace5-pro/src/qcom-gpu/context-protocol.h"
+#include "../sources/woa-dada/src/qcom-gpu/preempt-protocol.h"
+#include "../sources/woa-dada/src/qcom-gpu/context-protocol.h"
 
 static void test_struct_layouts(void) {
     assert(sizeof(GPU_PREEMPT_RECORD) == 64u);

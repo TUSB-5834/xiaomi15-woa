@@ -7,7 +7,7 @@
   "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): standalone Apps SMMU routing service dada_smmu (ROOT\\DADASMMU, \\Device\\DadaSmmu, 26.11.28.2) handles both generic 1..4 stream bypass mapping (DADA_SMMU_MAP_STREAMS_IOCTL) and legacy named profiles (WLAN/FastRPC/Audio/IR) under cross-driver PlatformLock serialization; dada_touch (26.11.28.2) is cleanly frozen to pure touch with all third-party SMMU broker code removed; live Windows verification confirmed DDIR (slots 120/121 via generic API), AUDO (slots 124/125), and WLAN (slot 126, Wi-Fi live reconnect on 26.11.28.1) all routed through dada_smmu with ErrorCount=0 while Touch, Sensors, Haptics, and NFC remain OK",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "f48ea210e52227bfcf297d78340778c0ac3f3090"
+    "woa-dada": "f48ea210e52227bfcf297d78340778c0ac3f3090"
   },
   "architecture": {
     "driver": "ROOT\\DADASMMU (ROOT\\DEVGEN\\DADASMMU, KMDF 1.33, \\Device\\DadaSmmu, \\\\.\\DadaSmmu)",

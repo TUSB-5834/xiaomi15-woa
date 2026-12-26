@@ -7,11 +7,11 @@
   "status": "Hardware validation passed on stable R49 UEFI (Windows 11 ARM64 26100.9974): PortCls WaveRT stereo playback over AudioReach Secondary MI2S SD1 to dual Cirrus Logic CS35L42 amplifiers (0x40 Bottom/Left, 0x42 Top/Right at conservative 10 dB analog gain) and stereo capture over WCD9395 bottom primary microphone AMIC4 -> ADC2 -> SWR2 Port 2 lane 2 (gpio14) -> TX_MACRO SWR_MIC1 (ADC1 disabled); 26.11.28.1 anti-underrun fix (realtime Priority 22 audio/GLINK worker threads, 4x20ms in-flight ADSP queue, PAUSE->RUN cursor resync, active amp-bringup pumping) verified 99.9-100.0% throughput (0 underruns) under 8-core Priority 9/13/14/15 CPU+memory saturation and +83.6 dB continuous acoustic loopback under DWM-level Priority 13 load",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
+    "woa-dada": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",
-    "ace5ProAudioReference": "sources/woa-oneplus-ace5-pro/src/qcom-audio"
+    "ace5ProAudioReference": "sources/woa-dada/src/qcom-audio"
   },
   "hardwareArchitecture": {
     "driverModel": "PortCls WaveRT (ROOT\\DADAAUDIO)",

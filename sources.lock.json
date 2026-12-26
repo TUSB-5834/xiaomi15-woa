@@ -8,22 +8,21 @@
       "name": "uefi-sm8750-woa",
       "url": "https://github.com/TUSB-5834/uefi-dada-sm8750-woa.git",
       "ref": "main",
-      "commit": "f3b872165a42507452752ed2033501c2535a141a",
+      "commit": "2816599fdc31a8e68f4614842cae470a712296d5",
       "upstreamCommit": "1a5cb057fedc4d353f735ec12a5901d9e59779f4",
       "path": "sources/uefi-sm8750-woa",
       "role": "firmware-base",
       "checkout": "submodule",
       "localAdaptationCommit": "5aba1bd24dbc28641d4f8980679c27e45cc557e4",
-      "upstreamUrl": "https://github.com/AnyLaySys/uefi_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-woa-publish-source"
     },
     {
-      "name": "woa-oneplus-ace5-pro",
+      "name": "woa-dada",
       "url": "https://github.com/TUSB-5834/woa-dada-windows.git",
       "ref": "main",
-      "commit": "3cdb57b09a8b3c184907c97a85685fa58d2f51df",
+      "commit": "b35014e3ac73cab35a8980bab086e10794d9dcb1",
       "upstreamCommit": "631adde242c816ca57ca9903e96bc343e4716a07",
-      "path": "sources/woa-oneplus-ace5-pro",
+      "path": "sources/woa-dada",
       "role": "windows-driver-adaptation",
       "checkout": "submodule",
       "activeBuildInput": true,
@@ -55,7 +54,6 @@
         "src/dada-isp"
       ],
       "localAdaptationCommit": "54aa9f27827d68c8c1437c73583a8b36120922b9",
-      "upstreamUrl": "https://github.com/AnyLaySys/woa_oneplus_ace5_pro.git",
       "baseRef": "codex/dada-usb-power-publish-source"
     }
   ],
@@ -101,7 +99,7 @@
         "Mu_Basecore/MdeModulePkg/Library/BrotliCustomDecompressLib/brotli/tests/",
         "Common/Mu/MsCorePkg/CapsuleServiceProtocolDxe/Images/"
       ],
-      "woa-oneplus-ace5-pro": [
+      "woa-dada": [
         "fw/",
         "src/qcom-wlan/tools/runtime/"
       ]
@@ -124,10 +122,10 @@
     "twoFingerInputVerified": true,
     "observedSuccessfulBoots": 2,
     "fullHardwareAcceptance": false,
-    "validationSummary": "touch-validation.json"
+    "validationSummary": "validations/touch-validation.json"
   },
   "cpuPowerHardware": {
-    "validationSummary": "cpupwr-validation.json",
+    "validationSummary": "validations/cpupwr-validation.json",
     "liveDtbSha256": "9e98fe6a93bc4daa9f31203037207ccd783ed4ef3178ca708dc7633aa67f4261",
     "factoryMaximumKhz": [
       3532800,
@@ -143,7 +141,7 @@
   "windowsKernelCompatibility": {
     "bootLabel": "r48",
     "firmwareSourceCommit": "82b3e63ba9f5491312abf54df8074ccba4264001",
-    "validationSummary": "kernel-compatibility-validation.json",
+    "validationSummary": "validations/kernel-compatibility-validation.json",
     "auditedKernels": [
       {
         "version": "10.0.26100.9457",
@@ -173,7 +171,7 @@
     "signatureAutoDeviceBootVerified": true
   },
   "displayHardware": {
-    "validationSummary": "display-validation.json",
+    "validationSummary": "validations/display-validation.json",
     "brightnessDcsReadbackVerified": true,
     "brightnessVisibleChangeUserVerified": true,
     "fixedPanelRefreshModesHardwareVerified": [
@@ -186,7 +184,7 @@
     "stableDriverVersion": "26.11.24.20"
   },
   "sensorsHardware": {
-    "validationSummary": "sensors-validation.json",
+    "validationSummary": "validations/sensors-validation.json",
     "stableBootLabel": "r49",
     "stableSensorsDriverVersion": "26.11.28.1",
     "stableTouchBrokerVersion": "26.11.26.1",
@@ -206,7 +204,7 @@
     "hardwareTested": true
   },
   "audioHardware": {
-    "validationSummary": "audio-validation.json",
+    "validationSummary": "validations/audio-validation.json",
     "stableBootLabel": "r49",
     "stableAudioDriverVersion": "26.11.28.1",
     "audioSmmuContextBank": 1,
@@ -227,7 +225,7 @@
     "hardwareTested": true
   },
   "hapticsHardware": {
-    "validationSummary": "haptics-validation.json",
+    "validationSummary": "validations/haptics-validation.json",
     "stableBootLabel": "r49",
     "stableHapticsDriverVersion": "26.11.27.2",
     "spmiController": "qcom,spmi@c42d000 (v7.2, 0x70020000)",
@@ -241,7 +239,7 @@
     "hardwareTested": true
   },
   "nfcHardware": {
-    "validationSummary": "nfc-validation.json",
+    "validationSummary": "validations/nfc-validation.json",
     "stableBootLabel": "r49",
     "controller": "STMicroelectronics ST54L (hw_rev=0x03, fw_ver=0x02041188, NCI 2.0) @ TLMM GPIO_32/33 100 kHz open-drain I2C slave 0x08",
     "clkreqWakeup": "TLMM GPIO_35 INTR_CFG WAKEUP_ENABLE (0x000007de) -> PDC pin 68 (0x00001803)",
@@ -260,7 +258,7 @@
     "hardwareTested": true
   },
   "irHardware": {
-    "validationSummary": "ir-validation.json",
+    "validationSummary": "validations/ir-validation.json",
     "stableBootLabel": "r49",
     "controller": "QUPv3 Wrapper 2 SE7 (0x0089C000) pure GPI-DMA SPI via gpi_dma2@0x00800000 GPII 1 and TLMM GPIO_29 (0x0F11D000)",
     "smmuSids": [
@@ -279,7 +277,7 @@
     "hardwareTested": true
   },
   "smmuHardware": {
-    "validationSummary": "smmu-validation.json",
+    "validationSummary": "validations/smmu-validation.json",
     "stableBootLabel": "r49",
     "devicePath": "\\Device\\DadaSmmu",
     "stableSmmuDriverVersion": "26.11.28.2",
@@ -297,7 +295,7 @@
   "development": {
     "branch": "main",
     "basedOnBranch": "night/dada-fix",
-    "validationSummary": "integration-validation.json",
+    "validationSummary": "validations/integration-validation.json",
     "pushRequiresUserConsent": true,
     "ltpoCodeIncluded": false
   }

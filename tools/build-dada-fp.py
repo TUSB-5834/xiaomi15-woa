@@ -86,7 +86,7 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
 
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-fp'
+    source = ROOT / 'sources/woa-dada/src/dada-fp'
     if not source.is_dir():
         raise FileNotFoundError(f'Missing fingerprint source directory: {source}')
 

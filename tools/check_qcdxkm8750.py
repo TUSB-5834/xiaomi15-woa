@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SUBMODULE = ROOT / "sources/woa-oneplus-ace5-pro"
+SUBMODULE = ROOT / "sources/woa-dada"
 WDDM_DIR = SUBMODULE / "src/qcom-gpu/wddm"
 SPEC_DOC = ROOT / "docs/QCOM_ADRENO_KMD_UMD_ABI.md"
 KIT_VER = "10.0.26100.0"

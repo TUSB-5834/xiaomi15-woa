@@ -4,7 +4,7 @@
  *
  * Compile & run:
  *   clang-18 -std=c17 -Wall -Wextra -Werror -Wpadded \
- *       -Isources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm \
+ *       -Isources/woa-dada/src/qcom-gpu/wddm \
  *       tools/qcdx_iris_vpu_test.c -o /tmp/qcdx_iris_vpu_test && /tmp/qcdx_iris_vpu_test
  */
 #include <assert.h>

@@ -38,8 +38,8 @@
   - B 帧支持方面，KMD 6-slot 重排流水线、`QcdxIrisDecodeVedBFramesPure`（`rawEsc+0x144` 位域 `[31:1]`）、`ENC_GET_EXT_CAPS` (`maxMbCount = 3888000`) 已就绪，但 MFT 侧 `IsBFrameSupportLimited` 校验 `h264_encExtCaps[12..35]` / `hevc_encExtCaps[8..31]` 保留字段（当前全 0，后续补全后可从 MFT 侧放开）。
 
 #### 1.2 核心代码修改
-- [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.h)：新增 `QcdxIrisMapVedEncRcModePure`、`QcdxIrisDecodeVedBFramesPure`、`QcdxIrisClampEncBFramesPure`、`QcdxIrisPackCqpPure`、`QcdxIrisPackMinMaxQpPure` 及扩展 `qcdx_iris_enc_0x1003_info_t`。
-- [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c)：修正 `EncRcMode` 到 HFI RC/Stage 映射；支持 CQP 动态 QP 与 `IRIS_HFI_PROP_MIN_QP_PACKED` / `MAX_QP_PACKED`（均经 `IRIS_HFI_PORT_RAW` 下发）；实现 6-slot 编码重排、PTS→cookie 映射与单调 DTS 队列。
+- [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.h)：新增 `QcdxIrisMapVedEncRcModePure`、`QcdxIrisDecodeVedBFramesPure`、`QcdxIrisClampEncBFramesPure`、`QcdxIrisPackCqpPure`、`QcdxIrisPackMinMaxQpPure` 及扩展 `qcdx_iris_enc_0x1003_info_t`。
+- [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c)：修正 `EncRcMode` 到 HFI RC/Stage 映射；支持 CQP 动态 QP 与 `IRIS_HFI_PROP_MIN_QP_PACKED` / `MAX_QP_PACKED`（均经 `IRIS_HFI_PORT_RAW` 下发）；实现 6-slot 编码重排、PTS→cookie 映射与单调 DTS 队列。
 - [VideoEncodeProbe.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/tools/qcdx_m3/VideoEncodeProbe.c)：升级高纹理熵 NV12 测试帧生成、支持 `--rc` / `--qp` / `--minqp` / `--maxqp` / `--bframes` / `--dynbr` / `--gop` 参数、Annex-B I/P/B 帧解析与码率统计。
 
 ---
@@ -47,7 +47,7 @@
 ### 2. 动态 7 档 DVFS + 空闲自动断电挂起（`.206`）
 
 #### 2.1 动态 7 档 DVFS 设计
-- 在 [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.h#L1290-L1319) 新增纯 C17 决策函数 `QcdxIrisComputeTargetPllMhzPure` 与 `QcdxIrisComputeTargetBwBytesPure`，按所有活跃会话的加权像素吞吐量（`w × h × fps × weight`，其中 8-bit 解码 `1.0×`、10-bit/AV1 解码 `1.25×`、8-bit 编码 `1.5×`、10-bit 编码 `1.75×`）自动选档，并受注册表 `IrisVpuPllMhz` 上限约束：
+- 在 [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.h#L1290-L1319) 新增纯 C17 决策函数 `QcdxIrisComputeTargetPllMhzPure` 与 `QcdxIrisComputeTargetBwBytesPure`，按所有活跃会话的加权像素吞吐量（`w × h × fps × weight`，其中 8-bit 解码 `1.0×`、10-bit/AV1 解码 `1.25×`、8-bit 编码 `1.5×`、10-bit 编码 `1.75×`）自动选档，并受注册表 `IrisVpuPllMhz` 上限约束：
 
 | 加权吞吐量 (`weightedPxPerSec`) | 典型场景 | 目标 PLL 频率 | `mxc.lvl` | `mmcx.lvl` | `MM0/SH0/MC0` 带宽 |
 |---|---|---:|---:|---:|---:|
@@ -58,7 +58,7 @@
 | `<= 1160 Mpx/s` | 8K30 SDR / 4K120 | **1710 MHz** | 256 | 320 | 7.0 GB/s |
 | `> 1160 Mpx/s` | 8K60 / 8K 10-bit / 多路并发 | **1890 MHz** | 256 | 384 | 8.0 GB/s |
 
-- 在 [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c#L1302-L1574) 中：
+- 在 [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c#L1302-L1574) 中：
   - `IrisRpmhVoteArc` 与 `IrisRpmhVoteBcm` 改为**按 RPMh 地址原地去重更新**，跨多次动态升降频始终保留初始 `Original` 基线值，杜绝 `RpmhVotes[6]` 数组溢出和退出后电压无法还原的问题；
   - `IrisUpdatePerfLevelLocked` 严格遵守**升频先升压/提带宽再升 PLL、降频先降 PLL 再降压/降带宽**；在会话创建、`DEC_SESSION_DESC`、`ENC_FULL_CONFIG`、解码 PSC 分辨率变更及会话销毁时自动重算。
 
@@ -69,18 +69,18 @@
   - 将 `VCC_MVS0_CMD_RCGR` 切回 XO (`0x000`) 安全源，再将 Taycan Elu `VCC_PLL0` 置入待机 (`OPMODE=0`, 关闭输出) 并关闭 `VCC_AHB/SLEEP/XO_CBCR`；
   - 唤醒路径 `IrisPowerAndClocksOn` 同时校验 `LOCK_DET`、`MODE.OUTCTRL`、`USER_CTL.PLLOUT_MAIN`，确保从待机恢复时可靠重新锁相。
 - **零周期唤醒机制**：
-  - [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c#L7508-L7553) 新增 `QcdxIrisCheckIdleCollapse(a, &nextTimeoutMs)`，[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c#L1270-L1281) 的 `QcdxVideoWorker` 仅在 VPU 已上电且 `ActiveSessionCount == 0` 时设置**单次相对超时**（默认 `IrisIdleCollapseMs = 5000 ms`，已在 [qcdxkm8750.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf#L99-L100) 注册）；
+  - [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c#L7508-L7553) 新增 `QcdxIrisCheckIdleCollapse(a, &nextTimeoutMs)`，[qcdx_scheduler.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c#L1270-L1281) 的 `QcdxVideoWorker` 仅在 VPU 已上电且 `ActiveSessionCount == 0` 时设置**单次相对超时**（默认 `IrisIdleCollapseMs = 5000 ms`，已在 [qcdxkm8750.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf#L99-L100) 注册）；
   - 到点断电后写 `0xF9` 追踪记录（`a0 = 0x49444C45 ('IDLE')`），`nextTimeoutMs` 归零，`KeWaitForSingleObject` 回到 `NULL` 无限休眠（**0 次/秒 CPU 唤醒**）。
 
 ---
 
 ### 3. 自适应轮询消除 CPU 忙等（`.206`）
 
-- 在 [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.h#L1324-L1350) 新增 `QcdxIrisComputePollDelayUsPure(currentPllMhz, emptyPolls, &spinUs)`：
+- 在 [qcdx_iris_vpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.h#L1324-L1350) 新增 `QcdxIrisComputePollDelayUsPure(currentPllMhz, emptyPolls, &spinUs)`：
   - `<= 1014 MHz`（1080p / 4K30）：**`0 µs` 忙等**，高分辨率定时器睡眠退避 `500 → 1000 → 1500 µs`；
   - `1260–1600 MHz`（4K60 / 4K HDR / 编码）：**`0 µs` 忙等**，退避 `250 → 500 → 800 µs`；
   - `>= 1710 MHz`（8K60）：仅首轮空轮询保留 **`60 µs`** 微自旋，随后退避 `120 → 250 → 500 µs`。
-- 统一替换 [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c) 中的 4 处轮询点：`QcdxIrisPollVideoCompletions`、`IrisDrainMessages`、`IrisDrainSessionPipeLocked` 与编码槽满等待；每次新提交帧或收到完成包立即清零 `ConsecutiveEmptyPolls`。
+- 统一替换 [qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c) 中的 4 处轮询点：`QcdxIrisPollVideoCompletions`、`IrisDrainMessages`、`IrisDrainSessionPipeLocked` 与编码槽满等待；每次新提交帧或收到完成包立即清零 `ConsecutiveEmptyPolls`。
 
 ---
 
@@ -128,7 +128,7 @@
     1. `IrisSetRcg()` 未按 Linux `clk_rcg2_set_force_enable()` 规范在切换前临时置位 `CMD_ROOT_EN (BIT 1)`；在 `MVS0/MVS0C` 分支已关闭（`CMD_ROOT_OFF=1`）的情况下切回 XO 导致 `CMD_UPDATE (BIT 0)` 卡死，随后关停 `PLL0` 直接锁死无毛刺多路选择器；
     2. `.206` 在 `IrisShutdownLocked()` 中错误关闭了 `VCC_AHB_CBCR` / `VCC_SLEEP_CBCR` / `VCC_XO_CBCR`（SM8750 `videocc-sm8750.c` 中属于常开关键时钟 `CRITICAL`）；
     3. 二次唤醒重配 `VCC_PLL0` 前未拉低 `PLL_RESET_N (BIT 2)` 复位。
-- **`.209` 修复（[qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c)）**：
+- **`.209` 修复（[qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c)）**：
   - `IrisSetRcg()` 切换前后严格执行 `CMD_ROOT_EN (BIT 1)` 置位 → 等待 `CMD_ROOT_OFF==0` → 写 `CFG` + `CMD_UPDATE` → 轮询 `CMD_UPDATE==0` → 清除 `CMD_ROOT_EN`；
   - `IrisShutdownLocked()` 仅在 `VCC_MVS0_CMD_RCGR` 成功泊回 XO (`0x000`) 后才关闭 `VCC_PLL0` 并拉低 `RESET_N`，同时保持 `VCC_AHB_CBCR`/`VCC_SLEEP_CBCR`/`VCC_XO_CBCR` 常开；
   - `IrisPowerAndClocksOn()` 重配 `PLL0` 前显式复位 `RESET_N=0`，并将 `step=42` 拆分为 `421` (`AHB`) / `422` (`XO`) / `423` (`MVS0`) 细粒度诊断步号。

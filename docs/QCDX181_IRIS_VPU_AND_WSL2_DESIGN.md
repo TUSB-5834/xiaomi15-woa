@@ -2,7 +2,7 @@
 
 **Target Platform**: Xiaomi 15 (`dada`, SM8750 / `SUN`, Adreno 830 `DADG0830`)  
 **Baseline Reference Driver**: Qualcomm Adreno WDDM `qcdx8480` (`18.1` / `32.0.181.0`, `qcdxkm8480.sys`, `qcvidencarm64xum.DLL`, 6 MFT DLLs, `libqcdx12arm64wslum.so`, `qcgpuarm64compilercore.so`)  
-**Target Open-Source KMD**: `qcdxkm8750.sys` (`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/`)  
+**Target Open-Source KMD**: `qcdxkm8750.sys` (`sources/woa-dada/src/qcom-gpu/wddm/`)
 **Scope**: Phase 5 Design Specification (strictly offline reverse engineering; design only — no `.c`/`.h`/`.inf` source modifications in this document)
 
 ---

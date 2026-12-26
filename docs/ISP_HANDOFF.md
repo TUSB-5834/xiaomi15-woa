@@ -1,6 +1,6 @@
 # Xiaomi 15 (`dada` / SM8750-AB) Full Hardware ISP Bring-Up Handoff (`codex/dada-isp`)
 
-This document summarizes the standalone `codex/dada-isp` checkpoint (branched off `night/dada-fix` in both the root repo and `sources/woa-oneplus-ace5-pro`, updated through **`m4r32`**) for **full Qualcomm Titan 980 hardware ISP, standalone SMMU broker, 4-lens CSI/CCI capture, and Windows AVStream camera bring-up** on Xiaomi 15 Windows 11 ARM64.
+This document summarizes the standalone `codex/dada-isp` checkpoint (branched off `night/dada-fix` in both the root repo and `sources/woa-dada`, updated through **`m4r32`**) for **full Qualcomm Titan 980 hardware ISP, standalone SMMU broker, 4-lens CSI/CCI capture, and Windows AVStream camera bring-up** on Xiaomi 15 Windows 11 ARM64.
 
 > **Policy Reminder**: Do **not** commit private device dumps, stock Android firmware binaries (`CAMERA_ICP*`, `evass*`, `com.qti.sensormodule.*`), device serials, or signing keys. Keep all collected blobs and build/sign outputs under git-ignored `artifacts/`.
 
@@ -8,7 +8,7 @@ This document summarizes the standalone `codex/dada-isp` checkpoint (branched of
 
 ## 1. Scope & File Inventory
 
-### Submodule (`sources/woa-oneplus-ace5-pro`, branch `codex/dada-isp`)
+### Submodule (`sources/woa-dada`, branch `codex/dada-isp`)
 - `src/dada-isp/` — ARM64 KMDF 1.33 function driver (`ROOT\DEVGEN\DADAISP`, `Class=Camera`, `\\.\DadaIsp`, `dada_isp.inf` `DriverVer=12/16/2026,26.12.16.28`), Windows AVStream camera minidriver (`dada_cam_avstream.sys`, `dada_cam_avstream.inf` `DriverVer=12/16/2026,26.12.16.13`), and freestanding CLI collector (`dada_isp_collector.exe`):
   - `abi.h` (`DADA_ISP_ABI_VERSION = 3u`) — Public IOCTL ABI (`SNAPSHOT`, `BOOT_ICP`, `HFI_PING`, `SHUTDOWN_ICP`, `PROBE_SENSOR`, `CREATE_HANDLE`, `CAPTURE_RAW`, `OFE_FRAME`, `IPE_FRAME`, `ISP_CHAIN`, `VCM`, `OIS`, `FLASH`, `STREAM_*`) + 512-byte live Xtensa `DBG_Q` / SFR diagnostic tail (`SfrMessage[512]`).
   - `isp.h` — SM8750 camera/ISP MMIO (`CSIPHY1..4`, `CSID0..2`, `MC_TFE0..2`, `MNOC 0x01780000`, `DADA_CAM_SF_TBU_PHYS 0x017D1000`, `DADA_CAM_HF_TBU_PHYS 0x017D2000`, `DADA_CAMNOC_NRT_PHYS 0x0AC62000`, `CAM_CRM 0x0ADCB000`, `ICP0/1`, `CCI0/1`), PAS IDs (`0x21`/`0x32`), 8 MiB carveouts (`0x9B300000`/`0x9BB00000`), and CAMCC GDSC offsets.
@@ -90,11 +90,11 @@ python3 tools/test-dada-isp.py --output artifacts/dada-isp-host-tests-check
 
 TMPDIR_TEST=$(mktemp -d /tmp/dada_smmu_host.XXXXXX)
 clang-18 -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  -I sources/woa-oneplus-ace5-pro/src/dada-smmu \
-  -I sources/woa-oneplus-ace5-pro/src/dada-touch/drv \
-  sources/woa-oneplus-ace5-pro/src/dada-smmu/core.c \
-  sources/woa-oneplus-ace5-pro/src/dada-touch/drv/smmu_snapshot.c \
-  sources/woa-oneplus-ace5-pro/src/dada-smmu/tests/dada_smmu_test.c \
+  -I sources/woa-dada/src/dada-smmu \
+  -I sources/woa-dada/src/dada-touch/drv \
+  sources/woa-dada/src/dada-smmu/core.c \
+  sources/woa-dada/src/dada-touch/drv/smmu_snapshot.c \
+  sources/woa-dada/src/dada-smmu/tests/dada_smmu_test.c \
   -o "$TMPDIR_TEST/dada_smmu_test"
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 "$TMPDIR_TEST/dada_smmu_test"
 rm -rf "$TMPDIR_TEST"

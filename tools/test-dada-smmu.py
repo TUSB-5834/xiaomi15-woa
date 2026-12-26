@@ -22,8 +22,8 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-smmu'
-    snapshot_c = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-touch/drv/smmu_snapshot.c'
+    source = ROOT / 'sources/woa-dada/src/dada-smmu'
+    snapshot_c = ROOT / 'sources/woa-dada/src/dada-touch/drv/smmu_snapshot.c'
 
     env = dict(os.environ)
     env.setdefault('ASAN_OPTIONS', 'detect_leaks=0')

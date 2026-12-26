@@ -29,7 +29,7 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-display'
+    source = ROOT / 'sources/woa-dada/src/dada-display'
     binary_name = 'dada_display' if args.display_only else 'dada_display_probe'
     entry = 'DadaDisplayEntry' if args.display_only else 'DadaDisplayProbeEntry'
     include = kit / 'Include/10.0.26100.0'

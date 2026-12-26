@@ -45,7 +45,7 @@ def main():
               '-DUNICODE', '-D_UNICODE', '-D_WIN32_WINNT=0x0a00',
               '-I', str(output), '-isystem', builtin, '-isystem', str(sdk / 'shared'),
               '-isystem', str(sdk / 'um'), '-isystem', str(kit / 'Include/10.0.26100.0/km/crt')]
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src'
+    source = ROOT / 'sources/woa-dada/src'
     outputs, commands = {}, []
     def run(argv):
         result = subprocess.run(argv, capture_output=True, text=True)

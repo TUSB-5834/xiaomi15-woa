@@ -11,7 +11,7 @@ import subprocess
 from native_kernel_imports import kernel_import_definition
 
 ROOT = Path(__file__).resolve().parents[1]
-DRIVERS = ROOT / 'sources/woa-oneplus-ace5-pro'
+DRIVERS = ROOT / 'sources/woa-dada'
 SRC = DRIVERS / 'src'
 KIT_VER = '10.0.26100.0'
 GPU = SRC / 'qcom-gpu'

@@ -24,7 +24,7 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
 
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-nfc'
+    source = ROOT / 'sources/woa-dada/src/dada-nfc'
     env = dict(os.environ)
     env.setdefault('ASAN_OPTIONS', 'detect_leaks=0')
     env.setdefault('UBSAN_OPTIONS', 'halt_on_error=1')

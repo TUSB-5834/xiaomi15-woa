@@ -8,7 +8,7 @@
 线性马达震动、NFC 近场读写与双向卡模拟、红外遥控发射、独立 SMMU 路由服务、Hexagon CDSP NPU
 以及 R60 统一显示 + Adreno 830 WDDM 2.9 GPU（`ACPI\DADG0830`）。
 
-主仓库、UEFI（`sources/uefi-sm8750-woa`）及驱动仓库（`sources/woa-oneplus-ace5-pro`）
+主仓库、UEFI（`sources/uefi-sm8750-woa`）及驱动仓库（`sources/woa-dada`）
 已将 `night/dada-fix` 的全部最新提交统一合并至 **`main`** 主分支。
 当前 `main` 分支包含 R60 统一显示 + Adreno 830 WDDM 2.9 GPU（`ACPI\DADG0830` + `dada_adreno 26.11.28.37`）与 USB-C DisplayPort（`dada_power 26.12.14.57`）；
 **原生 Zero-Mesa GPU（`feat/zero-mesa-native-gpu`）与相机 ISP（`codex/dada-isp`）
@@ -50,8 +50,8 @@ WinPE 版本为 `26100.9457 ARM64`；完整介质标识为 `26300.9457`，专业
 `Xiaomi 15 Windows 11 Pro ARM64`；`Dada Touch R35 test PE` 可继续作为诊断回退。
 安装包包含触摸及 WLAN13 驱动，首次启动自动安装；完整系统运行及联网已验证。
 后续驱动通过 Windows 安装，不需重写系统分区。相关记录见
-[wlan-validation.json](wlan-validation.json)、[battery-validation.json](battery-validation.json)
-和 [display-validation.json](display-validation.json)。
+[validations/wlan-validation.json](validations/wlan-validation.json)、[validations/battery-validation.json](validations/battery-validation.json)
+和 [validations/display-validation.json](validations/display-validation.json)。
 
 R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 当前停止 GPIO 猜写与重复 PAS 探针，优先核实 SMEM/SMP2P 和远端通信。
@@ -60,12 +60,12 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 ## 源码与来源
 
 - `sources/uefi-sm8750-woa`：dada 固件平台，来源于
-  [AnyLaySys/uefi_oneplus_ace5_pro](https://github.com/AnyLaySys/uefi_oneplus_ace5_pro)。
-- `sources/woa-oneplus-ace5-pro/src/dada-usb-power`：当前参与构建的 Windows
+  [AnyLaySys/uefi-dada-sm8750-woa](https://github.com/AnyLaySys/uefi-dada-sm8750-woa)。
+- `sources/woa-dada/src/dada-usb-power`：当前参与构建的 Windows
   只读通信诊断；来源框架为
-  [AnyLaySys/woa_oneplus_ace5_pro](https://github.com/AnyLaySys/woa_oneplus_ace5_pro)。
+  [AnyLaySys/woa-dada](https://github.com/AnyLaySys/woa-dada)。
   其余一加板级驱动不进入当前 dada 诊断构建。
-- `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
+- `sources/woa-dada/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-wlan`、`src/dada-modem`、`src/dada-wwan`、
   `src/dada-power`、`src/dada-battery`、`src/dada-bluetooth`、`src/dada-keys`、
@@ -84,7 +84,7 @@ PE 助手测试执行时工作区有修改，源码 SHA 与回执一致，不能
 
 GitHub 的发布基线使用独立快照，Markdown 文档集中于本文件。
 触摸修复保留已测试的子仓库提交，指针见 [sources.lock.json](sources.lock.json)，
-实机结果和镜像哈希见 [touch-validation.json](touch-validation.json)。
+实机结果和镜像哈希见 [validations/touch-validation.json](validations/touch-validation.json)。
 `localAdaptationCommit` 保留更早本地适配提交的对应关系。
 原始设备日志、Windows 介质、DTB、私钥和构建产物仅保存在本地。
 
@@ -187,7 +187,7 @@ python3 tools/build-dada-touch-helpers.py --signed artifacts/touch-signed-new --
 实际 PR 目标由仓库主人指定。
 
 ```bash
-git -C sources/woa-oneplus-ace5-pro push -u origin fix/dada-touch
+git -C sources/woa-dada push -u origin fix/dada-touch
 git -C sources/uefi-sm8750-woa push -u origin fix/dada-touch
 git push -u origin fix/dada-touch
 ```
@@ -209,7 +209,7 @@ git push -u origin fix/dada-touch
 
 ## CPU 调频（R45 已验证频率信息，恢复驱动待重启验证）
 
-CPU 适配位于 `sources/woa-oneplus-ace5-pro/src/dada-cpupwr`，参考 Ace 的
+CPU 适配位于 `sources/woa-dada/src/dada-cpupwr`，参考 Ace 的
 `src/qcom-cpupwr`。实机 SCMI 4.0 返回两个域、各 16 档：6 核最高
 3.5328 GHz，2 核最高 4.32 GHz；之前启动档位分别为 1.9968/1.0176 GHz。
 UEFI 通过原厂表更新 SMBIOS 最大频率，当前频率保留启动时的真实观察值。
@@ -220,7 +220,7 @@ UEFI 通过原厂表更新 SMBIOS 最大频率，当前频率保留启动时的�
 R45 实机 SMBIOS 最高频率已验证为 4320 MHz，Windows 基准频率为 4090 MHz，
 PEP 注册掩码为 255。首轮调频因一次 current-level 查询错误停住；新版已增加
 最低档恢复、三轮健康检查、原始固件错误记录和过期反馈检查，待下一次启动验证。
-证据见 [cpupwr-validation.json](cpupwr-validation.json)。
+证据见 [validations/cpupwr-validation.json](validations/cpupwr-validation.json)。
 
 ```bash
 python3 tools/build-dada-cpupwr.py --kit '/mnt/d/Windows Kits/10' --output artifacts/cpupwr-build-new
@@ -248,7 +248,7 @@ WinRE 内核为 `26100.9444`。R45 的固定匹配拒绝这两个版本，ESP �
 R47 支持这三个已审计的 ARM64 内核。每个 PE 头选择自己的固定函数 RVA，
 随后核对完整 76 字节指令序列，仅在唯一匹配时应用既有单指令 AMU 兼容处理。
 未知版本仍拒绝匹配；内核哈希、主机测试和实机待验项目记录在
-[kernel-compatibility-validation.json](kernel-compatibility-validation.json)。
+[validations/kernel-compatibility-validation.json](validations/kernel-compatibility-validation.json)。
 保留现有安全更新和自动修复配置，原始内核、WinRE 与注册表资料仅存本地。
 
 新内核适配先读取当前 `ntoskrnl.exe` 和恢复镜像内的对应文件，审计 PE 头、
@@ -284,7 +284,7 @@ python3 tools/test-amu-auto.py --kernel /absolute/path/ntoskrnl.exe --output art
 `verify-dada-cpupwr-boot.py` 验证最终负载。临时启动镜像为
 `artifacts/dada-woa-r48/boot.img`；用户已确认正常启动和联网。实际 UEFI 日志
 显示唯一完整签名匹配，`status=Success restore=Success`，更新内核为
-`26100.9974`；记录见 `kernel-compatibility-validation.json`。
+`26100.9974`；记录见 `validations/kernel-compatibility-validation.json`。
 
 ## 屏幕亮度和刷新率（本地 fix/dada-display）
 
@@ -314,7 +314,7 @@ R49 新增独立 `ACPI\DADG8750` 显示适配器，用户已确认 Windows 启�
 实际桌面已列出 60/90/120 Hz，逐档切换成功，面板 TE 实测约
 60.9/90.7/121.9 Hz；当前恢复为 120 Hz。用户已确认三档刷新率选项、
 亮度、画面和触摸正常；再次手动启动验收待记录。证据索引见
-`display-validation.json`。继续使用现有 R49。
+`validations/display-validation.json`。继续使用现有 R49。
 
 ```bash
 python3 tools/build-dada-display-probe.py --display-only --kit '/mnt/d/Windows Kits/10' --kernel /absolute/path/ntoskrnl.exe --output artifacts/display-build-new
@@ -346,12 +346,12 @@ SMMU 接口不变。
 `TPL_HIGH_LEVEL`（屏蔽 CPU 中断），而本机 QTEE 在校验 ADSP 元数据期间会产生约
 114 次 `QCOM_SCM_INTERRUPTED (1)` 中断让出，中断被屏蔽后在 `0x720c` 形成死循环。
 因此继续沿用现有稳定版 **R49** 启动镜像（无需改动 UEFI，也无需向 ESP 拷贝任何文件），
-对照 `dada_linux` 在 `sources/woa-oneplus-ace5-pro/src/dada-sensors/adsp_pas.c`
+对照 `dada_linux` 在 `sources/woa-dada/src/dada-sensors/adsp_pas.c`
 于 Windows `PASSIVE_LEVEL`（开中断）直接从 `C:\ProgramData\Dada\Sensors\adsp`
 加载本机匹配的 `adsp_dtb` 与 `adsp`（4KB 物理连续 `MmNonCached` 元数据页，完整支持
 `QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
-独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
+独立驱动与服务位于 `sources/woa-dada/src/dada-sensors`（稳定版
 `26.11.28.1`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS、
 提供受限逆向 FastRPC VFS，并从运行目录动态加载本机 `lightSensorCali.json` 与
 `sm8750_tcs3720_fb.json` 标定参数及同步 `\\.\LCD` 当前亮度；`dada_sensors.sys`
@@ -364,7 +364,7 @@ SMMU 接口不变。
 实机已验证昏暗环境下全黑/全白/三原色置顶画面切换不再虚假拉高系统亮度，同时保留真实环境光
 响应、加速度计、陀螺仪、磁力计、四元数方向、重力、线性加速度、距离、活动状态及 Windows
 自动旋转（`AutoRotation\SensorPresent=1`）。详细证据见
-[sensors-validation.json](sensors-validation.json)。
+[validations/sensors-validation.json](validations/sensors-validation.json)。
 
 ```bash
 python3 tools/test-dada-touch.py --output artifacts/touch-host-tests-sensors
@@ -377,11 +377,11 @@ python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output 
 `C:\ProgramData\Dada\Sensors\`，严禁提交到仓库。在现有 R49 Windows 11 中直接执行
 `install-sensors.ps1`、`read-sensors.ps1` 即可完成安装与实机核验（需要回退时运行
 `rollback-sensors.ps1`），无需改动 ESP 分区。详细记录见
-[sensors-validation.json](sensors-validation.json)。
+[validations/sensors-validation.json](validations/sensors-validation.json)。
 
 ## 双扬声器与内置麦克风（R49 + AudioReach WaveRT，已实机验证）
 
-音频驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-audio`（稳定版 `26.11.28.1`），
+音频驱动位于 `sources/woa-dada/src/dada-audio`（稳定版 `26.11.28.1`），
 参考 `dada_linux`（`Xiaomi-dada-tplg.bin`、`cs35l43.c`、`wcd939x.c`、`lpass-tx-macro.c`）
 与同仓库一加 Ace 5 Pro `src/qcom-audio` 实现标准 Windows PortCls WaveRT 立体声扬声器
 与麦克风端点（48 kHz / 16-bit LE / 双声道）。由 `dada_touch`（`26.11.26.1`）提供
@@ -412,7 +412,7 @@ python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output 
   对齐并广播 `Bank 0 -> Bank 1` 同步切换，经 `TX_CODEC_DMA_TX_3 (0x4009) -> stream1 (0x4003)`
   输出立体声 PCM。实机安静底噪约 `-53.0 dBFS`，440 Hz/660 Hz 扬声器至麦克风回环拾音
   SNR 达 `+87.4 dB`，用户已确认扬声器正常。详细证据见
-  [audio-validation.json](audio-validation.json)。
+  [validations/audio-validation.json](validations/audio-validation.json)。
 
 ```bash
 python3 tools/test-dada-audio.py --output artifacts/audio-host-tests-new
@@ -426,14 +426,14 @@ environment/venv/bin/python3 tools/sign-dada-audio.py --build artifacts/audio-bu
 
 ## 线性马达震动（R49 + PMIH0108 HAP530，已实机验证）
 
-震动驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-haptics`（稳定版 `26.11.27.2`），
+震动驱动位于 `sources/woa-dada/src/dada-haptics`（稳定版 `26.11.27.2`），
 参考 `dada_linux/drivers/input/misc/qcom-pmih0108-haptics.c` 与一加 Ace 5 Pro
 `src/qcom-keys/haptics.inc`，通过 SPMI v7.2（`0x0c42d000`，SID 7 `0xf000` APID 648 /
 `0xf100` APID 649）驱动原机 X 轴线性马达（2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动
 回退 5880 us / 170 Hz、闭环正弦刹车 `{0xff, 0x3f, 0x1f}`），并通过 `mshidkmdf` 暴露
 Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）及内核控制接口
 `\Device\QcomHaptics` / `\DosDevices\DadaHaptics`，联动 `dada_touch`、`dada_keys` 与
-`dada_audio` 实机 100 次触发 `ErrorCount=0`。详见 [haptics-validation.json](haptics-validation.json)。
+`dada_audio` 实机 100 次触发 `ErrorCount=0`。详见 [validations/haptics-validation.json](validations/haptics-validation.json)。
 
 ## NFC 近场通信（R49 + ST54L 开漏 I2C + UMDF NfcCx，已实机验证）
 
@@ -446,7 +446,7 @@ Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）及内核控制�
 5 个非保留的 Apps 归属 TLMM 页（`0x0f120000/0x4000` 与 `0x0f14b000/0x1000`），且 `D0Entry` 不做任何
 寄存器写入。
 
-在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下，`sources/woa-oneplus-ace5-pro/src/dada-nfc`
+在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下，`sources/woa-dada/src/dada-nfc`
 （稳定版 `26.11.28.4`）采用双层架构并完成实机读写、双向卡模拟与跨重启持久性验证：
 1. **`ROOT\DADANFCHW`（`dada_nfc_hw.sys`，KMDF 1.33）**：在打开会话时配置 `GPIO_32/33` 100 kHz 开漏
    I2C 与 `GPIO_35` `WAKEUP_ENABLE`，实现前导 `0x7e` 同步字节剥离、纯地址 NACK 5 次重试、首个
@@ -469,7 +469,7 @@ environment/venv/bin/python3 tools/sign-dada-nfc.py --build artifacts/dada-nfc-b
 
 在现有 R49 Windows 11 中使用 `tools/windows11/install-nfc.ps1`、`read-nfc.ps1`、`test-nfc.ps1`、
 `emulate-nfc.ps1`、`trace-nfc.ps1` 与 `rollback-nfc.ps1` 即可完成热安装、硬件自检、贴卡读写、HCE 卡片模拟、NCI 帧抓包诊断与一键回退。
-详细证据见 [nfc-validation.json](nfc-validation.json)。
+详细证据见 [validations/nfc-validation.json](validations/nfc-validation.json)。
 
 ## 红外遥控发射（R49 + QUPv3_2 SE7 GPI-DMA，已实机验证）
 
@@ -477,7 +477,7 @@ environment/venv/bin/python3 tools/sign-dada-nfc.py --build artifacts/dada-nfc-b
 
 - **`dada_touch`（`26.11.28.1`）** 新增内核态 `DADA_SMMU_IR_IOCTL`（`0x00222014`），在单一 SMMU MMIO 拥有者下为 `gpi_dma2`（SID `0x0436`）与 `qupv3_2`（SID `0x0423`）幂等编程与 UFS 一致的物理旁路（槽位 `120/121`）。
 - **`dada_ir`（`26.11.28.2`，`ROOT\DADAIR`，`\\.\DadaIr`）** 采用事件环轮询（无需 ACPI 中断），投票 GCC Wrapper 2 + S7 时钟（`0x52010 |= 0x0002000F`）并动态读取 `0x1E8B8` 8 级 DFS 频点表（`19.2..120 MHz`），默认以与小米原厂 `consumerir.qcom.so` 一致的 `1.92 MHz`（`ClkIdx=0 / Div=10`）无间隙输出 20–60 kHz 载波调制波形（单帧最高 `150 KB` / `600 ms`，覆盖空调长帧），采用单写流式字节编码避免 `MmNonCached` 读改写开销。为保护红外 LED，驱动在初始化、每帧发射结束、出错、D0Exit 和卸载时均强制将 `GPIO_29` 切回 GPIO 输出低电平（`CTL=0x200`）并在帧尾补零字节。
-- 实机验证：`48 KB`（`200 ms`→`207.5 ms`）、`96 KB`（`400 ms`→`415.8 ms`）、`100.8 KB` 420 ms 信标（`426.5 ms`）精确匹配 `1.92 MHz`/`3.20 MHz` 硬件位时钟，PnP 禁用重启循环与 10 轮连续红外信标（累计 `1,152,321 B`，`ErrorCount=0`）全部通过，用户通过另一部手机相机目测确认小米 15 顶部红外发射窗紫白色闪烁正常。详见 [ir-validation.json](ir-validation.json)。
+- 实机验证：`48 KB`（`200 ms`→`207.5 ms`）、`96 KB`（`400 ms`→`415.8 ms`）、`100.8 KB` 420 ms 信标（`426.5 ms`）精确匹配 `1.92 MHz`/`3.20 MHz` 硬件位时钟，PnP 禁用重启循环与 10 轮连续红外信标（累计 `1,152,321 B`，`ErrorCount=0`）全部通过，用户通过另一部手机相机目测确认小米 15 顶部红外发射窗紫白色闪烁正常。详见 [validations/ir-validation.json](validations/ir-validation.json)。
 
 ```bash
 python3 tools/test-dada-ir.py --output artifacts/dada-ir-host-tests-new
@@ -489,10 +489,10 @@ python3 tools/sign-dada-ir.py --build artifacts/dada-ir-build-new --output artif
 
 ## 独立 Apps SMMU 路由服务与纯触摸解耦（`dada_smmu`，已实机验证）
 
-为避免新增任何 DMA 外设都需要修改并热重装触摸驱动，`sources/woa-oneplus-ace5-pro/src/dada-smmu`（稳定版 `26.11.28.2`，`ROOT\DADASMMU` / `\Device\DadaSmmu` / `\\.\DadaSmmu`）将 Apps SMMU（`0x15000000`，1 MiB）全局流表管理抽离为独立基础驱动：
+为避免新增任何 DMA 外设都需要修改并热重装触摸驱动，`sources/woa-dada/src/dada-smmu`（稳定版 `26.11.28.2`，`ROOT\DADASMMU` / `\Device\DadaSmmu` / `\\.\DadaSmmu`）将 Apps SMMU（`0x15000000`，1 MiB）全局流表管理抽离为独立基础驱动：
 
 - **通用免改驱动接口**：内核态驱动可通过 `DADA_SMMU_MAP_STREAMS_IOCTL`（`0x00222604`）动态申请 1..4 组 `(id, mask)` 物理旁路映射并登记审计标签；驱动自动校验 UFS 路线健康、拒绝触碰 UFS（`0x60`）与 Touch（`0xB6`/`0xA3`）保留 SID、为尚未启动的触摸预留空闲槽、拒绝位掩码重叠冲突并在部分失败时自动回滚，**后续新增任何 DMA 外设既无需修改 `dada_touch`，也无需修改或重装 `dada_smmu`**。
-- **全面迁移与冻结触摸**：`dada_wlan`（`26.11.28.1`）、`dada_sensors`（`26.11.28.2`）、`dada_audio`（`26.11.28.2`）与 `dada_ir`（`26.11.28.3`）已全部迁移至 `\Device\DadaSmmu`；`dada_touch`（`26.11.28.2`）已删除 `smmu_broker` 与所有第三方 Broker IOCTL，冻结为纯触摸驱动（仅在全局 `PlatformLock` 下管理自身 `0xB6`/`0xA3`）。详细实机证据见 [smmu-validation.json](smmu-validation.json)。
+- **全面迁移与冻结触摸**：`dada_wlan`（`26.11.28.1`）、`dada_sensors`（`26.11.28.2`）、`dada_audio`（`26.11.28.2`）与 `dada_ir`（`26.11.28.3`）已全部迁移至 `\Device\DadaSmmu`；`dada_touch`（`26.11.28.2`）已删除 `smmu_broker` 与所有第三方 Broker IOCTL，冻结为纯触摸驱动（仅在全局 `PlatformLock` 下管理自身 `0xB6`/`0xA3`）。详细实机证据见 [validations/smmu-validation.json](validations/smmu-validation.json)。
 
 ```bash
 python3 tools/test-dada-smmu.py --output artifacts/dada-smmu-host-tests-new
@@ -504,7 +504,7 @@ python3 tools/sign-dada-smmu.py --build artifacts/dada-smmu-build-new --output a
 
 ## 5G 基带、通话、短信与蓝牙 HFP（`dada_modem` + `dada_wwan`）
 
-- **5G WWAN 数据面**：`sources/woa-oneplus-ace5-pro/src/dada-modem`（`26.12.13.1`）与 `src/dada-wwan`（`26.11.29.6`）在 Windows 中完成 MPSS PAS 冷启动（含 `PlatformPilLock` 跨驱动 TZ 锁、冷启动期间 DDR/NoC BCM boost 并在启动后回落）、GLINK/QRTR 传输、RMTFS/PD-Mapper/TQFTP 服务、MBBCx 1.0 / MBIMEx 2.0 网卡注册以及 DMS Online 前等待 SIM 就绪并绑定 WDS 订阅/3GPP Profile，实测 5G 吞吐 `238.9 Mbps`。
+- **5G WWAN 数据面**：`sources/woa-dada/src/dada-modem`（`26.12.13.1`）与 `src/dada-wwan`（`26.11.29.6`）在 Windows 中完成 MPSS PAS 冷启动（含 `PlatformPilLock` 跨驱动 TZ 锁、冷启动期间 DDR/NoC BCM boost 并在启动后回落）、GLINK/QRTR 传输、RMTFS/PD-Mapper/TQFTP 服务、MBBCx 1.0 / MBIMEx 2.0 网卡注册以及 DMS Online 前等待 SIM 就绪并绑定 WDS 订阅/3GPP Profile，实测 5G 吞吐 `238.9 Mbps`。
 - **VoNR/VoLTE 通话与双向短信**：接入 `IMS-DCM`、`QMI_VOICE`、`QMI_WMS` <-> `MBIM UUID_SMS` 双向短信（含长短信 UDH），通过 `dada_sensors` 静态 `audiopd` FastRPC 监听（12 MiB 远端堆）与 `dada_audio`（`26.12.02.1`）AudioReach 语音图实现本机通话及挂断后媒体播放自动恢复；通过 `dada_bluetooth`（`26.12.02.3`）H4 SCO + 原生 Win11 HFP 端点与 `dada_audio` Host-RX 分路实现蓝牙 HFP 全双工 5G 通话。
 - 构建与部署工具：`tools/build-dada-modem.py`、`tools/build-dada-wwan.py`、`tools/sign-dada-modem.py`、`tools/sign-dada-wwan.py`、`tools/collect-dada-modem-android.py` 及 `tools/windows11/install-modem.ps1`、`install-wwan.ps1`、`connect-5g.ps1`、`read-modem.ps1`、`rollback-modem.ps1`。详见 [docs/dada-modem-handoff.md](docs/dada-modem-handoff.md) 与 [docs/dada-modem-fix-log.md](docs/dada-modem-fix-log.md)。
 

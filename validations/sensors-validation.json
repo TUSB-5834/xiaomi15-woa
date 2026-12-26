@@ -7,7 +7,7 @@
   "status": "Hardware validation passed on stable R49 UEFI: Windows PASSIVE_LEVEL ADSP PAS boot, SMMU FastRPC cb@3 broker, realtime-boosted adsp_apps GLINK audio broker (Priority 22 when audio active, prioritizing audio GPR dispatch), reverse FastRPC VFS, 11 HID sensor devices, live TCS3720 10 Hz 4-channel Ambient Light with Behind-OLED screen self-emission compensation (WinRT LightSensor verified on black/white/RGB overlays), IMU/Mag/Orientation/Proximity/Activity streaming, and Windows AutoRotation verified",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
+    "woa-dada": "27614e40e770ef9b4aee6fbcc1d328c6171b7e23"
   },
   "references": {
     "dadaMainlineLinux": "77be43d98547ab4c4eebc98a5ad1a72da9cab3b3",

@@ -7,12 +7,12 @@
   "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): ST54L hardware self-test, reboot persistence with zero device regression, PC/SC SmartCard reader Microsoft IFD 0 ATR + UID APDU readback (44-D7-3A-F8-90-00), NfcCx MIFARE Classic 1K Crypto1 MAD/NDEF sector readback, non-destructive 16-byte sector 2 block 8 write + readback + restore, Windows HCE (SmartCardEmulator Ready) + P2P (NFC-DEP/LLCP) enablement, and live two-phone bidirectional emulated card recognition (Type-4A HCE UID 44-D7-3A-F8 + 37B NDEF read by peer phone, and peer phone emulated card read by Xiaomi 15) all passed with ErrorCount=0 and PllErrorCount=0",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "1ea8f869154d22b8cdab758010b9aa02f3ada7e2"
+    "woa-dada": "1ea8f869154d22b8cdab758010b9aa02f3ada7e2"
   },
   "references": {
     "dadaMainlineLinuxSt54l": "reference/dada_linux/drivers/nfc/st54l_i2c.c",
     "dadaMainlineLinuxDts": "reference/dada_linux/arch/arm64/boot/dts/qcom/sm8750-xiaomi-dada-mainline.dts (lines 434-465)",
-    "ace5ProNfcCxClient": "reference/woa_oneplus_ace5_pro/src/nxp-nfc/nfc.cpp"
+    "ace5ProNfcCxClient": "reference/woa-dada/src/nxp-nfc/nfc.cpp"
   },
   "hardwareArchitecture": {
     "driverModel": "Two-tier ROOT\\DADANFCHW (KMDF 1.33 ST54L raw NCI 2.0 hardware transport & Type-4A HCE responder) + ROOT\\DADANFC (UMDF 2.33 NfcCx0102 Proximity, P2P LLCP, HCE & PC/SC SmartCardReader)",

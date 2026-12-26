@@ -1,2 +1,0 @@
-.echo DADA_R12_AMU_SHARED_CODE_COMPARISON
-.if (@pc == nt!HalpProcGetFeatureBits+0x10) { .if (dwo(nt!HalpProcGetFeatureBits+0x10) == 0xd53bd2a8) { ed nt!HalpProcGetFeatureBits+0x10 0xd2800008; .if (dwo(nt!HalpProcGetFeatureBits+0x10) == 0xd2800008) { .echo DADA_R12_SINGLE_INSTRUCTION_READBACK_VERIFIED; u nt!HalpProcGetFeatureBits L13; r; gh } .else { .echo DADA_R12_READBACK_FAILED; r } } .else { .echo DADA_R12_OPCODE_GUARD_FAILED; r } } .else { .echo DADA_R12_PC_GUARD_FAILED; r }
