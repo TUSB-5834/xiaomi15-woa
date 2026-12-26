@@ -36,11 +36,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--allow-dirty', action='store_true', help='Allow signing a work-in-progress build')
     args = parser.parse_args()
 
     build, output = args.build.resolve(strict=True), args.output.resolve()
     manifest = json.loads((build / 'build.json').read_text())
-    if manifest['sourceDirty'] or manifest['target'] != 'ARM64' or manifest['hardwareId'] != 'ROOT\\DADAHAPTICS':
+    if (manifest['sourceDirty'] and not args.allow_dirty) or manifest['target'] != 'ARM64' or manifest['hardwareId'] != 'ROOT\\DADAHAPTICS':
         raise ValueError('Require a clean dada ARM64 haptics build')
     for name, item in manifest['binaries'].items():
         if hashlib.sha256((build / name).read_bytes()).hexdigest() != item['sha256']:
