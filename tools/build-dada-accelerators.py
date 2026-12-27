@@ -286,13 +286,15 @@ def main():
         linklibs.append(lib)
     # Dxgkrnl compares the miniport's fixed file version with the PnP INF version.
     if args.component in ('gpu', 'qcdxkm8750', 'mcdm'):
-        installed_inf = (BOARD / (name + '.inf')).read_text()
+        raw_inf = (BOARD / (name + '.inf')).read_bytes()
+        installed_inf = (raw_inf.decode('utf-16') if raw_inf.startswith((b'\xff\xfe', b'\xfe\xff'))
+                         else raw_inf.decode('utf-8'))
         versions = re.findall(r'(?im)^DriverVer\s*=\s*[^,\r\n]+,\s*(\d+\.\d+\.\d+\.\d+)\s*$', installed_inf)
         if len(versions) != 1 or any(int(part) > 65535 for part in versions[0].split('.')):
             raise ValueError('Expected a single four-part DriverVer in ' + name + '.inf')
         version = versions[0]
         if args.component == 'qcdxkm8750':
-            description = 'Qualcomm Adreno 830 KMD Prototype'
+            description = 'Qualcomm Adreno 830'
         elif args.component == 'gpu':
             description = ('Qualcomm Adreno 830 Unified Display and Render' if args.unified else
                            'Qualcomm Adreno 830 Render')
@@ -331,10 +333,13 @@ def main():
                   'gpu': r'ACPI\DADG0830', 'qcdxkm8750': r'ACPI\DADG0830'}
     if args.component in device_ids:
         inf = out/(name+'.inf')
-        template = (BOARD/inf.name).read_text()
+        raw_tpl = (BOARD/inf.name).read_bytes()
+        template = (raw_tpl.decode('utf-16') if raw_tpl.startswith((b'\xff\xfe', b'\xfe\xff'))
+                    else raw_tpl.decode('utf-8'))
         if args.native_umd:
             template, receipt['nativeUserMode'] = package_native_render(template, args.native_umd, out, args.multiarch_mesa)
-        inf.write_bytes(template.replace('\n', '\r\n').encode('ascii'))
+        normalized = template.replace('\r\n', '\n').replace('\n', '\r\n')
+        inf.write_bytes(normalized.encode('ascii') if normalized.isascii() else (b'\xff\xfe' + normalized.encode('utf-16-le')))
         receipt['hardwareId'] = device_ids[args.component]
         receipt['infSha256'] = sha(inf)
     if args.component == 'mcdm':

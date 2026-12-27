@@ -378,7 +378,8 @@ def check_static_invariants():
         raise AssertionError("NotifySignaledNativeFencesDirql must not update LastNotifiedMonitored outside bounds check")
 
     # M3 Regression 4: 5 registry gates default to 0 in qcdxkm8750.inf & qcdx_miniport.c, zero .dll/.exe in INF
-    src_inf_txt = (SUBMODULE / "src/dada-accelerators/qcdxkm8750.inf").read_text()
+    src_inf_raw = (SUBMODULE / "src/dada-accelerators/qcdxkm8750.inf").read_bytes()
+    src_inf_txt = src_inf_raw.decode("utf-16") if src_inf_raw.startswith((b"\xff\xfe", b"\xfe\xff")) else src_inf_raw.decode("utf-8")
     src_inf_nc = "\n".join(line.split(";", 1)[0] for line in src_inf_txt.splitlines())
     if re.search(r"\.(dll|exe)\b", src_inf_nc, re.IGNORECASE):
         raise AssertionError("sources qcdxkm8750.inf must not reference any .dll or .exe")
@@ -445,7 +446,9 @@ def check_artifact(artifact_dir: Path):
         if "qcdx8750" in lname or lname.endswith((".dll", ".exe")):
             raise AssertionError(f"Forbidden closed-source/unofficial binary in artifact dir: {p}")
 
-    inf_lines = [line.split(";", 1)[0] for line in (artifact_dir / "qcdxkm8750.inf").read_text().splitlines()]
+    art_inf_raw = (artifact_dir / "qcdxkm8750.inf").read_bytes()
+    art_inf_txt = art_inf_raw.decode("utf-16") if art_inf_raw.startswith((b"\xff\xfe", b"\xfe\xff")) else art_inf_raw.decode("utf-8")
+    inf_lines = [line.split(";", 1)[0] for line in art_inf_txt.splitlines()]
     inf_text = "\n".join(inf_lines)
     if re.search(r"\.(dll|exe)\b", inf_text, re.IGNORECASE):
         raise AssertionError("qcdxkm8750.inf references a DLL or EXE")
