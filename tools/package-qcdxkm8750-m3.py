@@ -670,7 +670,7 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
         vulkan_x64_extra[fn] = sha256_file(vulkan_x64_dir / fn)
 
     # 3. Compile & link ARM64 QcdxTraceDump.exe, QcdxTeMon.exe, QcdxPanelCtl.exe, QcdxGpuMon.exe
-    wddm_inc = ROOT / "sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm"
+    wddm_inc = ROOT / "sources/woa-dada/src/qcom-gpu/wddm"
     tools_manifest = {}
     tool_specs = (
         ("qcdx_trace_dump.c", "QcdxTraceDump.exe", True),

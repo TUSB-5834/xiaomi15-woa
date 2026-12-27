@@ -29,16 +29,16 @@
 
 | 文件 | 变更内容 |
 | --- | --- |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu-table.h` | 新增纯函数 `GpuSelectTcrPure()`（支持 `T0SZ=16/25` 与 Coherent HTW）与 `EntryEx(..., use48Bit)`（支持 4 级 `shift=39..12` 与 3 级 `shift=30..12`）。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h` | `GPU` 新增 `Enable48BitVa`、`Va48Active`、`PrevKernelL0Entry`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `MmuStartLocked` 按 `Enable48BitVa && IDR2.UBS >= 5` 启用 48-bit 4 级模式并编程 `CB0_TCR = 0x00803510`；`MapRangeLocked`/`UnmapLocked`/`FlushVaRangeLocked`/`MmuStopLocked` 全面适配 48-bit。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `GpuSubmitRootBatch*` 的 IB 地址上限按 `Va48Active` 放宽至 `256 TiB`（`0x1000000000000ULL`）。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h` | 新增 `QCDX_USER_VA_END_48`、`QCDX_PROCESS.UserLowL1Phys`、`QCDX_MEMORY.ZeroL2Table/ZeroL2Phys`、`QcdxVa48Active/QcdxVaBits/QcdxPtLevels/QcdxRootPtLevel/QcdxUserVaEnd/QcdxValidUserGpuVaRangeEx`；将 Iris VPU 合成窗口 `QCDX_VIDEO_VA_BASE` 移至 `0x0000FE0000100000ULL`（254 TiB）避免与 48-bit GPU VA 冲突。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c` | 扩展 `ZeroL2Table`、`QcdxGpuPte`（`level <= 3`）、`QcdxResolveGpuAddress`、`QcdxCopyKernelMappings`、`UpdatePageTableLocked`、`PageTableHasExistingValidPte`、`UpdatePageTable` 及视频/虚拟地址上限检查至 4 级 48-bit。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c` | 48-bit 激活时上报 `VirtualAddressBitCount = 48`、`PageTableLevelCount = 4`、`LevelIndex = 0..3` 及 `UMDRIVERPRIVATE.hwFeatureBits = QCT_HW_FEATURE_BIT2 (0x4)`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | 读取注册表 `Enable48BitGpuVa`（默认 `1`，自动由硬件 `IDR2.UBS >= 5` 门控）。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c` | 将全部 6 处 `QcdxValidUserGpuVaRange` 更新为 `QcdxValidUserGpuVaRangeEx(a, ...)`。 |
-| `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 版本号升级至 `32.0.8750.230`，新增默认 `Enable48BitGpuVa=1`（`NOCLOBBER`）。 |
+| `sources/woa-dada/src/qcom-gpu/mmu-table.h` | 新增纯函数 `GpuSelectTcrPure()`（支持 `T0SZ=16/25` 与 Coherent HTW）与 `EntryEx(..., use48Bit)`（支持 4 级 `shift=39..12` 与 3 级 `shift=30..12`）。 |
+| `sources/woa-dada/src/qcom-gpu/gpu.h` | `GPU` 新增 `Enable48BitVa`、`Va48Active`、`PrevKernelL0Entry`。 |
+| `sources/woa-dada/src/qcom-gpu/mmu.c` | `MmuStartLocked` 按 `Enable48BitVa && IDR2.UBS >= 5` 启用 48-bit 4 级模式并编程 `CB0_TCR = 0x00803510`；`MapRangeLocked`/`UnmapLocked`/`FlushVaRangeLocked`/`MmuStopLocked` 全面适配 48-bit。 |
+| `sources/woa-dada/src/qcom-gpu/gpu.c` | `GpuSubmitRootBatch*` 的 IB 地址上限按 `Va48Active` 放宽至 `256 TiB`（`0x1000000000000ULL`）。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h` | 新增 `QCDX_USER_VA_END_48`、`QCDX_PROCESS.UserLowL1Phys`、`QCDX_MEMORY.ZeroL2Table/ZeroL2Phys`、`QcdxVa48Active/QcdxVaBits/QcdxPtLevels/QcdxRootPtLevel/QcdxUserVaEnd/QcdxValidUserGpuVaRangeEx`；将 Iris VPU 合成窗口 `QCDX_VIDEO_VA_BASE` 移至 `0x0000FE0000100000ULL`（254 TiB）避免与 48-bit GPU VA 冲突。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_memory.c` | 扩展 `ZeroL2Table`、`QcdxGpuPte`（`level <= 3`）、`QcdxResolveGpuAddress`、`QcdxCopyKernelMappings`、`UpdatePageTableLocked`、`PageTableHasExistingValidPte`、`UpdatePageTable` 及视频/虚拟地址上限检查至 4 级 48-bit。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c` | 48-bit 激活时上报 `VirtualAddressBitCount = 48`、`PageTableLevelCount = 4`、`LevelIndex = 0..3` 及 `UMDRIVERPRIVATE.hwFeatureBits = QCT_HW_FEATURE_BIT2 (0x4)`。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c` | 读取注册表 `Enable48BitGpuVa`（默认 `1`，自动由硬件 `IDR2.UBS >= 5` 门控）。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c` | 将全部 6 处 `QcdxValidUserGpuVaRange` 更新为 `QcdxValidUserGpuVaRangeEx(a, ...)`。 |
+| `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf` | 版本号升级至 `32.0.8750.230`，新增默认 `Enable48BitGpuVa=1`（`NOCLOBBER`）。 |
 | `tools/qcdx_mmu48_test.c` | 新增主机 ASan/UBSan 单元测试，覆盖 `GpuSelectTcrPure` 与 3 级 / 4 级（含 128 TiB / 256 TiB 高位 VA）页表遍历（`ALL PASS`）。 |
 
 ---

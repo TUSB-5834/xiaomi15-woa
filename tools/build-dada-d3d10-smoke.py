@@ -29,8 +29,8 @@ def main():
         config.read_file(cross)
     compiler = ast.literal_eval(config['binaries']['cpp'])
     link_args = ast.literal_eval(config['built-in options']['cpp_link_args'])
-    driver = root/'sources/woa-oneplus-ace5-pro'
-    revision = capture('git', '-C', root, 'rev-parse', 'HEAD:sources/woa-oneplus-ace5-pro')
+    driver = root/'sources/woa-dada'
+    revision = capture('git', '-C', root, 'rev-parse', 'HEAD:sources/woa-dada')
     source = root/'tools/pe_io_probe/adreno_d3d10_smoke.cpp'
     dest = args.output.resolve()
     dest.mkdir(parents=True, exist_ok=True)

@@ -12,7 +12,7 @@ if (-not $Python) { $Python = (Get-Command python.exe -ErrorAction Stop).Source 
 $taskParentStart = '631f5bc432851ec4943c65d7a318ac2251b7972a'
 $taskFirmwareHead = 'b188836ffdf2d8558c631e27c58f1c7cbbb22f1c'
 $taskWindowsHead = '088533ca9019dd2c0693cc7247aa93670a4020c7'
-$taskTrustedSource = (Join-Path $taskRoot 'sources/woa-oneplus-ace5-pro').Replace('\','/')
+$taskTrustedSource = (Join-Path $taskRoot 'sources/woa-dada').Replace('\','/')
 
 function Invoke-TaskCommand {
     param([string]$Executable, [string[]]$Arguments, [switch]$AllowFailure)
@@ -41,7 +41,7 @@ if ($taskActualParent -ne $taskParentStart) { throw 'Parent HEAD changed; review
 Invoke-TaskCommand $taskGit @('-C',$taskRoot,'diff','--cached','--quiet') | Out-Null
 foreach ($taskSource in @(
     @{path='sources/uefi-sm8750-woa'; head=$taskFirmwareHead},
-    @{path='sources/woa-oneplus-ace5-pro'; head=$taskWindowsHead}
+    @{path='sources/woa-dada'; head=$taskWindowsHead}
 )) {
     $taskPath = Join-Path $taskRoot $taskSource.path
     if ((Invoke-TaskCommand $taskGit @('-C',$taskPath,'rev-parse','HEAD')).output.Trim() -ne $taskSource.head) {
@@ -105,9 +105,9 @@ function Publish-TaskBranch {
 if (-not $?) { throw 'Parent commit failed; source repositories are already saved' }
 $taskSnapshotTool = Join-Path $PSScriptRoot 'prepare-git-publish-snapshot.py'
 $taskFirmwareSnapshot = (Invoke-TaskCommand $Python @($taskSnapshotTool,'--repo',(Join-Path $taskRoot 'sources/uefi-sm8750-woa'),'--branch','codex/dada-woa-publish')).output | ConvertFrom-Json
-$taskWindowsSnapshot = (Invoke-TaskCommand $Python @($taskSnapshotTool,'--repo',(Join-Path $taskRoot 'sources/woa-oneplus-ace5-pro'),'--branch','codex/dada-usb-power-publish')).output | ConvertFrom-Json
+$taskWindowsSnapshot = (Invoke-TaskCommand $Python @($taskSnapshotTool,'--repo',(Join-Path $taskRoot 'sources/woa-dada'),'--branch','codex/dada-usb-power-publish')).output | ConvertFrom-Json
 Publish-TaskBranch (Join-Path $taskRoot 'sources/uefi-sm8750-woa') 'progress-private' $taskFirmwareSnapshot.branch $taskFirmware
-Publish-TaskBranch (Join-Path $taskRoot 'sources/woa-oneplus-ace5-pro') 'progress-private' $taskWindowsSnapshot.branch $taskWindows
+Publish-TaskBranch (Join-Path $taskRoot 'sources/woa-dada') 'progress-private' $taskWindowsSnapshot.branch $taskWindows
 $taskMainSnapshot = (Invoke-TaskCommand $Python @($taskSnapshotTool,'--repo',$taskRoot,'--branch','codex/woa-publish','--main',
     '--firmware-url',$taskFirmware.cloneUrl,'--firmware-commit',$taskFirmware.commit,
     '--windows-url',$taskWindows.cloneUrl,'--windows-commit',$taskWindows.commit)).output | ConvertFrom-Json

@@ -7,7 +7,7 @@ $taskActualParent = & $taskGit -C $taskRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $taskActualParent -ne $taskParent) {
     throw 'Parent HEAD changed; review the new state before committing.'
 }
-$taskDriverPath = Join-Path $taskRoot 'sources\woa-oneplus-ace5-pro'
+$taskDriverPath = Join-Path $taskRoot 'sources\woa-dada'
 $taskActualDriver = & $taskGit -c ('safe.directory=' + $taskDriverPath.Replace('\','/')) -C $taskDriverPath rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $taskActualDriver -ne $taskDriver) {
     throw 'Windows driver HEAD changed; preserve and review those changes.'
@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0 -or $taskDriverStatus.Count -ne 0) {
     throw 'Windows source has uncommitted changes; review and commit it first.'
 }
 $taskLock = Get-Content -LiteralPath (Join-Path $taskRoot 'sources.lock.json') -Raw | ConvertFrom-Json
-$taskLockedDriver = @($taskLock.sources | Where-Object name -eq 'woa-oneplus-ace5-pro')
+$taskLockedDriver = @($taskLock.sources | Where-Object name -eq 'woa-dada')
 if ($taskLockedDriver.Count -ne 1 -or $taskLockedDriver[0].commit -ne $taskDriver) {
     throw 'Source lock does not match the tested driver commit.'
 }
@@ -39,15 +39,15 @@ $taskPaths = @(
     'tools/prepare-git-publish-snapshot.py',
     'tools/temporary_boot.py', 'tools/stage_iso_pe.py', 'tools/stage_pe_io.py',
     'tools/read_esp_baseline.py', 'tools/backup_current_esp.py',
-    'sources/woa-oneplus-ace5-pro'
+    'sources/woa-dada'
 )
 & $taskGit -C $taskRoot add -- @taskPaths
 if ($LASTEXITCODE -ne 0) { throw 'Parent staging failed.' }
-$taskGitlink = & $taskGit -C $taskRoot ls-files --stage -- sources/woa-oneplus-ace5-pro
-if ($LASTEXITCODE -ne 0 -or $taskGitlink -notmatch ('^160000 ' + $taskDriver + ' 0\s+sources/woa-oneplus-ace5-pro$')) {
+$taskGitlink = & $taskGit -C $taskRoot ls-files --stage -- sources/woa-dada
+if ($LASTEXITCODE -ne 0 -or $taskGitlink -notmatch ('^160000 ' + $taskDriver + ' 0\s+sources/woa-dada$')) {
     throw 'Parent index does not contain the intended source gitlink.'
 }
-& $taskGit -C $taskRoot submodule init -- sources/woa-oneplus-ace5-pro
+& $taskGit -C $taskRoot submodule init -- sources/woa-dada
 if ($LASTEXITCODE -ne 0) { throw 'Submodule registration failed.' }
 & $taskGit -C $taskRoot diff --cached --check
 if ($LASTEXITCODE -ne 0) { throw 'Staged diff check failed.' }

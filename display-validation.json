@@ -280,7 +280,7 @@
     "firstPresentPassed": true
   },
   "aceDisplayComparison": {
-    "reference": "sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm",
+    "reference": "sources/woa-dada/src/qcom-gpu/wddm",
     "v1TargetFactoryTailRetainedByAce": true,
     "aceUsesFullWddmGpuMiniport": true,
     "aceScanLineReturnsNotSupported": true,

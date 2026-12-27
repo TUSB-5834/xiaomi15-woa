@@ -2,7 +2,7 @@ param([string]$Compiler = '', [string]$Linker = '', [string]$OutputDirectory = '
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
 $taskKit = Join-Path $taskRoot 'environment\windows-driver-kit'
-$taskSource = Join-Path $taskRoot 'sources\woa-oneplus-ace5-pro\src\dada-usb-power'
+$taskSource = Join-Path $taskRoot 'sources\woa-dada\src\dada-usb-power'
 if (-not $Compiler) { $Compiler = Join-Path $taskKit 'zig\zig-x86_64-windows-0.17.1\zig.exe' }
 if (-not $Linker) { $Linker = Join-Path $taskKit 'vs-linker\Contents\VC\Tools\Llvm\x64\bin\lld-link.exe' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $taskRoot 'artifacts\windows-usb-diag-arm64' }
@@ -77,9 +77,9 @@ $taskBinaryHashes = foreach ($taskBinary in $taskDriver,$taskCollector) {
     @{path=(Split-Path -Leaf $taskBinary); sha256=(Get-FileHash -LiteralPath $taskBinary).Hash.ToLowerInvariant()}
 }
 $taskGit = (Get-Command git.exe -ErrorAction Stop).Source
-$taskHead = & $taskGit -C (Join-Path $taskRoot 'sources\woa-oneplus-ace5-pro') rev-parse HEAD
+$taskHead = & $taskGit -C (Join-Path $taskRoot 'sources\woa-dada') rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot record source HEAD.' }
-$taskSourceStatus = @(& $taskGit -C (Join-Path $taskRoot 'sources\woa-oneplus-ace5-pro') status --porcelain)
+$taskSourceStatus = @(& $taskGit -C (Join-Path $taskRoot 'sources\woa-dada') status --porcelain)
 @{schemaVersion=1; builtAt=(Get-Date).ToString('o'); target='ARM64'; kmdfVersion='1.33'; entrySymbol='FxDriverEntry';
   sourceCommit=$taskHead; sourceDirty=($taskSourceStatus.Count -ne 0); sourceFiles=$taskSourceHashes;
   binaries=$taskBinaryHashes; compiler=$taskManifest;

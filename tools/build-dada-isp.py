@@ -72,7 +72,7 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
 
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-isp'
+    source = ROOT / 'sources/woa-dada/src/dada-isp'
     include = kit / 'Include/10.0.26100.0'
     sdk = (ROOT / 'environment/windows-driver-kit/sdk/c/Include/10.0.26100.0').resolve(strict=True)
     if not (sdk / 'shared/specstrings.h').is_file():

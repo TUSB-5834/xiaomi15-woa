@@ -7,7 +7,7 @@
   "status": "Windows 11 ARM64 on-device hardware validation passed on R49 UEFI (dada_haptics 26.11.27.2 + dada_keys 26.11.27.1 + dada_touch 26.11.27.1 + dada_audio 26.11.27.1): SPMI v7.2 PMIH0108 HAP530 DIRECT_PLAY, HID SimpleHapticsController (Page 0x0E), touchscreen tap/hold feedback, and physical key feedback verified with ErrorCount=0",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "607b34634baea32233fcee4c70eef6046b6a4825"
+    "woa-dada": "607b34634baea32233fcee4c70eef6046b6a4825"
   },
   "references": {
     "dadaMainlineLinuxHaptics": "reference/dada_linux/drivers/input/misc/qcom-pmih0108-haptics.c (commit 5bb1bb570e9b98b4443b3b00183e826c147c709e)",

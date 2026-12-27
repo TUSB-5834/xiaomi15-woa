@@ -32,8 +32,8 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
 
-    wwan_src = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-wwan'
-    modem_src = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-modem'
+    wwan_src = ROOT / 'sources/woa-dada/src/dada-wwan'
+    modem_src = ROOT / 'sources/woa-dada/src/dada-modem'
     include = kit / 'Include/10.0.26100.0'
     sdk = ROOT / 'environment/windows-driver-kit/sdk/c/Include/10.0.26100.0'
     kernel = kit / 'Lib/10.0.26100.0/km/arm64'

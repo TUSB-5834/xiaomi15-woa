@@ -30,7 +30,7 @@ def main():
     certificate = signed / 'dada-test.cer'
     if not verification['catalogSignatureVerified'] or sha(certificate) != verification['certificateSha256']:
         raise RuntimeError('Require the verified public diagnostic test certificate')
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-usb-power/diag_pe_bootstrap.c'
+    source = ROOT / 'sources/woa-dada/src/dada-usb-power/diag_pe_bootstrap.c'
     public = certificate.read_bytes()
     header = output / 'diag_bootstrap_cert.h'
     header.write_text('static const unsigned char DADA_DIAG_PUBLIC_CERT[] = {\n' +

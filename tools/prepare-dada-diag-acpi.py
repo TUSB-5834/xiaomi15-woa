@@ -25,7 +25,7 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
     firmware = ROOT / 'sources/uefi-sm8750-woa'
-    driver = ROOT / 'sources/woa-oneplus-ace5-pro'
+    driver = ROOT / 'sources/woa-dada'
     source = firmware / 'Platforms/Xiaomi/dadaPkg/AcpiTables/Dsdt.asl'
     candidate = driver / 'src/dada-usb-power/acpi/dada_usb_diag.asl'
     for repository, expected in ((firmware, UEFI_COMMIT), (driver, DRIVER_COMMIT)):

@@ -1,7 +1,7 @@
 # `qcdx8750` Official Driver Bundle vs. Open-Source `qcdxkm8750` KMD — Comprehensive Engineering Audit Report
 
 - **Target Proprietary Bundle:** `/home/night/AI/Codex/WOA/xiaomi15-woa/reference/Qualcomm_Adreno_DriVer/qcdx8750/` (**41 files on disk**: 36 `qcdx8750` `32.0.141.366` / `32.0.141.0` / `DX.50.35.00` artifacts + 5 `qcdx8480` `32.0.172.2` reference artifacts)
-- **Open-Source KMD & Tooling Baseline:** `/home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/` (`qcom-gpu/wddm/*`, `qcom-gpu/*`, `dada-accelerators/*`, `dada-display/*`) and `/home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/tools/qcdx_m3/` (`gsl_proxy.c`, `qcdx_vk_layer.c`)
+- **Open-Source KMD & Tooling Baseline:** `/home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/` (`qcom-gpu/wddm/*`, `qcom-gpu/*`, `dada-accelerators/*`, `dada-display/*`) and `/home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/tools/qcdx_m3/` (`gsl_proxy.c`, `qcdx_vk_layer.c`)
 - **Target Hardware & OS:** Xiaomi 15 (`dada`), Qualcomm Snapdragon 8 Elite (SM8750-AB / Adreno 830 R1, `chip_id = 0x44050001`, `QCT chipId = 0x70D500`, `rev_id = 0xD5000014`), Windows 11 ARM64
 - **Audit Mode:** Strictly read-only offline reverse engineering & decompilation (`pefile`, `capstone`, `llvm-objdump`, `rea`, `openssl`) cross-checked directly against open-source C/INF/headers. **Zero source files or reference binaries were modified.**
 
@@ -123,7 +123,7 @@ Every requested KMD file/interface (`qcdx_abi.h`, `qcdx_adapter_info.c` [`qcdx_q
 
 ### 3.1 `qcdxkm8750.sys` & User-Mode Tooling Files
 
-| File Path (relative to `sources/woa-oneplus-ace5-pro/src/` unless noted) | Lines | Requested Interface Mapping & Role | Audit Section(s) |
+| File Path (relative to `sources/woa-dada/src/` unless noted) | Lines | Requested Interface Mapping & Role | Audit Section(s) |
 |---|---:|---|---|
 | `qcom-gpu/wddm/qcdx_abi.h` | 1,087 | **`qcdx_abi.h`**: KMD↔UMD wire ABI (`1840B` `UMDRIVERPRIVATE`, `304B+76*(N-1)` `QCTALLOCATIONINFO`, `0xCCAABBEE` TLV, Escape IDs, `0xDD87`..`0xDD89` traces) | §4.2, §4.3, §4.4, §4.5 |
 | `qcom-gpu/wddm/qcdx_adapter.h` | 495 | Adapter, device, allocation, context, DPU, LTPO, DSPP, and trace ring state structures (`QCDX_ADAPTER`, `QCDX_ALLOCATION`, etc.) | §4.1, §4.4, §4.7 |
@@ -375,7 +375,7 @@ Every requested KMD file/interface (`qcdx_abi.h`, `qcdx_adapter_info.c` [`qcdx_q
 
 ## 5. Prioritized Actionable Remediation Roadmap (Strictly Advisory)
 
-> **Integrity Notice:** This audit is strictly read-only. Zero files under `sources/woa-oneplus-ace5-pro/src/` or `xiaomi15-woa/` were modified.
+> **Integrity Notice:** This audit is strictly read-only. Zero files under `sources/woa-dada/src/` or `xiaomi15-woa/` were modified.
 
 ### Tier 1 — Immediate / Low-Risk INF & ABI Alignment
 1. **Register `VulkanDriverName` & `OpenCLDriverName` in `qcdxkm8750.inf` (`F-01`, `F-13`):** Add `HKR,,VulkanDriverName` (e.g., `qcvk_icd_arm64x.json` path) and `HKR,,OpenCLDriverName` (`OpenCL_adreno.dll`) alongside `UserModeDriverName` in `[QcdxUmdRegistry]` (`qcdxkm8750.inf:37-41`) so inbox `vulkan-1.dll` and `System32\OpenCL.dll` discover Adreno Vulkan/OpenCL without registry hacks.

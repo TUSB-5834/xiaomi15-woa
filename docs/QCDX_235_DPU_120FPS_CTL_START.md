@@ -33,18 +33,18 @@ Systematic live-silicon instrumentation across `.231`–`.234` isolated **three 
 
 ## 2. Code Changes
 
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h`:
   - Added hot-reloadable `ULONG EnableFastDpuFlip;`.
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c`:
   - Hot-reloads `EnableFastDpuFlip` (`0` = legacy gated UEFI autorefresh 60 FPS, `1` = default on-demand `CTL_START` + `!active` 120 FPS, `2` = immediate latch) in `QcdxReloadGpuThermalConfig()`.
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_dpu.c`:
   - Added `DpuSetTimerExact()` (`EXT_SET_PARAMETERS.NoWakeTolerance = 0`) for all 11 `ExSetTimer` calls.
   - Moved hardware TE edge polling (`Intf + 0x804 & 8` → `TeCounter++`) before `AdvanceTransaction()` in `DpuTimerPoll()`.
   - Saved `d->OrigAutoRefresh` (`0x80000001`) at init and restored it on `FallbackToGopOnError()` / shutdown / mode `0`.
   - When `EnableFastDpuFlip != 0`, clears `INTF_TEAR_AUTOREFRESH_CONFIG` bit 31, programs shadow SSPP/LM + `CTL_FLUSH` + `CTL_START (+0x1C = 1)` during blanking (`!active`) without gating `0x288`/`0x2B4`, and completes on `flushed && !active && (teDelta > 0 || frameDelta > 0)` (also issues `CTL_START` on overlay/cursor timeout recovery flushes).
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c`:
   - Calls `QcdxDpuWork(a)` at the top of `QcdxDisplayWorker()` before slower background ticks (`LTPO`/`Color`/`DP` polling).
-- `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf`:
+- `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf`:
   - Bumped `DriverVer=12/16/2026,32.0.8750.235` and added default `HKR,Parameters,EnableFastDpuFlip,0x00010003,1`.
 
 ## 3. Live Silicon Verification Results (Xiaomi 15, `.235`)

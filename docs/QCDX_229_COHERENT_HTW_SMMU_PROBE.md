@@ -34,13 +34,13 @@ GPU-HTW : tcr=0x00803519 actlr=0x00000003 cohHtw=1 skipFlush=1 dline=64 skipCnt=
 
 | 文件 | 变更内容 |
 | --- | --- |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h` | 新增 `SmmuIdr0/1/2`、`SmmuTcr`、`EnableCoherentHtw`、`CoherentHtwActive`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | 记录 `IDR0..2`；当 `IDR0.CTTW == 1` 且 `EnableCoherentHtw != 0` 时，将 `CB0_TCR` 设为 `0x00803519`（`EnableCoherentHtw=1`, `SH0=ISH, ORGN0=WBWA, IRGN0=WBWA`，对齐 Linux `arm-smmu`）或 `0x00802519`（`EnableCoherentHtw=2`, `SH0=OSH`）；若 `CTTW == 0` 自动保持 `0x00803419`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h` | 新增 `SkipPtCacheFlush`、`PtCacheLineBytes`、`SchedPtFlushSkipCnt`、`SchedPtFlushLinesCnt`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c` | 将整页 16B 步长 `QcdxFlushPageTable`（256 条 `dc cvac`）升级为精准区间 `QcdxFlushPageTableRange(a, table, startSlot, slotCount, forceFlush)`：非跳过模式按 `CTR_EL0`（64B）只刷修改区间（覆盖 `PTE_CONT` 清理边界）；在 `CoherentHtwActive && SkipPtCacheFlush` 时仅发 `dsb ishst`（**0 条 `dc cvac`**）。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | 读取 `CTR_EL0` `DminLine`、`EnableCoherentHtw`（默认 `1`），默认启用 `SkipPtCacheFlush=1`（严格由硬件 `SMMU_IDR0.CTTW=1` 自动门控）并在 `QcdxReloadGpuThermalConfig()` 支持运行时热重载。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c` | 扩展 `QCT_ESCAPE_DADA_SCHED_STATS`（`+80B` `ext[12..19]`）上报 SMMU `IDR0..2`、`TCR`、`ACTLR`、Coherent HTW 状态及刷缓存计数。 |
-| `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 版本升级至 `32.0.8750.229`，新增默认 `EnableCoherentHtw=1` 与 `SkipPtCacheFlush=1`（`NOCLOBBER`）。 |
+| `sources/woa-dada/src/qcom-gpu/gpu.h` | 新增 `SmmuIdr0/1/2`、`SmmuTcr`、`EnableCoherentHtw`、`CoherentHtwActive`。 |
+| `sources/woa-dada/src/qcom-gpu/mmu.c` | 记录 `IDR0..2`；当 `IDR0.CTTW == 1` 且 `EnableCoherentHtw != 0` 时，将 `CB0_TCR` 设为 `0x00803519`（`EnableCoherentHtw=1`, `SH0=ISH, ORGN0=WBWA, IRGN0=WBWA`，对齐 Linux `arm-smmu`）或 `0x00802519`（`EnableCoherentHtw=2`, `SH0=OSH`）；若 `CTTW == 0` 自动保持 `0x00803419`。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h` | 新增 `SkipPtCacheFlush`、`PtCacheLineBytes`、`SchedPtFlushSkipCnt`、`SchedPtFlushLinesCnt`。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_memory.c` | 将整页 16B 步长 `QcdxFlushPageTable`（256 条 `dc cvac`）升级为精准区间 `QcdxFlushPageTableRange(a, table, startSlot, slotCount, forceFlush)`：非跳过模式按 `CTR_EL0`（64B）只刷修改区间（覆盖 `PTE_CONT` 清理边界）；在 `CoherentHtwActive && SkipPtCacheFlush` 时仅发 `dsb ishst`（**0 条 `dc cvac`**）。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c` | 读取 `CTR_EL0` `DminLine`、`EnableCoherentHtw`（默认 `1`），默认启用 `SkipPtCacheFlush=1`（严格由硬件 `SMMU_IDR0.CTTW=1` 自动门控）并在 `QcdxReloadGpuThermalConfig()` 支持运行时热重载。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_escape.c` | 扩展 `QCT_ESCAPE_DADA_SCHED_STATS`（`+80B` `ext[12..19]`）上报 SMMU `IDR0..2`、`TCR`、`ACTLR`、Coherent HTW 状态及刷缓存计数。 |
+| `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf` | 版本升级至 `32.0.8750.229`，新增默认 `EnableCoherentHtw=1` 与 `SkipPtCacheFlush=1`（`NOCLOBBER`）。 |
 | `tools/qcdx_m3/qcdx_trace_dump.c` | 扩展 `g_sched.ext[20]` 并打印 `GPU-SMMU` 与 `GPU-HTW` 诊断行。 |
 
 ---

@@ -28,7 +28,7 @@
 | --- | --- | --- | --- |
 | `.`（主仓库 `xiaomi15-woa`） | 构建/签名/校验/系统打包/Windows 运维脚本与验证回执 | `night/dada-fix` | 存放 `tools/`、`tools/windows11/`、`docs/` 及各模块 `*-validation.json` |
 | `sources/uefi-sm8750-woa` | 小米 15 独立 EDK2/Project Mu UEFI 固件 | `night/dada-fix` | 平台代码位于 `Platforms/Xiaomi/dadaPkg`（当前稳定启动镜像为 **R49**） |
-| `sources/woa-oneplus-ace5-pro` | Windows ARM64 原生内核驱动、UMDF 扩展驱动与用户态服务源码 | `night/dada-fix` | 包含 `dada-touch`、`qcom-wlan`、`dada-bluetooth`、`dada-battery`、`dada-keys`、`dada-cpupwr`、`dada-display`、`dada-sensors`、`dada-audio`、`dada-haptics`、`dada-nfc` 等模块 |
+| `sources/woa-dada` | Windows ARM64 原生内核驱动、UMDF 扩展驱动与用户态服务源码 | `night/dada-fix` | 包含 `dada-touch`、`qcom-wlan`、`dada-bluetooth`、`dada-battery`、`dada-keys`、`dada-cpupwr`、`dada-display`、`dada-sensors`、`dada-audio`、`dada-haptics`、`dada-nfc` 等模块 |
 
 新成员首次克隆并对齐开发分支命令：
 
@@ -37,7 +37,7 @@ git clone --recurse-submodules https://github.com/TUSB-5834/xiaomi15-woa.git
 cd xiaomi15-woa
 git switch night/dada-fix
 git submodule update --init --recursive
-git -C sources/woa-oneplus-ace5-pro switch night/dada-fix
+git -C sources/woa-dada switch night/dada-fix
 git -C sources/uefi-sm8750-woa switch night/dada-fix
 ```
 
@@ -158,7 +158,7 @@ git -C sources/uefi-sm8750-woa switch night/dada-fix
 ```mermaid
 flowchart TD
     subgraph Host["Linux x86_64 开发主机 (Ubuntu 24.04 / WSL2)"]
-        A["修改源码<br/>UEFI: sources/uefi-sm8750-woa<br/>驱动: sources/woa-oneplus-ace5-pro"] --> B["运行主机单元测试<br/>Clang 18 ASan + UBSan<br/>tools/test-dada-*.py"]
+        A["修改源码<br/>UEFI: sources/uefi-sm8750-woa<br/>驱动: sources/woa-dada"] --> B["运行主机单元测试<br/>Clang 18 ASan + UBSan<br/>tools/test-dada-*.py"]
         B --> C["子模块 git commit<br/>保证 sourceDirty == False"]
         C --> D1["UEFI 构建<br/>./tools/build-dada.sh rN<br/>+ verify-dada-*-boot.py"]
         C --> D2["驱动交叉编译 + 签名<br/>build-dada-*.py (Clang 18 + lld-link-18)<br/>sign-dada-*.py (osslsigncode + .cat)"]
@@ -239,7 +239,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 1. **VFS 大小写无关头文件映射（`sdk-overlay.json`）**：Windows 代码常混写 `<ntddk.h>` / `<Ntddk.h>`，而 Linux ext4 区分大小写。构建脚本自动扫描 SDK/WDK 目录生成 Clang `-ivfsoverlay sdk-overlay.json`，无需改动源码大小写。
 2. **按导出符号名生成原生导入库（`ntoskrnl-native.lib`）**：[`tools/native_kernel_imports.py`](../tools/native_kernel_imports.py) 读取基准 ARM64 `ntoskrnl.exe` 的导出表名称生成 `.def` 并调用 `llvm-dlltool-18 -m arm64` 生成纯符号名导入库（避免部分 WDK `.lib` 含 ARM64EC 混合桩符号导致 `lld-link-18` 报错），同时剥离多余 `.impcall` 节。
 3. **必须保留 `/tsaware:no` 链接参数**：实机验证确认 Windows 11 ARM64 内核加载器会**直接拒绝加载带有 `IMAGE_DLLCHARACTERISTICS_TERMINAL_SERVER_AWARE` (`0x8000`) 标志的 `/subsystem:native` `.sys` 驱动**！所有内核驱动必须传 `/tsaware:no`。
-4. **先做 Linux 主机 ASan + UBSan 单元测试，再提交子模块构建**：协议编解码、状态机、寄存器序列、SMMU 页表/槽位保护与边界条件均抽离为纯 C 核心模块，在主机上用 `clang-18 -fsanitize=address,undefined` 先跑通 `tools/test-dada-*.py`；随后在 `sources/woa-oneplus-ace5-pro` 提交（保证 `sourceDirty: false`）再执行正式 ARM64 编译与签名。
+4. **先做 Linux 主机 ASan + UBSan 单元测试，再提交子模块构建**：协议编解码、状态机、寄存器序列、SMMU 页表/槽位保护与边界条件均抽离为纯 C 核心模块，在主机上用 `clang-18 -fsanitize=address,undefined` 先跑通 `tools/test-dada-*.py`；随后在 `sources/woa-dada` 提交（保证 `sourceDirty: false`）再执行正式 ARM64 编译与签名。
 
 ### 5.2 全量 11 大驱动模块与依赖速查表
 
@@ -247,7 +247,7 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 > 1. **`dada_touch` 是全局 SMMU Broker**：独占映射 `0x15000000` Apps SMMU 全局寄存器，除了驱动触摸屏外，还通过内核态 IOCTL 向 **`dada_wlan`**（PCIe SMMU）、**`dada_sensors`**（`cb@3` FastRPC SMMU）和 **`dada_audio`**（`cb@1` AudioReach SMMU）提供受保护的 SMR/S2CR 编程接口。**任何时候必须最先安装并启动 `dada_touch`！**
 > 2. **`dada_sensors` 是 ADSP 生命周期与音频 GLINK 宿主**：在 Windows `PASSIVE_LEVEL` 从 `C:\ProgramData\Dada\Sensors\adsp` 拉起本机 ADSP PAS，并向 **`dada_audio`** 提供 `adsp_apps` GLINK 内核态 GPR 收发代理。**安装和使用 `dada_audio` 前，必须先安装并正常运行 `dada_sensors`！**
 
-| 安装顺序 | 模块名 | 源码目录 (`sources/woa-oneplus-ace5-pro/`) | 硬件 ID / 枚举方式 | 主机测试脚本 (`tools/`) | ARM64 构建与签名脚本 (`tools/`) | Windows 端安装 / 验收 / 回滚脚本 (`tools/windows11/`) |
+| 安装顺序 | 模块名 | 源码目录 (`sources/woa-dada/`) | 硬件 ID / 枚举方式 | 主机测试脚本 (`tools/`) | ARM64 构建与签名脚本 (`tools/`) | Windows 端安装 / 验收 / 回滚脚本 (`tools/windows11/`) |
 | --- | --- | --- | --- | --- | --- | --- |
 | **1 (底座)** | **触摸 + SMMU Broker** (`dada_touch`) | `src/dada-touch` | `ACPI\DAD3910` (UEFI DSDT) | `test-dada-touch.py` | `build-dada-touch.py`<br/>`sign-dada-touch.py` | 随镜像预装或 `pnputil /add-driver ... /install` |
 | **2** | **Wi-Fi 7 网卡** (`dada_wlan`) | `src/qcom-wlan` | `ACPI\DADW7861` (需 `dada_touch` + 7 个本机固件) | — | `build-dada-wlan.py`<br/>`sign-dada-wlan.py`<br/>`build-dada-wlan-helpers.py` | 随镜像预装 + `finish-wlan.cmd` |
@@ -268,8 +268,8 @@ fastboot boot artifacts/dada-woa-r50/boot.img
 python3 tools/test-dada-audio.py --output artifacts/audio-host-tests-dev1
 
 # 2. 在驱动子仓库提交干净 Commit（构建脚本检查工作区干净状态）
-git -C sources/woa-oneplus-ace5-pro status
-git -C sources/woa-oneplus-ace5-pro commit -am "dada-audio: <改动说明>"
+git -C sources/woa-dada status
+git -C sources/woa-dada commit -am "dada-audio: <改动说明>"
 
 # 3. 交叉编译 Windows ARM64 原生驱动包
 python3 tools/build-dada-audio.py \

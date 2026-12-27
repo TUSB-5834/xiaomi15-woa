@@ -8,17 +8,17 @@
 
 ## 1. 总体架构与仓库模块划分
 
-全部改动严格限定于独立开发仓库 `xiaomi15-woa-qcom-adreno`（分支 `feat/dada-qcom-adreno`）及其子仓库 `sources/woa-oneplus-ace5-pro`（分支 `feat/dada-qcom-adreno`），**不触碰只读基线仓库 `xiaomi15-woa` 及受保护驱动文件**。
+全部改动严格限定于独立开发仓库 `xiaomi15-woa-qcom-adreno`（分支 `feat/dada-qcom-adreno`）及其子仓库 `sources/woa-dada`（分支 `feat/dada-qcom-adreno`），**不触碰只读基线仓库 `xiaomi15-woa` 及受保护驱动文件**。
 
 | 层级 | 文件 / 路径 | 职责说明 |
 | --- | --- | --- |
-| 开源 WDDM KMD 核心 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | WDDM 2.9 驱动入口、服务注册表参数加载、`QcdxEnsureUmdRegistryDefaults`、`CmRegisterCallbackEx` 32 位 WoW64 注册表透明重定向、`QcdxVsyncWorker`、`QcdxDisplayWorker` |
-| 适配器与 ABI 上报 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
-| 内存与 SMMU 页表 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
-| 提交与调度器 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
-| 显示与 DPU 路径 | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP），以及小米 15 DSI OLED 面板开关屏（`DadaPanelPower` `0x28`/`0x29`）与原生 Windows 亮度接口（`DXGK_BRIGHTNESS_INTERFACE`） |
-| 调试 Escape | `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
-| 驱动 INF | `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.81`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫、24–120 Hz 多刷新率与 LTPO 10/1 Hz 自动降频、按刷新率保位类 DC 调光/HBM 以及 SM8750 DPU12 DSPP 全硬件色彩管线（`REG_DMA v3.0 / LUTDMA` + `GAMUT v4.3` 17×17×17 3D LUT + `PCC v6.0` + `GC v2.0` + `PP Dither`），`NOCLOBBER` 保护升级不覆写注册表参数） |
+| 开源 WDDM KMD 核心 | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c` | WDDM 2.9 驱动入口、服务注册表参数加载、`QcdxEnsureUmdRegistryDefaults`、`CmRegisterCallbackEx` 32 位 WoW64 注册表透明重定向、`QcdxVsyncWorker`、`QcdxDisplayWorker` |
+| 适配器与 ABI 上报 | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c`<br>`sources/woa-dada/src/qcom-gpu/wddm/qcdx_abi.h` | `DxgkDdiQueryAdapterInfo`、`1840B` `UMDRIVERPRIVATE`、`400B` MPO、Segment 1/2 布局、39-bit SMMU 能力上报 |
+| 内存与 SMMU 页表 | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_memory.c`<br>`sources/woa-dada/src/qcom-gpu/mmu.c` | `QCTALLOCATIONINFO` 解析、`OpenAllocation` 回写、`FlagsWddm2` 缓存标志、`QcdxGpuPte`、ARM64 显式 `dc cvac` 页表刷写 |
+| 提交与调度器 | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_scheduler.c`<br>`sources/woa-dada/src/qcom-gpu/gpu.c` | `0xCCAABBEE -> 0xFADCAB02 -> 0xCCCC0001` IB1 链式提交、跨进程 `TTBR0` 切换与 TLB 刷新、Gen8 跨 API `PREA` 寄存器隔离、DIRQL Fence |
+| 显示与 DPU 路径 | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c`<br>`sources/woa-dada/src/qcom-gpu/wddm/qcdx_dpu.c` | SM8750 DPU 12.0 原生零拷贝 120 Hz TE 直扫（支持线性 `mode=1` 与全链路 UBWC 5.0 硬件解压直扫 `mode=2`，异常自动回退 UEFI GOP），以及小米 15 DSI OLED 面板开关屏（`DadaPanelPower` `0x28`/`0x29`）与原生 Windows 亮度接口（`DXGK_BRIGHTNESS_INTERFACE`） |
+| 调试 Escape | `sources/woa-dada/src/qcom-gpu/wddm/qcdx_escape.c`<br>`tools/qcdx_m3/qcdx_trace_dump.c` | `0xDD87` 环形 trace 读取工具 `QcdxTraceDump.exe`（实时查看频率、fault、分配、提交、DPU 状态） |
+| 驱动 INF | `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf` | 当前最新已验证版本：`31.0.8750.81`（匹配 `ACPI\QCOM0F36` / `ACPI\DADG0830`，完整注册 64/32 位 UMD、默认开启 DPU12 120 Hz 直扫、支持原生 UBWC 5.0 全链路直扫、24–120 Hz 多刷新率与 LTPO 10/1 Hz 自动降频、按刷新率保位类 DC 调光/HBM 以及 SM8750 DPU12 DSPP 全硬件色彩管线（`REG_DMA v3.0 / LUTDMA` + `GAMUT v4.3` 17×17×17 3D LUT + `PCC v6.0` + `GC v2.0` + `PP Dither`），`NOCLOBBER` 保护升级不覆写注册表参数） |
 | GSL 转发代理 | `tools/qcdx_m3/gsl_proxy.c` | 开源 ARM64 / x64 `libgsluser.dll` 代理，完整转发 228 个导出至原装 `libgsluser_qcom.dll`，仅在内存中修复 6 处 ABI/GSL 兼容问题 |
 | Vulkan 隐式兼容层 | `tools/qcdx_m3/qcdx_vk_layer.c` | 为缺失的 `vkCmd*EXT` 扩展命令提供安全空桩、并对重复枚举的同一 Adreno 830 物理设备去重 |
 | 构建、签名与校验 | `tools/package-qcdxkm8750-m3.py`<br>`tools/check_qcdxkm8750.py` | 一键编译 `qcdxkm8750.sys`、测试签名 `.cat`、打包官方未改动 Vulkan DLL + 代理层、执行 C17 ABI / 静态不变量 / PE 完整性检查 |
@@ -267,7 +267,7 @@
 ### 阶段十五：对齐小米 15 安卓实机的 GPU 温控/能效深度优化（`5.5 MiB` GPU LLCC + GMU CLX + `105°C step_wise` + `160 MHz` 空闲底频 + `QcdxGpuMon.exe` 全遥测，`31.0.8750.82` → `31.0.8750.84`）
 - **问题与安卓实机基线对比**：
   - 用户反馈 Windows 下烤机比安卓更快掉到 `660 MHz` 以下。通过 ADB 在小米 15 Android HyperOS 实机抓取 `msm_kgsl.ko`、设备树 `qcom,gpu-pwrlevels-2`（bin `0xe8 = 232`）与 **75 秒 3DMark Wild Life Extreme 实时曲线**：
-    - 确认 Windows [`perf-table.h`](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/perf-table.h) 14 档频点/电压角/ACD 与安卓完全一致，`tsens2` 传感器 `1..8`（`0x0C22A000 + 0xA4..0xC0`）精确对应 `gpuss0..gpuss7`；
+    - 确认 Windows [`perf-table.h`](../sources/woa-dada/src/qcom-gpu/perf-table.h) 14 档频点/电压角/ACD 与安卓完全一致，`tsens2` 传感器 `1..8`（`0x0C22A000 + 0xA4..0xC0`）精确对应 `gpuss0..gpuss7`；
     - 实证安卓跑 3DMark 同样 4 秒冲上 `100.4°C`，但安卓 `thermal_zone23..30` 采用 **`step_wise`（目标 `105.0°C`）** 逐档微调，在 `103.5–105.8°C` / `12.3–14.5 W` 稳态下持续维持 `967–1050 MHz`；而原 Windows `policy.h` 从 `94°C` 即开始砍频、`104°C` 直接砍到 `660 MHz` 且跳过 `1050/900 MHz`；
     - 同时定位到 Windows 端 4 处同频功耗高出 `2–3 W` 的底层差异：空闲托底 `342 MHz`（且导致 `QcdxWorker` 空闲时 50 Hz 持续唤醒）、`power.c` 对无关 LPASS 轨 `lcx.lvl`/`lmx.lvl` 常驻投 `MAXULONG`、未激活 SM8750 `5.5 MiB` GPU LLCC 系统缓存、未开启 GMU CLX（Feature 21）与 AO HWCG（`0x23B09 = 0x20000`）。
 - **核心改动（`31.0.8750.82` → `31.0.8750.84`，均严格 `#ifdef QCDX_KM_8750` 隔离，零改动 `dada_adreno`）**：

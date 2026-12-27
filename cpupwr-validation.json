@@ -8,7 +8,7 @@
   "driverModel": "WDM primitive boot PEP",
   "bootLabel": "r45",
   "bootImageSha256": "fb67540d0b49e7d7b87ee5c6247cd5dbc310607451fed8f6be4bacc34c8040c2",
-  "reference": "sources/woa-oneplus-ace5-pro/src/qcom-cpupwr",
+  "reference": "sources/woa-dada/src/qcom-cpupwr",
   "baseline": {
     "smbiosMaximumMhz": 1997,
     "smbiosCurrentMhz": 1997,

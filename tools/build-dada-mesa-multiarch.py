@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DRIVER = ROOT / 'sources/woa-oneplus-ace5-pro'
+DRIVER = ROOT / 'sources/woa-dada'
 MESA_SHA = 'bce5f7fbebb934373b86c999a064d52fb5065878dc57f287f95346648ec832e9'
 MESA_REV = '96cb43121031992b85767f9c1be8f3f48e22b1d2'
 

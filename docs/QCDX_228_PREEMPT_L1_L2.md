@@ -28,13 +28,13 @@
 
 | 文件 | 变更内容 |
 | --- | --- |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/preempt-protocol.h` | 新增 `GPU_MARKER_IB1LIST_START/END (0x0D/0x0E)`、`GPU_MARKER_RM8_PGMEM_OFF (0x24)`、`GPU_MARKER_IFPC_ENABLE/DISABLE (0x100/0x101)`，以及纯函数 `GpuSelectPreemptLevelPure()` / `GpuUseIb1ListMarkerPure()`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h` | `GPU` 结构体新增 `PreemptLastTimeoutLevelSt`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c` | `PreemptTriggerDirql` 恢复真实 `PreemptLevel=1 (0x141)` / `2 (0x181)` 及 `3`（RB3 L1 + RB0..2 L0 混合）；`SubmitRootBatchMultiRing` 增加 `RM8_PGMEM_OFF` 与配对 `IFPC_ENABLE`；`PreemptTimeoutDirql` 采集 `0x8CB`；ring 空间余量 `420 -> 440`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c` | 支持 `PreemptLevel` `0..3`、`EnableIb1ListMarker` `0..2`，默认启用 `PreemptLevel=1`（Gen8 L1），并在 `QcdxReloadGpuThermalConfig()` 中支持**运行时免重启热重载**。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c` | `PreemptLevel=1/2` 上报 `PRIMITIVE_BOUNDARY` + `DISPATCH_BOUNDARY`，`PreemptLevel=3` 上报 `DMA_BUFFER_BOUNDARY` + `DISPATCH_BOUNDARY`。 |
-| `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c` | 对齐抢占粒度上报，并在 `reserved[31:16]` 暴露 `PreemptLastTimeoutLevelSt (0x8CB)`。 |
-| `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf` | 版本号升级至 `32.0.8750.228`，新增默认 `PreemptLevel=1`（`NOCLOBBER`）。 |
+| `sources/woa-dada/src/qcom-gpu/preempt-protocol.h` | 新增 `GPU_MARKER_IB1LIST_START/END (0x0D/0x0E)`、`GPU_MARKER_RM8_PGMEM_OFF (0x24)`、`GPU_MARKER_IFPC_ENABLE/DISABLE (0x100/0x101)`，以及纯函数 `GpuSelectPreemptLevelPure()` / `GpuUseIb1ListMarkerPure()`。 |
+| `sources/woa-dada/src/qcom-gpu/gpu.h` | `GPU` 结构体新增 `PreemptLastTimeoutLevelSt`。 |
+| `sources/woa-dada/src/qcom-gpu/gpu.c` | `PreemptTriggerDirql` 恢复真实 `PreemptLevel=1 (0x141)` / `2 (0x181)` 及 `3`（RB3 L1 + RB0..2 L0 混合）；`SubmitRootBatchMultiRing` 增加 `RM8_PGMEM_OFF` 与配对 `IFPC_ENABLE`；`PreemptTimeoutDirql` 采集 `0x8CB`；ring 空间余量 `420 -> 440`。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c` | 支持 `PreemptLevel` `0..3`、`EnableIb1ListMarker` `0..2`，默认启用 `PreemptLevel=1`（Gen8 L1），并在 `QcdxReloadGpuThermalConfig()` 中支持**运行时免重启热重载**。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c` | `PreemptLevel=1/2` 上报 `PRIMITIVE_BOUNDARY` + `DISPATCH_BOUNDARY`，`PreemptLevel=3` 上报 `DMA_BUFFER_BOUNDARY` + `DISPATCH_BOUNDARY`。 |
+| `sources/woa-dada/src/qcom-gpu/wddm/qcdx_escape.c` | 对齐抢占粒度上报，并在 `reserved[31:16]` 暴露 `PreemptLastTimeoutLevelSt (0x8CB)`。 |
+| `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf` | 版本号升级至 `32.0.8750.228`，新增默认 `PreemptLevel=1`（`NOCLOBBER`）。 |
 | `tools/qcdx_preempt_test.c` | 补充 `GpuBuildPreemptCntl`（`0x001`/`0x141`/`0x181`）、`GPU_MARKER_*`、`GpuSelectPreemptLevelPure`、`GpuUseIb1ListMarkerPure` 主机 ASan/UBSan 单元测试（`ALL PASS`）。 |
 
 ---

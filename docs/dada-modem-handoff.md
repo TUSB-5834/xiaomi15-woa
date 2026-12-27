@@ -15,7 +15,7 @@ All three repositories track branch **`night/dada-fix`**:
   - `tools/windows11/install-modem.ps1`, `rollback-modem.ps1`, `read-modem.ps1` — Modem driver & service deployment/diagnostics
   - `tools/windows11/install-wwan.ps1`, `rollback-wwan.ps1`, `connect-5g.ps1` — 5G NIC deployment and one-click `DPM/WDA/WDS` + IP/DNS/route bringup
   - `docs/dada-modem-handoff.md` — This handoff guide
-- **Driver submodule (`sources/woa-oneplus-ace5-pro`)**:
+- **Driver submodule (`sources/woa-dada`)**:
   - `src/dada-modem/abi.h` — Shared IOCTL, snapshot, IPA, and QTEE ABI
   - `src/dada-modem/modem.h` — Hardware constants verified against stock `live.dtb` & Linux SM8750 drivers
   - `src/dada-modem/driver.c` — KMDF 1.33 entry, `\\.\DadaModem` device & IOCTL dispatcher (lazy init at boot)

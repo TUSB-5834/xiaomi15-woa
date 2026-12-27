@@ -9,12 +9,12 @@
 
 ## 2. `.242` 实现方案
 修改文件：
-- [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/policy.h)
-- [gpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h)
-- [gmu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gmu.c)
-- [qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c)
-- [qcdx_escape.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c)
-- [qcdxkm8750.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf)
+- [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/policy.h)
+- [gpu.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gpu.h)
+- [gmu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gmu.c)
+- [qcdx_miniport.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c)
+- [qcdx_escape.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_escape.c)
+- [qcdxkm8750.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf)
 
 ### 2.1 智能目标负载比例调频（`GpuSmartDemand8750`）
 - 在 `GovernLocked()` 维护 4 抽头整数 EWMA 平滑利用率 `SmoothUtilPct = (smooth * 3 + util + 2) / 4`（桌面彻底空闲 `!active && util <= 2` 时立即清零，保证桌面秒降 `160 MHz`）。

@@ -52,8 +52,8 @@ def main():
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
 
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-power'
-    mca_source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-usb-power'
+    source = ROOT / 'sources/woa-dada/src/dada-power'
+    mca_source = ROOT / 'sources/woa-dada/src/dada-usb-power'
     include = kit / 'Include/10.0.26100.0'
     sdk = ROOT / 'environment/windows-driver-kit/sdk/c/Include/10.0.26100.0'
     if not (sdk / 'shared/specstrings.h').is_file():

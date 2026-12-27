@@ -18,10 +18,10 @@ Because `CreateProcess` reserves `[0x10000 .. 4 GiB)` in VidMm for GMEM (`[0x040
 
 ## Implementation
 
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h`: Added hot-reloadable `ULONG EnableGpuSvm` field to `QCDX_ADAPTER`.
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c`: Loaded `EnableGpuSvm` in `QcdxReloadGpuThermalConfig` (`0` = non-SVM `49`, `1` = 47-bit 1:1 SVM `47` default in `.239`, `2` = experimental 48-bit upper aperture `48`).
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c`: Selected `gpuVaMode` in `QueryAdapterInfo(DXGKQAITYPE_UMDRIVERPRIVATE)` gated on `QcdxVa48Active(a) && a->EnableGpuSvm != 0u && !IoIs32bitProcess(NULL)`.
-- `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf`: Bumped to `32.0.8750.239` and added `HKR,Parameters,EnableGpuSvm,0x00010003,1`.
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h`: Added hot-reloadable `ULONG EnableGpuSvm` field to `QCDX_ADAPTER`.
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c`: Loaded `EnableGpuSvm` in `QcdxReloadGpuThermalConfig` (`0` = non-SVM `49`, `1` = 47-bit 1:1 SVM `47` default in `.239`, `2` = experimental 48-bit upper aperture `48`).
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c`: Selected `gpuVaMode` in `QueryAdapterInfo(DXGKQAITYPE_UMDRIVERPRIVATE)` gated on `QcdxVa48Active(a) && a->EnableGpuSvm != 0u && !IoIs32bitProcess(NULL)`.
+- `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf`: Bumped to `32.0.8750.239` and added `HKR,Parameters,EnableGpuSvm,0x00010003,1`.
 
 ## Live Verification (Xiaomi 15 / SM8750-AB / Windows 11 ARM64 `26300.9974`)
 

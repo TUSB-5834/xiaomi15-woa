@@ -4,14 +4,14 @@
 启用 `qcdxkm8750 .242`（智能 DVFS + CPU/GPU 共享热预算）与官方原神 DX11 配置后，GPU 温度已从 `108°C` 降至 `87~93°C`、GPU 稳在 `660 MHz`，但原神出现约每 4 秒一次的 **55 ↔ 30 FPS 锯齿跳帧**。
 
 通过 500 ms 同步采样 GPU 温度/负载与 Oryon Prime 核心（`0,6 / 0,7`）`% Processor Performance` 抓到精确根因：
-- 旧版 [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/policy.h) 仅有 5 档（`0..4`），在 `96°C`（Band 3，Prime `2438.4 MHz` = 56.4% / Perf `2400 MHz`）之上**直接以 `99.0°C` 触发 `SM_COOLING_BAND_EMERGENCY`（Band 4）**：
+- 旧版 [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/policy.h) 仅有 5 档（`0..4`），在 `96°C`（Band 3，Prime `2438.4 MHz` = 56.4% / Perf `2400 MHz`）之上**直接以 `99.0°C` 触发 `SM_COOLING_BAND_EMERGENCY`（Band 4）**：
   - Prime 核心从 **`2438.4 MHz (56%)`** 断崖暴跌至 **`1017.6 MHz (23.0%)`**；
   - Perf 核心从 **`2400 MHz`** 断崖暴跌至 **`384 MHz`**；
-  - 同时 [ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/ddr.c#L291-L294) 将 DDR/LLCC 一并砍回 **Tier 0 地板频点**；
+  - 同时 [ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/ddr.c#L291-L294) 将 DDR/LLCC 一并砍回 **Tier 0 地板频点**；
   - 且滞回区间长达 **14°C**（必须等温度一路跌到 `<= 85.0°C` 才解锁），导致约 2 秒全程锁死在 30 FPS，降温破 `85°C` 后瞬间弹回 55 FPS，2 秒后再次撞 `99°C` 循环往复。
 
 ## 2. 修复方案（8 档平滑阶梯 `0..7`）
-修改 [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/policy.h)、[policy_test.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/tests/policy_test.c) 与 [dada_cpupwr.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/dada_cpupwr.inf)（版本 `26.12.17.1`）：
+修改 [policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/policy.h)、[policy_test.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/tests/policy_test.c) 与 [dada_cpupwr.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/dada_cpupwr.inf)（版本 `26.12.17.1`）：
 
 | 档位 | 触发温度 | 恢复温度 | Domain 0 (Perf) 上限 | Domain 1 (Prime) 上限 | DDR 行为 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -62,9 +62,9 @@ powercfg /setactive SCHEME_CURRENT
 
 ## 6. `26.12.17.2`：Prime 协同升频与 DDR/LLCC 游戏档位解锁
 在 `26.12.17.1` 基础上追加两项 CPU/内存协同优化：
-1. **Prime 核（Domain 1）响应 Windows `desired` 升频**（[policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/policy.h#L104-L116)）：
+1. **Prime 核（Domain 1）响应 Windows `desired` 升频**（[policy.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/policy.h#L104-L116)）：
    - 当 Prime 核负载 `>= 40%` 且 Windows PPM 请求更高 `desired` 频点时，允许平滑响应（仍严格受 `2x/tick` 硬件爬坡率与温控上限约束；`< 40%` 轻负载仍保持低频省电）。
-2. **DDR/LLCC 游戏负载档位放宽**（[ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/ddr.c#L300-L315)）：
+2. **DDR/LLCC 游戏负载档位放宽**（[ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/ddr.c#L300-L315)）：
    - 旧阈值要求 `a1 >= 14 && b1 >= 80`（Prime 必须 `>= 4.20 GHz`）才能进入 `Tier 4`（8533 MT/s + LLCC `1211 MHz`），导致温控稳态游戏全程无法触发；
    - 新阈值在 `(b1 >= 75 && a1 >= 4) || (b0 >= 75 && a0 >= 8)` 时即可进入 `Tier 4`（LLCC 1211 MHz），`a0 >= 10 || a1 >= 6 || b0 >= 50 || b1 >= 45` 保持 `Tier 3`（8533 MT/s + LLCC 1066 MHz），降低 Prism 转译代码与场景访问延迟；桌面空闲/息屏/紧急温控行为不变。
 - `tests/policy_test.c` 全量通过；已签名 `dada_cpupwr.sys` SHA-256：`e73c3f2e509b538a63a45891ccf3f7fdee2bb8059925d2985ca51112d2608f27`。
@@ -83,7 +83,7 @@ powercfg /setactive SCHEME_CURRENT
   - 因 17 条 `WRITE(10)` 丢失，重启后系统日志记录 `Ntfs ID=98` 且 `fsutil dirty query C:` 返回 `Volume - C: is Dirty`，建议下次重启安排 `chkdsk C: /f` 清理。
 
 ## 8. `26.12.17.3`：自动 DDR/LLCC 档位封顶 `Tier 3` 加固
-- **变更**（[ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/ddr.c#L304-L315)、[dada_cpupwr.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-cpupwr/dada_cpupwr.inf#L6)）：
+- **变更**（[ddr.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/ddr.c#L304-L315)、[dada_cpupwr.inf](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-cpupwr/dada_cpupwr.inf#L6)）：
   - 默认自动模式（`Mode 1`）将 DDR/LLCC 最高档位封顶在 **`Tier 3`（`16,896,000 kB/s`，LPDDR5X 满速 `8533 MT/s` + LLCC `1066 MHz`，`SH0=MC0=14080`）**，不再在持续热态游戏负载中自动推至 `Tier 4`（`1211 MHz` LLCC / `15872` vote），降低主板 uMCP/PMIC 峰值供电与热冲击；手动 `Mode 2` 仍保留 `Tier 4` 调试能力。
   - 完整保留 `26.12.17.1` 8 档平滑温控曲线与 `26.12.17.2` Prime `desired` 协同升频。
 - **构建与部署校验**：

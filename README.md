@@ -56,11 +56,11 @@ R30/R31 的 ADSP PAS_INIT 和 R33 首次 SPMI 写入异常仍未确认原因。
 
 - `sources/uefi-sm8750-woa`：dada 固件平台，来源于
   [AnyLaySys/uefi_oneplus_ace5_pro](https://github.com/AnyLaySys/uefi_oneplus_ace5_pro)。
-- `sources/woa-oneplus-ace5-pro/src/dada-usb-power`：当前参与构建的 Windows
+- `sources/woa-dada/src/dada-usb-power`：当前参与构建的 Windows
   只读通信诊断；来源框架为
   [AnyLaySys/woa_oneplus_ace5_pro](https://github.com/AnyLaySys/woa_oneplus_ace5_pro)。
   其余一加板级驱动不进入当前 dada 诊断构建。
-- `sources/woa-oneplus-ace5-pro/src/dada-touch`：dada 专用 S3910 TouchComm
+- `sources/woa-dada/src/dada-touch`：dada 专用 S3910 TouchComm
   HID 驱动、只读诊断接口与主机测试；参考同仓库 Ace `src/syna-touch`。
 - 同一驱动仓库的 `src/qcom-wlan`、`src/dada-battery`、`src/dada-bluetooth`、
   `src/dada-keys`、`src/dada-cpupwr`、`src/dada-display`、`src/dada-sensors`、
@@ -178,7 +178,7 @@ python3 tools/build-dada-touch-helpers.py --signed artifacts/touch-signed-new --
 实际 PR 目标由仓库主人指定。
 
 ```bash
-git -C sources/woa-oneplus-ace5-pro push -u origin fix/dada-touch
+git -C sources/woa-dada push -u origin fix/dada-touch
 git -C sources/uefi-sm8750-woa push -u origin fix/dada-touch
 git push -u origin fix/dada-touch
 ```
@@ -200,7 +200,7 @@ git push -u origin fix/dada-touch
 
 ## CPU 调频（R45 已验证频率信息，恢复驱动待重启验证）
 
-CPU 适配位于 `sources/woa-oneplus-ace5-pro/src/dada-cpupwr`，参考 Ace 的
+CPU 适配位于 `sources/woa-dada/src/dada-cpupwr`，参考 Ace 的
 `src/qcom-cpupwr`。实机 SCMI 4.0 返回两个域、各 16 档：6 核最高
 3.5328 GHz，2 核最高 4.32 GHz；之前启动档位分别为 1.9968/1.0176 GHz。
 UEFI 通过原厂表更新 SMBIOS 最大频率，当前频率保留启动时的真实观察值。
@@ -337,12 +337,12 @@ SMMU 接口不变。
 `TPL_HIGH_LEVEL`（屏蔽 CPU 中断），而本机 QTEE 在校验 ADSP 元数据期间会产生约
 114 次 `QCOM_SCM_INTERRUPTED (1)` 中断让出，中断被屏蔽后在 `0x720c` 形成死循环。
 因此继续沿用现有稳定版 **R49** 启动镜像（无需改动 UEFI，也无需向 ESP 拷贝任何文件），
-对照 `dada_linux` 在 `sources/woa-oneplus-ace5-pro/src/dada-sensors/adsp_pas.c`
+对照 `dada_linux` 在 `sources/woa-dada/src/dada-sensors/adsp_pas.c`
 于 Windows `PASSIVE_LEVEL`（开中断）直接从 `C:\ProgramData\Dada\Sensors\adsp`
 加载本机匹配的 `adsp_dtb` 与 `adsp`（4KB 物理连续 `MmNonCached` 元数据页，完整支持
 `QUIRK_A6`、`QCOM_SCM_INTERRUPTED` 与 `QCOM_SCM_WAITQ_SLEEP`）。
 
-独立驱动与服务位于 `sources/woa-oneplus-ace5-pro/src/dada-sensors`（稳定版
+独立驱动与服务位于 `sources/woa-dada/src/dada-sensors`（稳定版
 `26.11.28.1`）：自启动服务 `dada_sensors_service.exe` 启动时幂等拉起 ADSP PAS、
 提供受限逆向 FastRPC VFS，并从运行目录动态加载本机 `lightSensorCali.json` 与
 `sm8750_tcs3720_fb.json` 标定参数及同步 `\\.\LCD` 当前亮度；`dada_sensors.sys`
@@ -372,7 +372,7 @@ python3 tools/sign-dada-sensors.py --build artifacts/sensors-build-new --output 
 
 ## 双扬声器与内置麦克风（R49 + AudioReach WaveRT，已实机验证）
 
-音频驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-audio`（稳定版 `26.11.28.1`），
+音频驱动位于 `sources/woa-dada/src/dada-audio`（稳定版 `26.11.28.1`），
 参考 `dada_linux`（`Xiaomi-dada-tplg.bin`、`cs35l43.c`、`wcd939x.c`、`lpass-tx-macro.c`）
 与同仓库一加 Ace 5 Pro `src/qcom-audio` 实现标准 Windows PortCls WaveRT 立体声扬声器
 与麦克风端点（48 kHz / 16-bit LE / 双声道）。由 `dada_touch`（`26.11.26.1`）提供
@@ -417,7 +417,7 @@ environment/venv/bin/python3 tools/sign-dada-audio.py --build artifacts/audio-bu
 
 ## 线性马达震动（R49 + PMIH0108 HAP530，已实机验证）
 
-震动驱动位于 `sources/woa-oneplus-ace5-pro/src/dada-haptics`（稳定版 `26.11.27.2`），
+震动驱动位于 `sources/woa-dada/src/dada-haptics`（稳定版 `26.11.27.2`），
 参考 `dada_linux/drivers/input/misc/qcom-pmih0108-haptics.c` 与一加 Ace 5 Pro
 `src/qcom-keys/haptics.inc`，通过 SPMI v7.2（`0x0c42d000`，SID 7 `0xf000` APID 648 /
 `0xf100` APID 649）驱动原机 X 轴线性马达（2050 mV 上限、保留有效出厂校准 LRA 周期或冷启动
@@ -437,7 +437,7 @@ Windows 11 标准 HID `SimpleHapticsController`（Page `0x0E`）及内核控制�
 5 个非保留的 Apps 归属 TLMM 页（`0x0f120000/0x4000` 与 `0x0f14b000/0x1000`），且 `D0Entry` 不做任何
 寄存器写入。
 
-在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下，`sources/woa-oneplus-ace5-pro/src/dada-nfc`
+在不改动现有稳定 **R49** UEFI/ACPI 与 ESP 的前提下，`sources/woa-dada/src/dada-nfc`
 （稳定版 `26.11.28.4`）采用双层架构并完成实机读写、双向卡模拟与跨重启持久性验证：
 1. **`ROOT\DADANFCHW`（`dada_nfc_hw.sys`，KMDF 1.33）**：在打开会话时配置 `GPIO_32/33` 100 kHz 开漏
    I2C 与 `GPIO_35` `WAKEUP_ENABLE`，实现前导 `0x7e` 同步字节剥离、纯地址 NACK 5 次重试、首个
@@ -480,7 +480,7 @@ python3 tools/sign-dada-ir.py --build artifacts/dada-ir-build-new --output artif
 
 ## 独立 Apps SMMU 路由服务与纯触摸解耦（`dada_smmu`，已实机验证）
 
-为避免新增任何 DMA 外设都需要修改并热重装触摸驱动，`sources/woa-oneplus-ace5-pro/src/dada-smmu`（稳定版 `26.11.28.2`，`ROOT\DADASMMU` / `\Device\DadaSmmu` / `\\.\DadaSmmu`）将 Apps SMMU（`0x15000000`，1 MiB）全局流表管理抽离为独立基础驱动：
+为避免新增任何 DMA 外设都需要修改并热重装触摸驱动，`sources/woa-dada/src/dada-smmu`（稳定版 `26.11.28.2`，`ROOT\DADASMMU` / `\Device\DadaSmmu` / `\\.\DadaSmmu`）将 Apps SMMU（`0x15000000`，1 MiB）全局流表管理抽离为独立基础驱动：
 
 - **通用免改驱动接口**：内核态驱动可通过 `DADA_SMMU_MAP_STREAMS_IOCTL`（`0x00222604`）动态申请 1..4 组 `(id, mask)` 物理旁路映射并登记审计标签；驱动自动校验 UFS 路线健康、拒绝触碰 UFS（`0x60`）与 Touch（`0xB6`/`0xA3`）保留 SID、为尚未启动的触摸预留空闲槽、拒绝位掩码重叠冲突并在部分失败时自动回滚，**后续新增任何 DMA 外设既无需修改 `dada_touch`，也无需修改或重装 `dada_smmu`**。
 - **全面迁移与冻结触摸**：`dada_wlan`（`26.11.28.1`）、`dada_sensors`（`26.11.28.2`）、`dada_audio`（`26.11.28.2`）与 `dada_ir`（`26.11.28.3`）已全部迁移至 `\Device\DadaSmmu`；`dada_touch`（`26.11.28.2`）已删除 `smmu_broker` 与所有第三方 Broker IOCTL，冻结为纯触摸驱动（仅在全局 `PlatformLock` 下管理自身 `0xB6`/`0xA3`）。详细实机证据见 [smmu-validation.json](smmu-validation.json)。

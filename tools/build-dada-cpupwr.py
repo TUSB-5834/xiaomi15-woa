@@ -27,7 +27,7 @@ def main():
     output = args.output.resolve()
     output.relative_to(ROOT / 'artifacts')
     output.mkdir(parents=True, exist_ok=False)
-    source = ROOT / 'sources/woa-oneplus-ace5-pro/src/dada-cpupwr'
+    source = ROOT / 'sources/woa-dada/src/dada-cpupwr'
     include = kit / 'Include/10.0.26100.0'
     sdk = ROOT / 'environment/windows-driver-kit/sdk/c/Include/10.0.26100.0'
     if not (sdk / 'shared/specstrings.h').is_file():

@@ -6,11 +6,11 @@
   "basis": {
     "parent": "e4f761dfed15bb2ff8ba87db91d32621e07af93c",
     "uefi-sm8750-woa": "091b6f94c0ad6e8407a262395329263dedceaa9d",
-    "woa-oneplus-ace5-pro": "ce8a398d421d7011e419255d8dcdd4acafd651ec"
+    "woa-dada": "ce8a398d421d7011e419255d8dcdd4acafd651ec"
   },
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "0c619c21650d190817aa5247590342a2afa0d5d0"
+    "woa-dada": "0c619c21650d190817aa5247590342a2afa0d5d0"
   },
   "componentValidation": {
     "touch": "touch-validation.json",

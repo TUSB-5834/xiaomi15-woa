@@ -4,7 +4,7 @@
 **Scope & Sources Analyzed (Offline Static Disassembly / PE / Source Audit):**
 - `32.0.141.0` (`qcdx8750` baseline): `artifacts/m3-qcdxkm8750-stage-97/vulkan/` (`qcvkarm64xum.dll`, `qcvkarm64xcompiler.dll`, `qcgpuarm64xcompilercore.DLL`, `libgsluser_qcom.dll`)
 - `32.0.181.0` (`qcdx8480` donor): `artifacts/m3-qcdxkm8750-stage-181/vulkan/` (`qcvkarm64xum.dll`, `qcvkarm64xcompiler.dll`, `qcgpuarm64xcompilercore.DLL`, `libgsluser_qcom.dll`)
-- Proxy & KMD Sources / Prior Docs: `tools/qcdx_m3/gsl_proxy.c`, `tools/qcdx_m3/qcgpu_proxy.c`, `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/{qcdx_miniport.c,qcdx_adapter_info.c,qcdx_scheduler.c}`, `tools/windows11/m3_ab_vulkan_bench.ps1`, `docs/QCDX8480_181_VK_OCL_COMPILERS_DECOMP.md`, `docs/QCDX8480_181_KMD_GSL_SERVICES_DECOMP.md`, `docs/QCDX8750_UMD_KMD_AUDIT_REPORT.md`
+- Proxy & KMD Sources / Prior Docs: `tools/qcdx_m3/gsl_proxy.c`, `tools/qcdx_m3/qcgpu_proxy.c`, `sources/woa-dada/src/qcom-gpu/wddm/{qcdx_miniport.c,qcdx_adapter_info.c,qcdx_scheduler.c}`, `tools/windows11/m3_ab_vulkan_bench.ps1`, `docs/QCDX8480_181_VK_OCL_COMPILERS_DECOMP.md`, `docs/QCDX8480_181_KMD_GSL_SERVICES_DECOMP.md`, `docs/QCDX8750_UMD_KMD_AUDIT_REPORT.md`
 
 ---
 
@@ -286,7 +286,7 @@ Implemented and live-verified on Xiaomi 15 (`oem70.inf`, `fault=0`, `Minidumps=5
 
 ### 6.1 Architecture & Implementation Summary
 Implemented full 4-ring hardware priority scheduling (`RB0` highest .. `RB3` lowest) and mid-IB1 Drawcall/Dispatch hardware preemption in open-source `qcdxkm8750.sys`:
-- **Protocol & Privileged GPU VA Layout** (`sources/woa-oneplus-ace5-pro/src/qcom-gpu/preempt-protocol.h`):
+- **Protocol & Privileged GPU VA Layout** (`sources/woa-dada/src/qcom-gpu/preempt-protocol.h`):
   - `4` hardware rings (`32 KiB` / `8192` DWORDs each) at `0x40040000..0x4005FFFF`.
   - Per-ring `GPU_SMMU_INFO` (`4 KiB`, `0x40060000..0x40063FFF`), KMD postamble (`4 KiB`, `0x40070000`), `CP_ME_INIT` `PwrupReglist` (`4 KiB`, `0x40071000`), and `13.5 MiB` `PreemptRecord` (`0x40100000..0x438FFFFF`, strictly `< 0x44000000` privileged `AP[1]=0` kernel aperture and `< 15 MiB` Windows MDL limit).
   - Per-ring memstore slots in `g->Memory` (`0x40000000`): RB0 retains legacy offsets (`+0/+8/+64/+68`), while RB1–RB3 and live per-ring `Ttbr0`/`CtxIdr` occupy dedicated 64-byte cache lines at `0x800..0x8FF`, updated atomically via `CP_MEM_WRITE` immediately after `CP_SMMU_TABLE_UPDATE` (`GpuBuildPageTablePreambleFull`).

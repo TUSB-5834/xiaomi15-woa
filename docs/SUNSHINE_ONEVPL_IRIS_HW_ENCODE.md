@@ -112,7 +112,7 @@ DXGI Desktop Duplication / WGC (Adreno 830 VRAM)
   1. 实机 KMD 追踪证实 Iris VPU35 在 `STAGE_1 (CBR)` 下无前瞻缓冲，第 0 帧在硬件内 `~2.5 ms` 即已编完；但 KMD `qcdx_iris_vpu.c` 原先统一按 `STAGE_2` 处理，第 0 帧提交时只执行 `0 ms` 非阻塞轮询，未在 submit fence 返回前入队 `DX_VED_EVT_FRAME_DONE`，导致 `qcvidencarm64xum` 直到第 1 帧到达才取回第 0 帧，进而迫使 `libmfx64-gen.dll` 设 `inFlight < 2` 缓存 1 帧——引入整整 **+1 帧间隔延迟（120fps 下 +8.33 ms，60fps 下 +16.67 ms）**；
   2. `2670×1200 @ 120fps` 串流原选档 `1600 MHz` 且轮询退避至 `250–800 µs`，叠加约 `1.0–1.5 ms` 额外延迟。
 - **双侧修复**：
-  - **KMD `.210`**（[qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c)）：`STAGE_1 (AppliedHfiRc == 1)` 采用 `minLookahead = 0`（第 0 帧起同步等待硬件输出与 DirectIn 释放完成再返回），实时 `>= 60 fps` CBR 串流自动升至 `1890 MHz` + `100 µs` 紧轮询，并修正 `gop` 上限为 `3600`。
+  - **KMD `.210`**（[qcdx_iris_vpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c)）：`STAGE_1 (AppliedHfiRc == 1)` 采用 `minLookahead = 0`（第 0 帧起同步等待硬件输出与 DirectIn 释放完成再返回），实时 `>= 60 fps` CBR 串流自动升至 `1890 MHz` + `100 µs` 紧轮询，并修正 `gop` 上限为 `3600`。
   - **oneVPL 插件**（[qcom_vpl_iris.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/tools/qcdx_m3/qcom_vpl_iris.c)）：将 `AVEncCommonLowLatency=TRUE` / `BFrames=0` 提前至 `SetOutputType` 之前，并在 `CBR (rcMode == 0)` 下启用 `minInFlight = 1`（严格 1 进 1 出，0 帧缓冲）。
 - **实测结果**：单帧测试（无第 2 帧、无 drain）H.264 & HEVC 均 100% 立即输出 `METransformHaveOutput`；真实 120fps 节拍 `2670×1200` HEVC 编码 `60/60` 帧时间戳严格 1:1 零滞后，**p50 = 4.42 ms、min = 4.05 ms、稳态均值 = 4.59 ms**；**Moonlight 实机客户端统计的端到端 Encode 时间由优化前 `12+ ms` 降至 `6 ms 以内`**（远低于 120fps 的 `8.33 ms` 帧预算），断流 5 秒后仍正常触发空闲断电（`state=0`）。
 

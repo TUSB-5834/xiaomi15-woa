@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--windows-commit')
     args = parser.parse_args()
     repo = args.repo.resolve()
-    if repo not in (ROOT, ROOT / 'sources/uefi-sm8750-woa', ROOT / 'sources/woa-oneplus-ace5-pro'):
+    if repo not in (ROOT, ROOT / 'sources/uefi-sm8750-woa', ROOT / 'sources/woa-dada'):
         raise ValueError('Unexpected publication source path')
     if not re.fullmatch(r'codex/[a-z0-9-]+', args.branch):
         raise ValueError('Require a dedicated codex publication branch')
@@ -69,14 +69,14 @@ def main():
                 raise ValueError('Require verified source publication commits')
         modules = ('[submodule "sources/uefi-sm8750-woa"]\n'
                    '\tpath = sources/uefi-sm8750-woa\n\turl = ' + args.firmware_url + '\n'
-                   '[submodule "woa-oneplus-ace5-pro"]\n'
-                   '\tpath = sources/woa-oneplus-ace5-pro\n\turl = ' + args.windows_url + '\n')
+                   '[submodule "woa-dada"]\n'
+                   '\tpath = sources/woa-dada\n\turl = ' + args.windows_url + '\n')
         blob('.gitmodules', modules.encode('utf-8'))
         lock = json.loads((ROOT / 'sources.lock.json').read_text(encoding='utf-8-sig'))
         originals = {}
         for source in lock['sources']:
             name = source['name']
-            if name not in ('uefi-sm8750-woa', 'woa-oneplus-ace5-pro'):
+            if name not in ('uefi-sm8750-woa', 'woa-dada'):
                 continue
             originals[name] = source['commit']
             source['localAdaptationCommit'] = source['commit']
@@ -93,7 +93,7 @@ def main():
         acpi_path = 'tools/prepare-dada-diag-acpi.py'
         acpi = (ROOT / acpi_path).read_text(encoding='utf-8')
         for symbol, name, commit in (('UEFI_COMMIT', 'uefi-sm8750-woa', args.firmware_commit),
-                                    ('DRIVER_COMMIT', 'woa-oneplus-ace5-pro', args.windows_commit)):
+                                    ('DRIVER_COMMIT', 'woa-dada', args.windows_commit)):
             line = symbol + " = '" + originals[name] + "'"
             if acpi.count(line) != 1:
                 raise ValueError('Fixed source check differs: ' + symbol)

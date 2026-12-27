@@ -7,7 +7,7 @@
   "status": "Live hardware verified on Xiaomi 15 Windows 11 Pro ARM64 (R49, kernel 10.0.26100.9974): QUPv3 Wrapper 2 SE7 (0x0089C000) pure GPI-DMA SPI IR blaster (gpi_dma2@0x00800000 GPII 1, Apps SMMU SIDs 0x0436/0x0423 via dada_touch broker slots 120/121, 8-level DFS table 19.2..120 MHz, exact 1.92 MHz / 3.20 MHz SPI bit-clock timing, GPIO29 idle-LOW hardware safety, PnP disable/enable cycle, 100 KB long-frame DMA, and user-verified visible purple/white IR emission in smartphone camera) all passed with ErrorCount=0",
   "sourceCommits": {
     "uefi-sm8750-woa": "38f32bb4d34cacb225ebf8cf0cc575597e403187",
-    "woa-oneplus-ace5-pro": "cac11cf9f3f0e1b1bc78e7ae6beffe916f525702"
+    "woa-dada": "cac11cf9f3f0e1b1bc78e7ae6beffe916f525702"
   },
   "references": {
     "dadaAndroidKernelIrSpi": "reference/dada-android-kernel/drivers/media/rc/ir-spi.c",

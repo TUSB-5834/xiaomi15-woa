@@ -19,7 +19,7 @@ After checking for local changes, switch an existing checkout with:
 ```bash
 git switch night/dada-fix
 git submodule update --init --recursive
-git -C sources/woa-oneplus-ace5-pro switch night/dada-fix
+git -C sources/woa-dada switch night/dada-fix
 git -C sources/uefi-sm8750-woa switch night/dada-fix
 ```
 

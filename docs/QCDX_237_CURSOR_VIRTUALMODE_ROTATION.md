@@ -16,15 +16,15 @@ In `.202` (`c83fbdf`), `ext->VirtualModeSupport = 1` was enabled alongside `Virt
 
 ## 2. Changes
 
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h`:
   - Added hot-reloadable `ULONG CursorRotMode;` (`0` = driver-rotate pos+bmp, `1` = pos only, `2` = passthrough physical pos+bmp, `3` = bmp only).
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c`:
   - Auto-defaults `CursorRotMode = (a->EnableLtpoVrr != 0u) ? 2u : 0u` before reading optional registry override `CursorRotMode`, and refreshes the cursor live on hot-reload changes.
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_dpu.c`:
   - Honors `a->CursorRotMode` in `TransformCursorLogicalPos()`, `EncodeCursorBufferLocked()`, and `QcdxDpuSetCursorPosition()`.
-- `sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c`:
+- `sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c`:
   - Skips `QcdxSyncRotationFromRegistry()` and `RotSyncPending` worker wakeups when `a->CursorRotMode == 2u`; filters out multi-display `+`/`*` configuration keys when Target 1 is disconnected in legacy mode.
-- `sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf`:
+- `sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf`:
   - Bumped `DriverVer=12/16/2026,32.0.8750.237` and added default `HKR,Parameters,CursorRotMode,0x00010003,2`.
 
 ## 3. Live Verification

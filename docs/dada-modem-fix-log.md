@@ -6,7 +6,7 @@
 
 ## 1. 总体架构与仓库模块划分
 
-本次修复涉及主仓库 `xiaomi15-woa`、驱动子仓库 `sources/woa-oneplus-ace5-pro`（`woa-dada-windows`）以及 UEFI 子仓库 `sources/uefi-sm8750-woa`，均统一维护于 `night/dada-fix` 与 `fix/dada-modem` 分支：
+本次修复涉及主仓库 `xiaomi15-woa`、驱动子仓库 `sources/woa-dada`（`woa-dada-windows`）以及 UEFI 子仓库 `sources/uefi-sm8750-woa`，均统一维护于 `night/dada-fix` 与 `fix/dada-modem` 分支：
 
 | 层级 | 模块 / 路径 | 职责说明 |
 | --- | --- | --- |
@@ -125,12 +125,12 @@
   1. Windows 串口蓝牙框架 `BTHMINI` 的 `BTHX_HCI_PACKET_TYPE` 仅定义 Command (`0x01`) / ACL (`0x02`) / Event (`0x04`)，不包含 SCO (`0x03`)；`dada-bluetooth` 声明了 `ScoSupportHCIBypass`，`BthHFEnum` 已正常枚举 `ROSE Ceramics X Hands-Free AG` 并暴露 `GUID_DEVINTERFACE_BLUETOOTH_HFP_SCO_HCIBYPASS`（`\scohcibypass`），但原音频驱动未对接该接口；
   2. 原 `dada-bluetooth` 的 `h4.h` 未支持 `type=0x03` SCO 帧（收到即触发 `STATUS_DEVICE_PROTOCOL_ERROR`），且 `BthPort` 在 `ScoSupportHCIBypass` 模式下下发 `HCI_Enhanced_Setup_Synchronous_Connection (0x043D)` 时会填 `Input/Output_Data_Path = 0x01`（旁路 PCM/SLIMbus）。
 - **底层实现（`dada_bluetooth 26.11.30.1`）**：
-  - [h4.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-oneplus-ace5-pro/src/dada-bluetooth/h4.h)：新增 `case 3: header = 4;` 解析 `[0x03, handle_lo, handle_hi, len, payload[len]]`；
-  - [sco.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-oneplus-ace5-pro/src/dada-bluetooth/sco.h) & [driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-oneplus-ace5-pro/src/dada-bluetooth/driver.c)：
+  - [h4.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-dada/src/dada-bluetooth/h4.h)：新增 `case 3: header = 4;` 解析 `[0x03, handle_lo, handle_hi, len, payload[len]]`；
+  - [sco.h](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-dada/src/dada-bluetooth/sco.h) & [driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-dada/src/dada-bluetooth/driver.c)：
     - 在 HCI TX 路径拦截 `0x043D` / `0x043E`（以及兼容升级 `0x0428 → 0x043D` 并在 `evt 0x0F` 回译 opcode），将 `Input/Output_Data_Path` 与 `Transport_Unit_Size` 改写为 **`0x00` (HCI UART)**，CVSD 空中编码由 WCN7861 硬件实时转码为 8 kHz 16-bit 线性 PCM（零软件编解码开销）；
     - 在 HCI RX 路径监听 `evt 0x2C (Synchronous_Connection_Complete)` / `evt 0x05 (Disconnection_Complete)`，过滤 `evt 0x13 (Number_Of_Completed_Packets)` 中的 SCO handle 避免干扰 `BthPort` 流控；
     - 新增控制设备 `\Device\DadaBtSco`（`GET_STATUS` / `READ_RX` / `WRITE_TX` / `SET_CONFIG`）与 16 KB RX 环形缓冲、32 槽非分页 TX 队列（与 IBS 休眠唤醒联动）。
-- **Windows 原生 HFP 音频端点（`dada_audio` [bth_hfp.cpp](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-oneplus-ace5-pro/src/dada-audio/bth_hfp.cpp)）**：
+- **Windows 原生 HFP 音频端点（`dada_audio` [bth_hfp.cpp](file:///home/night/AI/Codex/WOA/xiaomi15-woa/sources/woa-dada/src/dada-audio/bth_hfp.cpp)）**：
   - 监听 `GUID_DEVINTERFACE_BLUETOOTH_HFP_SCO_HCIBYPASS`（过滤 `0000111e` 蓝牙耳机），使用 **`KMUTEX` + 不依赖 Special Kernel APC 的 `IoAllocateIrp`/`IoCompletionRoutine`**（彻底规避此前调试版中 `FAST_MUTEX` 抬高至 `APC_LEVEL` 与 `IoBuildDeviceIoControlRequest` 的 APC 死锁）；
   - 发送 `INDICATE_AUDIO_DEVICE_CAPABILITIES (Supports16kHz=FALSE)`、`GET_DESCRIPTOR2`（缓冲扩至 256 WCHAR 修复 `@System32\drivers\bthhfenum.sys,#2;...` 间接名截断）、`GET_CONNECTION_STATUS_UPDATE` 异步监听（连接变化触发 `KSEVENT_PINCAPS_JACKINFOCHANGE`），动态注册 PortCls HFP Speaker & Mic WaveRT 端点；
   - 修复 `AllocateAudioBuffer` / `AllocateBufferWithNotification` 向下对齐至 16 B（1 ms）避免返回 `actual > req` 被 `Audiosrv` 拒收；
@@ -174,17 +174,17 @@
 ```bash
 # 1. 基带协议栈 ASan/UBSan 单测
 clang-18 -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  sources/woa-oneplus-ace5-pro/src/dada-modem/{proto,qtee_proto,ims_dcm,wms,voice,phone_ipc_proto,voice_audio_proto,mbim}.c \
-  sources/woa-oneplus-ace5-pro/src/dada-modem/tests/dada_modem_test.c -o /tmp/dada-modem-test && /tmp/dada-modem-test
+  sources/woa-dada/src/dada-modem/{proto,qtee_proto,ims_dcm,wms,voice,phone_ipc_proto,voice_audio_proto,mbim}.c \
+  sources/woa-dada/src/dada-modem/tests/dada_modem_test.c -o /tmp/dada-modem-test && /tmp/dada-modem-test
 
 # 2. 音频 AudioReach/Voice 图与 SAL/SPLITTER ASan/UBSan 单测
 clang-18 -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  sources/woa-oneplus-ace5-pro/src/dada-audio/audioreach_pkt.c \
-  sources/woa-oneplus-ace5-pro/src/dada-audio/tests/dada_audio_test.c -o /tmp/dada-audio-test && /tmp/dada-audio-test
+  sources/woa-dada/src/dada-audio/audioreach_pkt.c \
+  sources/woa-dada/src/dada-audio/tests/dada_audio_test.c -o /tmp/dada-audio-test && /tmp/dada-audio-test
 
 # 3. 蓝牙 H4/SCO/IBS/NVM ASan/UBSan 单测
 clang-18 -std=c17 -Wall -Wextra -Werror -fsanitize=address,undefined \
-  sources/woa-oneplus-ace5-pro/src/dada-bluetooth/tests/protocol_test.c -o /tmp/dada-bt-protocol-test && /tmp/dada-bt-protocol-test
+  sources/woa-dada/src/dada-bluetooth/tests/protocol_test.c -o /tmp/dada-bt-protocol-test && /tmp/dada-bt-protocol-test
 
 # 4. ARM64 交叉构建
 python3 tools/build-dada-modem.py --kit "<WDK-10>" --output artifacts/dada-modem-build

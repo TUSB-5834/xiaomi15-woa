@@ -27,18 +27,18 @@
 ## 2. 架构与核心改动
 
 ### 2.1 WDDM 多 VidPn 骨架与 CrossAdapter / Segment 2 隔离
-- [qcdx_miniport.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_miniport.c)：
-  - 读取注册表 `EnableVirtualDisplay`（默认 `1`，见 [qcdxkm8750.inf](../sources/woa-oneplus-ace5-pro/src/dada-accelerators/qcdxkm8750.inf)）；
+- [qcdx_miniport.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_miniport.c)：
+  - 读取注册表 `EnableVirtualDisplay`（默认 `1`，见 [qcdxkm8750.inf](../sources/woa-dada/src/dada-accelerators/qcdxkm8750.inf)）；
   - 开启时上报 `NumberOfVideoPresentSources = 2`、`NumberOfChildren = 2`，`VirtDisplay.Connected` 默认 `FALSE`；
   - `SetPowerState` 干净处理 `ChildUid == 1`（返回 `STATUS_SUCCESS`）。
-- [qcdx_adapter_info.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter_info.c)：
+- [qcdx_adapter_info.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter_info.c)：
   - `QcdxStandardAllocation` (`SHAREDPRIMARYSURFACE`) 允许 `VidPnSourceId < NumVidPnSources`。
-- [qcdx_memory.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c)：
+- [qcdx_memory.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_memory.c)：
   - 为 `CrossAdapter` 标志位（`FlagsWddm2.Value & (1u << 25)`）强制走 Segment 2 并满足 `>= 64 KiB` 对齐；
   - 将 `Target 1` 虚拟屏主表面优先放进 Segment 2（`PreferredSegment.SegmentId0 = 2, SegmentId1 = 1, SupportedRead/Write = 3`），避免挤占内屏/游戏 256 MiB Segment 1 VRAM。
 
 ### 2.2 Target 1 虚拟 DisplayPort、EDID 1.4 + HDR10 与独立软件 VSync
-- [qcdx_display.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c)：
+- [qcdx_display.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c)：
   - **256 字节动态 EDID 1.4 + CTA-861-G HDR10/BT.2020 生成器** (`QcdxBuildVirtEdid`)：
     - 厂商/型号标识：`QVD8750` / `"Dada Virtual"`（27 寸 60×34 cm）；
     - 内置 12 档常用分辨率刷新率：`1920×1080`、`2560×1440`、`2560×1600`、`2670×1200`、`3840×2160`、`1280×720` × `120Hz / 60Hz`；
@@ -55,13 +55,13 @@
     - `OverlaySupport3` 对混合源（同时含 Source 0 与 Source 1 平面）的 MPO3 探测做了独立分区校验，确保扩展模式下不破坏内屏硬件 MPO。
 
 ### 2.3 物理 OLED 自动熄屏与恢复（`.212`）
-- [qcdx_adapter.h](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h) / [qcdx_display.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c)：
+- [qcdx_adapter.h](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h) / [qcdx_display.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c)：
   - 新增 `Target0VidPnOff` 状态，统一并入 `QcdxDisplaySyncPanelPowerLocked`：`wantOn = AdapterOn && MonitorOn && !Target0VidPnOff`；
   - 当 `SetTimingsFromVidPn` 收到“仅第二屏”（`VirtDisplay.Connected && active1 && !active0`）时，自动先排空 DPU 再下发 MIPI DCS `0x28`（Display Off）熄灭物理 OLED，**完全不关断 `mmcx`、GPU 与 Iris VPU35**；
   - 当切回内屏/扩展/复制，或执行 `QcdxVirtDisp.exe off` / `restore`，或 `QcdxDisplayStop` 时，立即清除 `Target0VidPnOff`、下发 MIPI DCS `0x29`（Display On），并自动恢复原亮度 DBV、120Hz 刷新率与 HDR10/DSPP LUT。
 
 ### 2.4 热插拔 Escape 与命令行工具 `QcdxVirtDisp.exe`
-- [qcdx_abi.h](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_abi.h) / [qcdx_escape.c](../sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_escape.c)：新增 `QCT_ESCAPE_DADA_VDISP_CTL` (`0x0000DD8Du`)，通过 `DxgkCbIndicateChildStatus` 实时触发 HPD 上线/下线，并在 `reserved0` 返回 `panelOn`（bit 0）与 `oledBlank`（bit 1）。
+- [qcdx_abi.h](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_abi.h) / [qcdx_escape.c](../sources/woa-dada/src/qcom-gpu/wddm/qcdx_escape.c)：新增 `QCT_ESCAPE_DADA_VDISP_CTL` (`0x0000DD8Du`)，通过 `DxgkCbIndicateChildStatus` 实时触发 HPD 上线/下线，并在 `reserved0` 返回 `panelOn`（bit 0）与 `oledBlank`（bit 1）。
 - [qcdx_vdisp_ctl.c](../tools/qcdx_m3/qcdx_vdisp_ctl.c)：无 CRT 依赖的原生 ARM64 CLI（6 KiB），内置 `user32!SetDisplayConfig` 同步拓扑切换：
   - `QcdxVirtDisp.exe status`：查询虚拟屏与物理 OLED 电源状态；
   - `QcdxVirtDisp.exe on [W H [Hz]]`：热插入虚拟屏（可选指定自定义首选分辨率与刷新率）；

@@ -74,7 +74,7 @@
 
 ## 6. `.244` 离线构建与测试签名产物（已完成）
 
-- 子模块提交：`sources/woa-oneplus-ace5-pro` `ccb81c3`（`sourceDirty=false`，3 files changed, `+188 / -93`）。
+- 子模块提交：`sources/woa-dada` `ccb81c3`（`sourceDirty=false`，3 files changed, `+188 / -93`）。
 - 干净构建产物：`artifacts/qcdxkm8750-244-build/qcdxkm8750.sys`（`32.0.8750.244`，未签名 SHA-256 `dfd994a0cef30898de1b2a0d113ef5cc6ab11cffb6996c5fba9f7d4037d3ab9e`）。
 - 测试签名包：`artifacts/qcdxkm8750-244-signed/`（与 `.242`/`.243` 使用同一 `dada-test.cer`，`osslsigncode verify` 双验签通过）：
   - `qcdxkm8750.sys` SHA-256：`cd469028be9b345fd999730250756321284d640f3514a902463e86ab946538d5`
@@ -85,7 +85,7 @@
 1. `.244` (`oem25.inf`) 首次验证了 `EnableGmuIfpc=3` 一次性安全机制，但因 `EmitYield()` 改为 `(0,0,0,0)` 且未在 `CP_ME_INIT` 后二次快照 `PwrupReglist`，GX 未进入 IFPC 断电（`ifpc=0, gxOn=1`）。
 2. **`.245` (`oem26.inf`, `76553af` / `51bb4c6`)**：恢复 `EmitYield(0,0,1,0)`、在 `CP_ME_INIT` 前后双次快照 `PwrupReglist`、在 `QCT_ESCAPE_DADA_SCHED_STATS` 中新增 `ext[29..36]` GMU 诊断寄存器。
    - **突破**：SMMU CB0 `FAR=0x0` 缺页彻底归零（`fault=0, gpuFault=0`）；空载 IFPC 断电成功（`ifpc=1124, gxOn=0, gxPwr=0x3, pwrCol=0x3, fence=0x2, fErr=0, retry=2`，GPU 温度 `43.6°C -> 34.3°C`，整机待机 `1.71 W`，`CPU0_Irq/s=194/s`）。
-   - **暴露唯一残余问题**：多环压测 Round 1 跨环抢占唤醒时，[gmu.c:453](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/gmu.c#L453) 误用了 A7xx 的 `GMU_AHB_FENCE_RANGE_0 = 0x80C808A0`（`lower=0x8A0`, `0x32` 字节 = `12` 个 DWORD，仅覆盖 `[0x8A0..0x8AC]`），把 A8xx 移至 `0x08C0..0x08CB` 的 `CP_CONTEXT_SWITCH_*` 全部漏在白名单外。结果 `PreemptTriggerDirql` 写 `0x08C3` 每次都撞栅栏报 `FENCE_ERR` 而不置 `WRITEDROPPED1` 也不唤醒 GX（`2.5 ms × 848 次 ≈ 2.12 s` 撞上 2 秒 WDDM 引擎重置；`EnableGmuIfpc=3` 保护自动退回 `2`，零蓝屏）。
+   - **暴露唯一残余问题**：多环压测 Round 1 跨环抢占唤醒时，[gmu.c:453](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/gmu.c#L453) 误用了 A7xx 的 `GMU_AHB_FENCE_RANGE_0 = 0x80C808A0`（`lower=0x8A0`, `0x32` 字节 = `12` 个 DWORD，仅覆盖 `[0x8A0..0x8AC]`），把 A8xx 移至 `0x08C0..0x08CB` 的 `CP_CONTEXT_SWITCH_*` 全部漏在白名单外。结果 `PreemptTriggerDirql` 写 `0x08C3` 每次都撞栅栏报 `FENCE_ERR` 而不置 `WRITEDROPPED1` 也不唤醒 GX（`2.5 ms × 848 次 ≈ 2.12 s` 撞上 2 秒 WDDM 引擎重置；`EnableGmuIfpc=3` 保护自动退回 `2`，零蓝屏）。
 
 ---
 

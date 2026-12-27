@@ -25,7 +25,7 @@
 
 ### Phase 0（立即执行）：修复 ADSP 锁屏唤醒后「陀螺仪失效 + 充电异常」回归
 - **根因**：
-  1. `dada_sensors 26.12.20.1` 在 [driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-sensors/driver.c) 去掉了亮屏态对 `kind <= DadaRotation` 的轮询，导致熄屏取消 SEE 订阅后，亮屏无法自动重新订阅陀螺仪/加速度计；
+  1. `dada_sensors 26.12.20.1` 在 [driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-sensors/driver.c) 去掉了亮屏态对 `kind <= DadaRotation` 的轮询，导致熄屏取消 SEE 订阅后，亮屏无法自动重新订阅陀螺仪/加速度计；
   2. `transport.c` 把熄屏 GLINK 轮询间隔拉长至 `250 ms`，可能影响 `PMIC_GLINK`（`PMIC_RTR_ADSP_APPS`）充电协商与插拔事件响应。
 - **修复（`dada_sensors 26.12.20.2`）**：
   - 亮屏时恢复原有 `kind <= DadaRotation` 轮询策略；仅在熄屏（`DisplayPowerOn == 0`）时暂停 SEE 传感器轮询，并在 `DisplayPowerCallback` 从 `0 → 1` 时立即 `KeSetEvent(&gBus.WakeEvent)`，1 秒内自动恢复全部传感器订阅；
@@ -41,7 +41,7 @@
   1. 在 `Device (USB0)` 的 `OperationRegion (UCLK, SystemMemory, 0x00139000, 0x90)` 中暴露 `GCC_USB30_PRIM_GDSCR (+0x04)` 的 `SW_COLLAPSE (bit 0)` 与 `PWR_ON (bit 31)`，以及 `GCC_USB30_PRIM_MASTER_CBCR (+0x18)` / `SLEEP_CBCR` / `MOCK_UTMI_CBCR`；
   2. 新增 `Method (_PS3)`：在 Windows `USBXHCI` 确认无 USB 设备并进入 D3 时，按顺序关断 USB30 分支时钟并置位 `SW_COLLAPSE = 1`，等待 `PWR_ON == 0`（带超时保护，不卡死）；
   3. 新增 `Method (_PS0)`：唤醒回 D0 时清除 `SW_COLLAPSE = 0`，等待 `PWR_ON == 1`，再按顺序恢复分支时钟并保持 `ROLE = 1`（Host）；
-  4. 同步检查 [usb_typec.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-power/usb_typec.c#L257-L266)（已有 `GDSCR_PWR_ON` 门控，确保拔线时绝不越权访问 DWC3/QMP MMIO）。
+  4. 同步检查 [usb_typec.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-power/usb_typec.c#L257-L266)（已有 `GDSCR_PWR_ON` 门控，确保拔线时绝不越权访问 DWC3/QMP MMIO）。
 - **风险与回退**：仅改动 `UEFI` 镜像中的 `Dsdt.asl`；保留原版可启动 `boot.img` 备份，且在 `USB0` 内仅当无设备连接进入 D3 时才断电。
 - **验收**：拔线进入桌面后 `DadaSmemProbe` 读取 `GCC_USB30_PRIM_GDSCR` 变为 `PWR_ON = 0`；插入 Type-C U 盘/扩展坞可自动触发 `_PS0` 正常枚举。
 
@@ -49,7 +49,7 @@
 
 ### Phase 2：`dada_wlan`（WCN7850）规范化 NDIS/WDF 锁屏休眠（先停队列再进 MHI M3 + PCIe D3）
 - **教训**：直接在 `WcnThread` 后台线程切 PCIe D3hot 会与 NDIS 协议栈 `DISPATCH_LEVEL` 发包/OID 产生竞态，触发 ARM64 BAR0 SError 重启。
-- **改造方案**（[driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-wlan/driver.c)、[mhi.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-wlan/mhi.c)、[stage8.cpp](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-wlan/stage8.cpp)）：
+- **改造方案**（[driver.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-wlan/driver.c)、[mhi.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-wlan/mhi.c)、[stage8.cpp](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-wlan/stage8.cpp)）：
   1. **队列隔离栅栏（Pause/Drain）**：在 `WcnStage8` 增加原子暂停标志 `TxPaused` + 活跃 BAR0/TX 计数 `ActiveIoCount`。锁屏准备进 M3 前，先置 `TxPaused = 1`（后续 NDIS TX 帧直接入软件队列或返回暂缓，绝不触碰 BAR0），等待 `ActiveIoCount == 0` 且 CE/DP 环全部排空；
   2. **分步验证 MHI M3（先不切 D3hot，再切 D3hot）**：
      - **Step 2A**：仅下发 `MHI_STATE_M3`（保持 PCIe0 在 L1.2、不写 `PMCSR = D3hot`），验证 0 竞态、锁屏后 WCN7850 稳定保持 `M3`、亮屏 <20 ms 无缝恢复 Wi-Fi 关联；
@@ -61,7 +61,7 @@
 
 ### Phase 3：`qcdxkm8750` 锁屏关断 `MDSS_GDSC`（`0x0AF09000`）+ 完整 DPU12/DSI0/PHY/PLL 唤醒重初始化
 - **核心挑战**：当前 `qcdxkm8750` 依赖 UEFI XBL `DisplayDxe` 遗留的 DPU12 + DSI0 + DSI0 PHY/PLL + DSC1.2 寄存器状态；一旦关断 `MDSS_GDSC`，上述全部寄存器清零，必须完整重建才能亮屏。
-- **改造方案**（[qcdx_display.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_display.c)、[qcdx_dpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_dpu.c)）：
+- **改造方案**（[qcdx_display.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_display.c)、[qcdx_dpu.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/qcom-gpu/wddm/qcdx_dpu.c)）：
   1. **只读基线快照（首次启动采集一次，存于内存）**：
      - 完整捕获 UEFI 已验证正常的寄存器组：
        - `MDSS_TOP` (`0x0AE00000`)：`UBWC_STATIC / UBWC_CTRL_2 / PREDICTION_MODE / INTR_EN`
@@ -109,7 +109,7 @@
 - **UEFI `dada-woa-r66` + `PCIE_CRM` / `WCN7861` L1.2 稳连**：✅ 已合入 [boot.img](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/artifacts/dada-woa-r66/boot.img) 与 `dada_wlan 26.12.23.1`（`WLAN 0x13`），Wi-Fi 锁屏期间不断连、不丢驱动、`L1.2` 零超时（实测 `m1=29 m2=29 m0=29 to=0`）。
 - **UFS 4.0 `UFS_PHY_GDSC` 休眠**：✅ `dada_ufspwr`（`Mode 2`，不要用 `Mode 3`）锁屏断电恢复稳定。
 - **全芯片 105 路 GCC 时钟只读审计 (`DadaPcieCesta Action=36`)**：✅ 证明 Windows 侧无意外残留 GCC 时钟。
-- **根治 `VCD 3 == 0` 死锁 (`dada_modem` IPA 根因)**：✅ 查明 [mpss_pas.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-oneplus-ace5-pro/src/dada-modem/mpss_pas.c#L1538-L1542) 在开机时给 AOP 发 `{class: bcm, res: ipa_pc, val: 0}` 永久禁止 IPA 掉电，并持续 100-250ms 轮询 `AGGRE2_NOC`。禁用 `ROOT\DEVGEN\DADAMODEM` 后，`dada_cpupwr 26.12.23.8 Mode 1`（全 11 BCM + `VCD 3 == 0` + Wi-Fi 稳连）**首次稳定通过并连续进入 25.9 秒硬件 `APSS SS3`（`apss=5 (25900.1ms)`, `apAtt=5 apEnt=5 apDen=0`）**。
+- **根治 `VCD 3 == 0` 死锁 (`dada_modem` IPA 根因)**：✅ 查明 [mpss_pas.c](file:///home/night/AI/Codex/WOA/xiaomi15-woa-qcom-adreno/sources/woa-dada/src/dada-modem/mpss_pas.c#L1538-L1542) 在开机时给 AOP 发 `{class: bcm, res: ipa_pc, val: 0}` 永久禁止 IPA 掉电，并持续 100-250ms 轮询 `AGGRE2_NOC`。禁用 `ROOT\DEVGEN\DADAMODEM` 后，`dada_cpupwr 26.12.23.8 Mode 1`（全 11 BCM + `VCD 3 == 0` + Wi-Fi 稳连）**首次稳定通过并连续进入 25.9 秒硬件 `APSS SS3`（`apss=5 (25900.1ms)`, `apAtt=5 apEnt=5 apDen=0`）**。
 - **修复 `QupGate` 50µs 多核竞态 + 去除 `MC4/SH5`**：✅ 合入 `dada_cpupwr 26.12.23.8`（commit `d427b5e`），`Mode 1` 25.9s 连续深睡零卡死。
 - **攻克 26-DRV 最后一个 DDR 阻断项 `GPU (DRV 9) = 0x200006F4`**：✅ 通过反汇编 `gen80000_gmu.bin` 查明 GMU 固件（`0x9722`/`0x94da`）硬编码 `min_bw = 1` 钳位了 `bw = 0`；在 `qcdxkm8750 32.0.8750.277`（commit `8b40dcc`）将 `bw_index = 1` 设为 `0x40000000 (UNVOTE)`，实测 `Mode 0` 锁屏 12 秒 `GPU` 投票成功清零且唤醒零故障；随后在 `32.0.8750.278`（commit `1778483`）补齐锁屏空闲 1s 真 **GMU Slumber (`GpuStop` / `GpuStart`)**（由 `EnableGmuSlumber >= 2` 控制）。
 

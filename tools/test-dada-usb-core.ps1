@@ -1,7 +1,7 @@
 param([string]$Compiler = '', [string]$OutputDirectory = '')
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path -Parent $PSScriptRoot
-$taskSource = Join-Path $taskRoot 'sources\woa-oneplus-ace5-pro\src\dada-usb-power'
+$taskSource = Join-Path $taskRoot 'sources\woa-dada\src\dada-usb-power'
 if (-not $Compiler) { $Compiler = Join-Path $taskRoot 'environment\tcc-0.9.27\tcc\tcc.exe' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $taskRoot 'artifacts\windows-usb-core' }
 if (-not (Test-Path -LiteralPath $Compiler -PathType Leaf)) { throw "Missing compiler: $Compiler" }

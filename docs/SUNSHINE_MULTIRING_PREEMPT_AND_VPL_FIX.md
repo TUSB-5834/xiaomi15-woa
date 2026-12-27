@@ -21,12 +21,12 @@
 通过实机 `QcdxTraceDump` / `SCHED_STATS` / `vpl-errors.log`、独立复现测试、以及对高通参考驱动 `qcdxkm8480.sys` 与视频编码 UMD `qcvidencarm64xum.DLL` 的逆向分析，定位并逐一消除了全部 6 层根因：
 
 ### 根因 1：Paging 解除映射触发冗余全 GPU 空闲等待（`unmapDrain = 6,148`）
-- **位置**：`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_memory.c`
+- **位置**：`sources/woa-dada/src/qcom-gpu/wddm/qcdx_memory.c`
 - **原因**：`DXGK_OPERATION_UNMAP_APERTURE_SEGMENT` 在 WDDM 已经完成依赖同步的情况下仍调用遗留的 `QcdxWaitGpuIdleForUnmap(a)` 并反复标记 `TlbDirtyNonFlushed = 1`，导致高频 WGC 纹理释放时 CPU 阻塞等待整卡排空。
 - **修复**：移除 `UNMAP_APERTURE_SEGMENT` 中的 `QcdxWaitGpuIdleForUnmap` 与冗余 `TlbDirtyNonFlushed`，`unmapDrain` 从 `6,148` 降至 `9–21`，`cpuBarrierStall` 从 `523` 降至 `2–5`。
 
 ### 根因 2：`QCT_ESCAPE_VED_GET_NEXT_EVT` 错误休眠 15 ms 导致 UMD Monitored Fence 失步（`evt=1` 1000 ms 卡死）
-- **位置**：`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_iris_vpu.c`
+- **位置**：`sources/woa-dada/src/qcom-gpu/wddm/qcdx_iris_vpu.c`
 - **逆向证据**：逆向 `qcvidencarm64xum.DLL` (`sub_180021790`, `0x18002191c..0x1800219fc`) 证实：高通编码 UMD 在收到 `DX_VED_EVT_NONE (0)` 时**不会**轮询休眠，而是通过 WDDM Monitored Fence (`D3DKMTWaitForSynchronizationObjectFromCpu` + `WaitForSingleObject`) 同步推进内部计数 `++v39`，随后循环拉取 `GET_NEXT_EVT` 直到返回 `0`。
 - **原因**：旧 KMD 在事件队列为空时在 `GET_NEXT_EVT` 中调用 `KeWaitForSingleObject(sess->EvtReady, 15 ms)`，导致第 `N` 帧的收尾轮询偷走了第 `N+1` 帧的事件，破坏了 UMD 的 `v39` 计数同步，使 `evt=1` 永久滞留在 KMD 队列中。
 - **附加修复**：
@@ -43,7 +43,7 @@
   - 修正 `VplDumpHangDiagnostics` 读取 `IRIS_INFO` 结构体中 `hfiMsgCount (+0x88)` 与 `lastMsgType (+0x90)` 的偏移，并输出 KMD `action == 5` 编码会话快照。
 
 ### 根因 4：Adreno 830 中途抢占 `CP_CONTEXT_SWITCH_CNTL = 0x00000211` 死锁与 15.6 ms 唤醒量化
-- **位置**：`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.h`、`gpu.c`、`wddm/qcdx_miniport.c`、`wddm/qcdx_scheduler.c`
+- **位置**：`sources/woa-dada/src/qcom-gpu/gpu.h`、`gpu.c`、`wddm/qcdx_miniport.c`、`wddm/qcdx_scheduler.c`
 - **逆向与硬件分析**：
   - 逆向 `qcdxkm8480.sys`（`A8xHwlDevicePreemptCommands`, `0x140045120`）发现：写 `CP_CONTEXT_SWITCH_CNTL (0x8C0)` 后必须检查 `AHB_FENCE_STATUS (0x23B13) & 2` 并在被 GMU AHB 拦截时重试（最多 50×1 µs）；
   - 在 `EmitYield` 前缺少 `CP_THREAD_CONTROL(0x80000003)` (`SYNC_THREADS | BOTH`) 会导致 `BV` 越过 `Yield` 提前进入下一帧 IB1 而与 `BR` 互等；
@@ -56,13 +56,13 @@
 - **效果**：`.220` 起抢占超时彻底归零（`timeout = 0 / 90,605`）。
 
 ### 根因 5：`SKIP_SAVE_RESTORE = 1` 导致 `RB1` 踩脏 `RB0` 寄存器上下文
-- **位置**：`sources/woa-oneplus-ace5-pro/src/qcom-gpu/gpu.c`、`gpu.h`、`wddm/qcdx_miniport.c`
+- **位置**：`sources/woa-dada/src/qcom-gpu/gpu.c`、`gpu.h`、`wddm/qcdx_miniport.c`
 - **原因**：`.220` 在 `PreemptTriggerDirql` 中硬编码 `skipSaveRestore = 1`（`CP_CONTEXT_SWITCH_CNTL` `bit 9 = 0x200`），SQE 切环时不保存也不恢复 priv/non-priv GPU 寄存器；而 `SubmitRootBatchMultiRing` 按环缓存 `rb->LastContextCookie`，切回 `RB0`（DWM）时误判同一 Context 跳过软件 90 寄存器清理，破坏高通闭源 Windows UMD 的脏状态追踪假设，导致 `.220` 上出现 `sub > done` 硬件挂死（5 次/2 分钟）。
 - **修复**：默认 `PreemptSkipSaveRestore = 0`（匹配 `qcdxkm8480.sys` `0x121 / 0x161`），在 Drain-to-Idle 边界由 SQE 自动保存/恢复各环完整寄存器上下文至各自 13.5 MiB `PreemptRecord`（支持注册表 `PreemptSkipSaveRestore` 覆盖）。
 - **验证**：`.221` 实测全部环 `sub == done`，GPU 硬件挂死彻底消除。
 
 ### 根因 6（压轴根因）：`HwQueue` 跨环切换导致 `ProgressFenceCpuVa` 倒写退回，触发静默 `ResetHwEngine`
-- **位置**：`sources/woa-oneplus-ace5-pro/src/qcom-gpu/wddm/qcdx_adapter.h`、`qcdx_scheduler.c`、`qcdx_miniport.c`、`qcdx_escape.c`
+- **位置**：`sources/woa-dada/src/qcom-gpu/wddm/qcdx_adapter.h`、`qcdx_scheduler.c`、`qcdx_miniport.c`、`qcdx_escape.c`
 - **现象证据（`.221` 铁证）**：3 次 1000 ms 超时瞬间，所有硬件环均满足 **`sub == done`**（`[7660,12587,23]`、`[3436,5279,8]`、`[4555,7259,8]`，硬件 100% 空闲），但新提交的 D3D11 Event Query (`d3dEv = 0`) 仍无法完成，随后 2 秒触发 WDDM 静默 `ResetHwEngine`（无 Event 4101），`dxgmms2` 大量撤出并重建页表 → **Paging 飙升、Encode 掉 0**！
 - **根本原因**：
   1. 拖动窗口或打开 Edge 时，Windows Focus Manager 调用 `DxgkDdiSetContextSchedulingProperties` 切换上下文 `PriorityBand`（Focus `RB1` ↔ Normal `RB2`）；
@@ -106,7 +106,7 @@ QcdxTraceDump: gpuOnline=1 lastFailed=0x0 gpuFault=0x0 submit=431305 fault=0
 
 ## 四、涉及修改的文件清单
 
-- 子仓库 `sources/woa-oneplus-ace5-pro`（分支 `feat/dada-qcom-adreno`）：
+- 子仓库 `sources/woa-dada`（分支 `feat/dada-qcom-adreno`）：
   - `src/dada-accelerators/qcdxkm8750.inf`（版本号升至 `32.0.8750.222`）
   - `src/qcom-gpu/gpu.h`、`src/qcom-gpu/gpu.c`（Drain-to-Idle 多环调度、`HeadPacked`、`SYNC_THREADS`、`0x23B13` AHB 重试、`PreemptSkipSaveRestore=0`、防漏切环）
   - `src/qcom-gpu/wddm/qcdx_adapter.h`、`qcdx_scheduler.c`（500 µs 高精度定时器、`SelectRingForHwQueue` `IrqTicket` 退休校验、`QcdxSignalFenceMonotonic64` 单调 Fence、唤醒修复）

@@ -3,7 +3,7 @@
 **Status**: Stage 0 (Read-Only Android Capture) + Stage 1 (Control-Plane & QTEE Protocol RE + Windows Architecture Audit) Complete; Ready for Stage 2 Implementation  
 **Target Device**: Xiaomi 15 (`dada`, model `24129PN74C`, Qualcomm SM8750 / SM8750-AB)  
 **Sensor & Stack**: Qualcomm 3D Sonic Ultrasonic Under-Display Fingerprint (`qfs4008`, `chip_id = 0x02400100`, `UID = 1420301000002A4BD0B497`)  
-**Worktree**: `/home/night/AI/Codex/WOA/xiaomi15-woa-fp` (branch `fix/dada-fp`), submodule `sources/woa-oneplus-ace5-pro` (branch `fix/dada-fp`)
+**Worktree**: `/home/night/AI/Codex/WOA/xiaomi15-woa-fp` (branch `fix/dada-fp`), submodule `sources/woa-dada` (branch `fix/dada-fp`)
 
 > **Compliance Notice**: This specification contains **metadata, device-tree paths, sizes, register offsets, and wire protocol definitions only**. No proprietary firmware images, TrustZone applets, or factory calibration payloads are embedded.
 
@@ -108,7 +108,7 @@ Derived from `mi_fp.ko` (`fp_power_on` `0x3d88`, `fp_power_off` `0x3f18`, `fp_hw
 
 ### 2.1 EL1 SCM Transport & `IMemRegion` SHM Bridge (`qtee_fp.c`)
 
-Adapted from `sources/woa-oneplus-ace5-pro/src/dada-modem/{qtee.c,mpss_pas.c}` and `src/platform/lock.h`:
+Adapted from `sources/woa-dada/src/dada-modem/{qtee.c,mpss_pas.c}` and `src/platform/lock.h`:
 
 1. **Cross-Driver Serialization & Waitqueue Handling (`IRQL == PASSIVE_LEVEL`)**:
    - Acquire `PlatformPilLockAcquire(&pil_guard)` (`\Device\DadaWoa.QcomScmPil.Serialization.v1`, 30s timeout) around **every** individual `smc #0` transaction (`DadaScmCall4Ex`), releasing it before waiting for user-mode callbacks or finger touches.
