@@ -57,8 +57,8 @@ def build_vfs_overlay(paths, out_path: Path):
     out_path.write_text(json.dumps({"version": 0, "case-sensitive": False, "roots": roots}))
 
 
-def run(argv):
-    res = subprocess.run([str(x) for x in argv], capture_output=True, text=True)
+def run(argv, env=None):
+    res = subprocess.run([str(x) for x in argv], capture_output=True, text=True, env=env)
     if res.returncode != 0:
         raise RuntimeError(f"Failed ({res.returncode}): {' '.join(map(str, argv))}\n{res.stdout}\n{res.stderr}")
     return res.stdout
@@ -77,11 +77,37 @@ def main():
     tmp_dir = out_dir / "build"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
-    clang20 = env_root / "llvm20-root/usr/bin/clang-20"
-    lld_link = env_root / "mesa-bin/lld-link"
-    sdk_inc = env_root / "sdk-arm64/sdk-include"
-    msvc_root = env_root / f"msvc-arm64/Contents/VC/Tools/MSVC/{MSVC_VER}"
+    mesa_tc = env_root / "accelerators/mesa-toolchain"
+    clang20 = next((p for p in (
+        env_root / "llvm20-root/usr/bin/clang-20",
+        mesa_tc / "llvm20-verified/usr/bin/clang-20",
+        Path("/usr/bin/clang-20"),
+    ) if p.is_file()), None)
+    lld_link = next((p for p in (
+        env_root / "mesa-bin/lld-link",
+        mesa_tc / "llvm20-verified/usr/bin/lld-link-20",
+        Path("/usr/bin/lld-link-20"),
+    ) if p.is_file()), None)
+    if not clang20 or not lld_link:
+        raise FileNotFoundError(f"Missing clang-20 ({clang20}) or lld-link-20 ({lld_link})")
+    tool_env = os.environ.copy()
+    ld_dirs = [str(d) for d in (mesa_tc / "llvm20-verified/usr/lib/x86_64-linux-gnu", env_root / "llvm20-root/usr/lib/x86_64-linux-gnu") if d.is_dir()]
+    if ld_dirs:
+        prev = tool_env.get("LD_LIBRARY_PATH", "")
+        tool_env["LD_LIBRARY_PATH"] = ":".join(ld_dirs + ([prev] if prev else []))
+
+    sdk_inc = next((p for p in (
+        env_root / "sdk-arm64/sdk-include",
+        env_root / "windows-driver-kit/sdk/c/Include/10.0.26100.0",
+    ) if p.is_dir()), None)
+    msvc_root = next((p for p in (
+        env_root / f"msvc-arm64/Contents/VC/Tools/MSVC/{MSVC_VER}",
+        mesa_tc / "msvc",
+    ) if p.is_dir()), None)
+    if not sdk_inc or not msvc_root:
+        raise FileNotFoundError(f"Missing sdk_inc ({sdk_inc}) or msvc_root ({msvc_root})")
     msvc_inc = msvc_root / "include"
+    sdk_arm64_lib = next((p for p in (env_root / "sdk-arm64/libs", mesa_tc / "sdk-lib") if p.is_dir()), None)
 
     vpl_inc_root = tmp_dir / "vpl_inc"
     vpl_inc_root.mkdir(parents=True, exist_ok=True)
@@ -103,10 +129,13 @@ def main():
 
     targets = (
         ("x64", "x86_64-windows-msvc", "x64", env_root / "sdk-x64/libs", msvc_root / "lib/x64", "libmfx64-gen.dll"),
-        ("arm64", "aarch64-windows-msvc", "arm64", env_root / "sdk-arm64/libs", msvc_root / "lib/arm64", "libmfx64-gen_arm64.dll"),
+        ("arm64", "aarch64-windows-msvc", "arm64", sdk_arm64_lib, msvc_root / "lib/arm64", "libmfx64-gen_arm64.dll"),
     )
 
     for tag, triple, machine, sdk_lib, msvc_lib, dll_name in targets:
+        if not sdk_lib or not sdk_lib.is_dir() or not msvc_lib.is_dir():
+            print(f"[SKIP] {tag:5s} -> missing libs ({sdk_lib}, {msvc_lib})")
+            continue
         obj = tmp_dir / f"qcom_vpl_iris_{tag}.obj"
         dll = out_dir / dll_name
         run([
@@ -120,13 +149,13 @@ def main():
             "-isystem", sdk_inc / "um",
             "-isystem", msvc_inc,
             "-c", src, "-o", obj,
-        ])
+        ], env=tool_env)
         run([
             lld_link, "/dll", f"/machine:{machine}", "/dynamicbase", "/nxcompat", "/timestamp:0",
             f"/def:{def_path}",
             f"/libpath:{sdk_lib}", f"/libpath:{msvc_lib}",
             f"/out:{dll}", obj, *libs,
-        ])
+        ], env=tool_env)
         sha = hashlib.sha256(dll.read_bytes()).hexdigest()[:16]
         print(f"[OK] {tag:5s} -> {dll} ({dll.stat().st_size} B, sha256={sha})")
 

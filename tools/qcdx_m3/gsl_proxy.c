@@ -117,6 +117,13 @@ typedef struct qcom_gsl_layout {
 
 static const qcom_gsl_layout_t k_gsl_layouts[] = {
     {
+        0x00737000u, /* 32.0.187.1 (v2026.12.1) */
+        0x005A4098u, 0x00727098u, 0x007265A0u, /* GetProcAddress */
+        0x005A4160u, 0x00727160u, 0x00726668u, /* CreateEventA */
+        0x005A4150u, 0x00727150u, 0x00726658u, /* CloseHandle */
+        0x005A41D8u, 0x007271D8u, 0x007266E0u, /* WaitForSingleObject */
+    },
+    {
         0x00759000u, /* 32.0.181.0 (v2026.10.1) */
         0x005C1098u, 0x00748098u, 0x00747258u, /* GetProcAddress */
         0x005C1160u, 0x00748160u, 0x00747320u, /* CreateEventA */

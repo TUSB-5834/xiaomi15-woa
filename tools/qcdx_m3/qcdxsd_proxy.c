@@ -101,9 +101,10 @@ typedef struct qcom_sd_layout {
     uint32_t auxcopy_rva;
 } qcom_sd_layout_t;
 
-/* Verified offline via pefile + llvm-objdump-18 on 32.0.181.0 qcdxsdarm64x.dll */
+/* Verified offline via PE import dir + CHPE metadata on 32.0.187.1 & 32.0.181.0 qcdxsdarm64x.dll */
 static const qcom_sd_layout_t k_sd_layouts[] = {
-    { 0x005F1000u, 0x003CE260u, 0x004F7260u, 0x004F62C0u },
+    { 0x005F5000u, 0x003D1260u, 0x004FB260u, 0x004FA730u }, /* 32.0.187.1 (v2026.12.1) */
+    { 0x005F1000u, 0x003CE260u, 0x004F7260u, 0x004F62C0u }, /* 32.0.181.0 (v2026.10.1) */
 };
 
 typedef int32_t (WINAPI *PFN_D3DKMTQueryAdapterInfo)(const d3dkmt_queryadapterinfo_wire_t *pData);

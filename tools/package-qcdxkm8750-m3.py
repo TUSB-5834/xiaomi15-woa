@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -178,11 +179,70 @@ Get-PnpDevice -Class Display | Format-Table Status,InstanceId,FriendlyName -Auto
 """
 
 
-def run(argv):
-    res = subprocess.run([str(x) for x in argv], capture_output=True, text=True)
+def run(argv, env=None):
+    res = subprocess.run([str(x) for x in argv], capture_output=True, text=True, env=env)
     if res.returncode != 0:
         raise RuntimeError(f"Command failed ({res.returncode}): {' '.join(map(str, argv))}\n{res.stdout}\n{res.stderr}")
     return res.stdout
+
+
+def resolve_llvm20_toolchain(env_root: Path):
+    """Locate clang-20, lld-link (LLVM 20), llvm-lib, SDK/MSVC dirs, and required LD_LIBRARY_PATH."""
+    mesa_tc = env_root / "accelerators/mesa-toolchain"
+    clang20_candidates = [
+        env_root / "llvm20-root/usr/bin/clang-20",
+        mesa_tc / "llvm20-verified/usr/bin/clang-20",
+        Path("/usr/bin/clang-20"),
+    ]
+    lld_candidates = [
+        env_root / "mesa-bin/lld-link",
+        mesa_tc / "llvm20-verified/usr/bin/lld-link-20",
+        Path("/usr/bin/lld-link-20"),
+    ]
+    llvm_lib_candidates = [
+        env_root / "mesa-bin/llvm-lib",
+        mesa_tc / "llvm20-verified/usr/bin/llvm-lib-20",
+        Path("/usr/bin/llvm-lib"),
+        Path("/usr/bin/llvm-lib-18"),
+    ]
+    clang20 = next((p for p in clang20_candidates if p.is_file()), None)
+    lld_link = next((p for p in lld_candidates if p.is_file()), None)
+    llvm_lib = next((p for p in llvm_lib_candidates if p.is_file()), None)
+    for label, p in (("clang-20", clang20), ("lld-link-20", lld_link), ("llvm-lib", llvm_lib)):
+        if p is None:
+            raise FileNotFoundError(f"Required toolchain binary not found: {label}")
+
+    ld_dirs = [
+        mesa_tc / "llvm20-verified/usr/lib/x86_64-linux-gnu",
+        env_root / "llvm20-root/usr/lib/x86_64-linux-gnu",
+    ]
+    tool_env = os.environ.copy()
+    existing_ld = [str(d) for d in ld_dirs if d.is_dir()]
+    if existing_ld:
+        prev = tool_env.get("LD_LIBRARY_PATH", "")
+        tool_env["LD_LIBRARY_PATH"] = ":".join(existing_ld + ([prev] if prev else []))
+
+    sdk_libs = next(
+        (p for p in (env_root / "sdk-arm64/libs", mesa_tc / "sdk-lib") if p.is_dir()),
+        None,
+    )
+    sdk_inc = next(
+        (p for p in (
+            env_root / "sdk-arm64/sdk-include",
+            env_root / "windows-driver-kit/sdk/c/Include" / KIT_VER,
+        ) if p.is_dir()),
+        None,
+    )
+    msvc_root = next(
+        (p for p in (
+            env_root / f"msvc-arm64/Contents/VC/Tools/MSVC/{MSVC_VER}",
+            mesa_tc / "msvc",
+        ) if p.is_dir()),
+        None,
+    )
+    if not sdk_libs or not sdk_inc or not msvc_root:
+        raise FileNotFoundError(f"Missing SDK/MSVC ARM64 dirs under {env_root} (sdk_libs={sdk_libs}, sdk_inc={sdk_inc}, msvc_root={msvc_root})")
+    return clang20, lld_link, llvm_lib, sdk_inc.resolve(), sdk_libs.resolve(), msvc_root.resolve(), tool_env
 
 
 def sha256_file(path: Path) -> str:
@@ -277,12 +337,20 @@ def open_official_zip(source_path: Path) -> zipfile.ZipFile:
     return zipfile.ZipFile(io.BytesIO(zf_bytes))
 
 
+OPTIONAL_OFFICIAL_MEMBERS = {
+    "qcdx8480\\qcclarm64xcompilercore.dll",  # folded into qcclarm64xcompiler/qcgpu in 32.0.187.1+
+}
+
+
 def extract_from_zip(zf: zipfile.ZipFile, lookup: dict, source_path: Path, dst_dir: Path, file_map):
     dst_dir.mkdir(parents=True, exist_ok=True)
     extracted = {}
     for member_key, out_rel in file_map:
         real_member = lookup.get(member_key.lower())
         if not real_member:
+            if member_key.lower() in OPTIONAL_OFFICIAL_MEMBERS:
+                print(f"  [note] Optional member absent in {source_path.name}: {member_key}")
+                continue
             raise KeyError(f"Missing official member {member_key} in {source_path}")
         out_path = dst_dir / out_rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -371,16 +439,10 @@ def build_arm64x_proxies(
     system32_dir: Path,
     build_tmp: Path,
 ):
-    """Build all 5 true ARM64X (0xA64E) proxies using LLVM 20 + mesa-bin/lld-link."""
-    clang20 = env_root / "llvm20-root/usr/bin/clang-20"
-    lld_link = env_root / "mesa-bin/lld-link"
-    llvm_lib = env_root / "mesa-bin/llvm-lib"
-    for tool in (clang20, lld_link, llvm_lib):
-        if not tool.is_file():
-            raise FileNotFoundError(f"Required toolchain binary not found: {tool}")
-    sdk_libs = (env_root / "sdk-arm64/libs").resolve(strict=True)
-    msvc_libs = (env_root / f"msvc-arm64/Contents/VC/Tools/MSVC/{MSVC_VER}/lib/arm64").resolve(strict=True)
-    clang20_res = Path(run([clang20, "-print-resource-dir"]).strip()) / "include"
+    """Build all 5 true ARM64X (0xA64E) proxies using LLVM 20 + lld-link-20."""
+    clang20, lld_link, llvm_lib, _sdk_inc, sdk_libs, msvc_root, tool_env = resolve_llvm20_toolchain(env_root)
+    msvc_libs = (msvc_root / "lib/arm64").resolve(strict=True)
+    clang20_res = Path(run([clang20, "-print-resource-dir"], env=tool_env).strip()) / "include"
 
     arm64rt_lib = (sdk_libs / "arm64rt.lib").resolve(strict=True)
     softintrin_lib = (sdk_libs / "softintrin.lib").resolve(strict=True)
@@ -396,7 +458,7 @@ def build_arm64x_proxies(
         "const struct { uint32_t Size; uint8_t pad[324]; } _load_config_used = { 328, {0} };\n"
     )
     lc_obj = proxy_tmp / "lc_arm64.obj"
-    run([clang20, "--target=aarch64-windows-msvc", "-Os", "-c", lc_c, "-o", lc_obj])
+    run([clang20, "--target=aarch64-windows-msvc", "-Os", "-c", lc_c, "-o", lc_obj], env=tool_env)
 
     ec_stub_c = proxy_tmp / "ec_stub.c"
     ec_stub_c.write_text(
@@ -404,7 +466,7 @@ def build_arm64x_proxies(
         "const void *__guard_memcpy_fptr = 0;\n"
     )
     ec_stub_obj = proxy_tmp / "ec_stub.obj"
-    run([clang20, "--target=arm64ec-windows-msvc", "-Os", "-c", ec_stub_c, "-o", ec_stub_obj])
+    run([clang20, "--target=arm64ec-windows-msvc", "-Os", "-c", ec_stub_c, "-o", ec_stub_obj], env=tool_env)
 
     k32_def = proxy_tmp / "kernel32.def"
     k32_def.write_text(
@@ -430,8 +492,8 @@ def build_arm64x_proxies(
     )
     k32_arm64 = proxy_tmp / "k32_arm64.lib"
     k32_ec = proxy_tmp / "k32_ec.lib"
-    run([llvm_lib, "/machine:arm64", f"/def:{k32_def}", f"/out:{k32_arm64}"])
-    run([llvm_lib, "/machine:arm64ec", f"/def:{k32_def}", f"/out:{k32_ec}"])
+    run([llvm_lib, "/machine:arm64", f"/def:{k32_def}", f"/out:{k32_arm64}"], env=tool_env)
+    run([llvm_lib, "/machine:arm64ec", f"/def:{k32_def}", f"/out:{k32_ec}"], env=tool_env)
 
     cc_flags = [
         "-std=c17", "-Os", "-Wall", "-Wextra", "-Werror",
@@ -521,8 +583,8 @@ def build_arm64x_proxies(
 
         obj_arm64 = proxy_tmp / f"{src.stem}_arm64.obj"
         obj_ec = proxy_tmp / f"{src.stem}_ec.obj"
-        run([clang20, "--target=aarch64-windows-msvc", *cc_flags, "-c", src, "-o", obj_arm64])
-        run([clang20, "--target=arm64ec-windows-msvc", *cc_flags, "-c", src, "-o", obj_ec])
+        run([clang20, "--target=aarch64-windows-msvc", *cc_flags, "-c", src, "-o", obj_arm64], env=tool_env)
+        run([clang20, "--target=arm64ec-windows-msvc", *cc_flags, "-c", src, "-o", obj_ec], env=tool_env)
 
         built_dll = proxy_tmp / dll_name
         implib_tmp = proxy_tmp / f"{src.stem}.lib"
@@ -535,7 +597,7 @@ def build_arm64x_proxies(
             obj_arm64, lc_obj, obj_ec, ec_stub_obj,
             k32_arm64, k32_ec,
             libcmt_lib, arm64rt_lib, softintrin_lib,
-        ])
+        ], env=tool_env)
 
         verify_arm64x_pe(built_dll)
         out_nfuncs, out_exports = list_pe_exports(built_dll)
@@ -711,23 +773,21 @@ def build_user_tools(sdk_root: Path, kit_root: Path, vulkan_dir: Path, build_tmp
 
 def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tmp: Path):
     """Compile & link all 5 standalone ARM64 (0xAA64) verification probes into tools/."""
-    clang20 = env_root / "llvm20-root/usr/bin/clang-20"
-    lld_link = env_root / "mesa-bin/lld-link"
-    for tool in (clang20, lld_link):
-        if not tool.is_file():
-            raise FileNotFoundError(f"Required toolchain binary not found: {tool}")
-    sdk_inc = (env_root / "sdk-arm64/sdk-include").resolve(strict=True)
-    sdk_libs = (env_root / "sdk-arm64/libs").resolve(strict=True)
-    msvc_root = (env_root / f"msvc-arm64/Contents/VC/Tools/MSVC/{MSVC_VER}").resolve(strict=True)
+    clang20, lld_link, _llvm_lib, sdk_inc, sdk_libs, msvc_root, tool_env = resolve_llvm20_toolchain(env_root)
     msvc_inc = msvc_root / "include"
     msvc_libs = msvc_root / "lib/arm64"
 
-    dml_lib_dir = kit_root / "Lib/10.0.22621.0/um/arm64"
-    if not (dml_lib_dir / "directml.lib").is_file():
-        dml_lib_dir = Path("/mnt/d/Windows Kits/10/Lib/10.0.22621.0/um/arm64")
+    dml_lib_dir = next(
+        (p for p in (
+            sdk_libs,
+            kit_root / "Lib/10.0.22621.0/um/arm64",
+            Path("/mnt/d/Windows Kits/10/Lib/10.0.22621.0/um/arm64"),
+        ) if (p / "directml.lib").is_file()),
+        None,
+    )
+    if dml_lib_dir is None:
+        raise FileNotFoundError(f"directml.lib not found under {sdk_libs} or {kit_root}")
     dml_lib_dir = dml_lib_dir.resolve(strict=True)
-    if not (dml_lib_dir / "directml.lib").is_file():
-        raise FileNotFoundError(f"directml.lib not found in {dml_lib_dir}")
 
     tools_dir.mkdir(parents=True, exist_ok=True)
     probe_tmp = build_tmp / "probes"
@@ -810,8 +870,8 @@ def build_arm64_probes(env_root: Path, kit_root: Path, tools_dir: Path, build_tm
         src = (ROOT / "tools/qcdx_m3" / src_name).resolve(strict=True)
         obj = probe_tmp / f"{src.stem}.obj"
         exe = tools_dir / exe_name
-        run([clang20, *common_flags, *extra_cc, "-c", src, "-o", obj])
-        run([*common_link, f"/out:{exe}", obj, *libs])
+        run([clang20, *common_flags, *extra_cc, "-c", src, "-o", obj], env=tool_env)
+        run([*common_link, f"/out:{exe}", obj, *libs], env=tool_env)
         machine = read_pe_machine(exe)
         if machine != 0xAA64:
             raise RuntimeError(f"Probe {exe_name} is not ARM64 (0xAA64), got 0x{machine:04X}")
@@ -1054,8 +1114,11 @@ def main():
         "--env-root", args.env_root,
         "--out-dir", vpl_out,
     ])
-    shutil.copyfile(vpl_out / "libmfx64-gen.dll", system32_dir / "libmfx64-gen.dll")
-    system32_hashes["libmfx64-gen.dll"] = sha256_file(system32_dir / "libmfx64-gen.dll")
+    for vpl_name in ("libmfx64-gen.dll", "libmfx64-gen_arm64.dll"):
+        vpl_dll = vpl_out / vpl_name
+        if vpl_dll.is_file():
+            shutil.copyfile(vpl_dll, system32_dir / vpl_name)
+            system32_hashes[vpl_name] = sha256_file(system32_dir / vpl_name)
 
     print("[6/6] Building 5 standalone ARM64 probes & staging Windows M3 scripts...")
     probes_hashes = build_arm64_probes(args.env_root, args.kit, tools_dir, tmp_dir)
