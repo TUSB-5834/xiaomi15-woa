@@ -35,7 +35,7 @@ BAYER_ORDERS = {
 DADA_EXPORT_SPECS = {
     'i': [
         ('com.qti.sensormodule.dada_ofilm_ovx9100_wide_i.bin', [
-            ('ovx9100_mode24.bin', 24, 2560, 1920),
+            ('ovx9100_mode24.bin', 1, 4096, 3072),
             ('ovx9100_4096x2304_30fps.bin', 8, 4096, 2304),
             ('ovx9100_4096x2304_60fps.bin', 31, 4096, 2304),
             ('ovx9100_4096x2560_60fps.bin', 25, 4096, 2560),
@@ -45,12 +45,12 @@ DADA_EXPORT_SPECS = {
         ]),
         ('com.qti.sensormodule.dada_sunny_s5kjn5_tele3x_i.bin', [
             ('s5kjn5_tele3x.bin', 10, 4096, 2560),
-            ('s5kjn5_4096x3072_30fps.bin', 2, 4096, 3072),
+            ('s5kjn5_4096x3072_30fps.bin', 5, 4096, 3072),
             ('s5kjn5_4096x2560_60fps.bin', 10, 4096, 2560),
             ('s5kjn5_8192x6144_15fps.bin', 0, 8192, 6144),
         ]),
         ('com.qti.sensormodule.dada_sunny_s5kjn1_ultra_i.bin', [
-            ('s5kjn1_ultra.bin', 7, 2560, 1920),
+            ('s5kjn1_ultra.bin', 1, 4080, 3072),
             ('s5kjn1_3456x2160_30fps.bin', 3, 3456, 2160),
             ('s5kjn1_3456x2160_60fps.bin', 4, 3456, 2160),
             ('s5kjn1_4080x3072_30fps.bin', 1, 4080, 3072),
@@ -65,7 +65,7 @@ DADA_EXPORT_SPECS = {
     ],
     'ii': [
         ('com.qti.sensormodule.dada_sunny_ovx9100_wide_ii.bin', [
-            ('ovx9100_mode24.bin', 24, 2560, 1920),
+            ('ovx9100_mode24.bin', 1, 4096, 3072),
             ('ovx9100_4096x2304_30fps.bin', 8, 4096, 2304),
             ('ovx9100_4096x2304_60fps.bin', 31, 4096, 2304),
             ('ovx9100_4096x2560_60fps.bin', 25, 4096, 2560),
@@ -75,12 +75,12 @@ DADA_EXPORT_SPECS = {
         ]),
         ('com.qti.sensormodule.dada_ofilm_s5kjn5_tele3x_ii.bin', [
             ('s5kjn5_tele3x.bin', 10, 4096, 2560),
-            ('s5kjn5_4096x3072_30fps.bin', 2, 4096, 3072),
+            ('s5kjn5_4096x3072_30fps.bin', 5, 4096, 3072),
             ('s5kjn5_4096x2560_60fps.bin', 10, 4096, 2560),
             ('s5kjn5_8192x6144_15fps.bin', 0, 8192, 6144),
         ]),
         ('com.qti.sensormodule.dada_ofilm_s5kjn1_ultra_ii.bin', [
-            ('s5kjn1_ultra.bin', 7, 2560, 1920),
+            ('s5kjn1_ultra.bin', 1, 4080, 3072),
             ('s5kjn1_3456x2160_30fps.bin', 3, 3456, 2160),
             ('s5kjn1_3456x2160_60fps.bin', 4, 3456, 2160),
             ('s5kjn1_4080x3072_30fps.bin', 1, 4080, 3072),
