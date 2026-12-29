@@ -174,25 +174,32 @@ setprop sys.powerctl reboot,kexec-into-auxos
 
 ---
 
-## 7. 当前未提交改动备忘（三仓库均尚未 `git commit`）
+### 6.4 2026-12-30 体验完善（✅ 全部实机验证通过）
+- **AuxOS Loader App 完整磁盘管理与驱动解包**：
+  - 从官方 Release APK 提取 `libwintool.so` 与 6 个静态文件系统工具（`libe2fsck.so`、`libfsck.f2fs.so`、`libmke2fs.so`、`libmkfs.exfat.so`、`libmkfs.f2fs.so`、`libresize2fs.so`）至 `tools/auxos-loader-app/prebuilt/jniLibs/arm64-v8a/`，还原 `LauncherViewModel.java` 与上游 `931015740` 源码零差异；
+  - 补齐 `prebuilt/assets/windows-drivers/manifest.json`，修复仅打包 `-Pauxos.windowsDiskDrivers` 时 `WindowsDisksService.unpackMore` 报 `/data/auxos/app/drivers/disk` 不存在的问题。
+- **免手动命令行适配小米 15 与偏色根治**：
+  - 在 `kernel/drivers/base/acpi/dt/provider.c` 新增 `acpi_dt_dada_detect()`（在 `kernel/kernel/main.c` 早期命令行之前调用），按设备树自动识别小米 15 启用 `acpi_dt_dada`（仍支持 `acpi_dt.dada=0` 显式关闭）；
+  - 移除 `kernel/drivers/interaction/display/qcom/qcom-dsi/downstream-binding.c` 中过时的 `cold_rgb_override`，即使 App 默认命令行带 `display_no_firmware_fb` 也正常走 `native_422` + `DSPP SPR_0/1`，彻底消除默认命令行进 AuxOS 偏色。
+- **VHDX 启动项加载提速（数十秒 → 2 秒内）**：
+  - `kernel/drivers/storage/dm/control.c`：`DM_TABLE_LOAD` 在 extent pin 后对同一文件仅做一次 FIEMAP 缓存，后续数千 target 改为内存二分查找；
+  - `kernel/fs/f2fs/node.c` + `f2fs.h`：F2FS FIEMAP 按最多 32 个连续 direct node（128 KiB）合并单次 `optical_read()`、段内连续数据块合并发射，`F2FS_TABLE_BLOCKS` 从 `16` 增至 `128`；
+  - `user/vhdmap/main.c`：`scan_volume()` 优先扫描 `auxos/disks`，叶层/普通文件按 `.vhdx` 预过滤跳过 1,200+ 无效 `lstat()`，`FIEMAP_BATCH` 升至 `1024`，`map_block_cb()` 改为二分查找。
+- **Windows（`WIN11VHDX`）驱动仓库清理**：
+  - 安全清理 118 个重复/旧版 OEM 驱动包（含 58 个旧 `dada_cpupwr`、45 个旧 `qcdxkm8750`、旧 `dada_winufs` 等）与 7 个已停用调试服务，第三方驱动包精简为 27 个唯一最新版，设备管理器 `ErrorPnP = 0`。
 
-### 7.1 `sources/woa-dada`（`night/dada-fix` @ `32b0551` + 未提交改动，当前设备已装 `32.0.8750.293` / `oem23.inf`）
-- `src/qcom-gpu/{gmu.c,gpu.c,gpu.h}`、`src/qcom-gpu/wddm/qcdx_miniport.c`：`.290` GPU TDR (`0x116`) 修复（已实测稳定）。
-- `src/qcom-gpu/wddm/qcdx_dpu.c`：`.293` `MDSS_UBWC_STATIC (0xAE00144) = 0x0000103E` 保存/编程/恢复，彻底修复 UBWC 小方块。
-- `src/dada-display/command.c`：`.291` `SyncO3NormalMode`（已回退 `.292`）。
-- `src/dada-accelerators/qcdxkm8750.inf`：版本 `32.0.8750.293`。
+---
 
-### 7.2 `AuxiliaryOS`（分支 `dada/20261229`，基于 `origin/master` `931015740`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）
-- 移植全部小米 15 提交 + 3 个冷启显示修复 + `arm-smmu` `device_dma_boot_kept` 修复 + `dsdt.c` `CLFN0011`/`CLFN8750` 切换 + `LauncherViewModel.java` 无 `wintool` 跳过 `winvdisks-own`。
+## 7. 当前各仓库本地提交状态
 
-### 7.3 `winvdisks`（`main` @ `71ea707` + 未提交改动）
-- `drivers/wvdufs/uke_ufs_storport.c`：`StorPortGetDeviceBase` 增加 `PNPBus (15)` / `Internal (0)` 回退并同步 `AdapterInterfaceType` 给 `WvdUfsConsumeHandoff`。
-- `drivers/wvdufs/wvdufs.inf`：补充 `ACPI\VEN_CLFN&DEV_0011` 与 `Parameters\PnpInterface (0/15/17=1)`。
+- **`AuxiliaryOS`（分支 `dada/20261229`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）**：已完成小米 15 `20261229` 移植、`winvdisks` `CLFN0011`、自动 `dada` 检测、偏色修复与 VHDX 启动项 2 秒加载优化本地提交。
+- **`winvdisks`（`main` @ `d04afa9`）**：已提交 `wvdufs` `PNPBus`/`Internal` 回退与 `PnpInterface` INF 修复。
+- **`sources/woa-dada`（`night/dada-fix` @ `e488f28`）**：已提交 `qcdxkm8750 32.0.8750.293`（GPU TDR + UBWC 小方块 + O3 Normal 同步）。
+- **`xiaomi15-woa`（`night/dada-fix`）**：已提交 `tools/build-winvdisks.py` 与本进度文档。
 
 ---
 
 ## 8. 下一阶段行动清单（按优先级）
 
-1. **观察 `20261229 + winvdisks` 长时间稳定性**（静置与正常使用，确认 `WHEA 0x124` 与 GPU TDR 均不再复现；确认无误后可按需清理旧 `dada_winufs` 与实体盘临时诊断 `wvdufs`）。
-2. **定位并根治低亮度发棕黄**：为 `qcdxkm8750` 增加只读 O3 DDIC + DPU DSPP 寄存器快照诊断，对比「纯黑 vs 棕黄」实机 `diff`，并补测 ABL 物理 Windows（`D:`）同等低亮度对照。
-3. 待按需验收后，再统一征询确认是否对 `AuxiliaryOS`、`winvdisks`、`woa-dada`、`xiaomi15-woa` 做本地 `git commit`。
+1. **定位并根治低亮度发棕黄**：为 `qcdxkm8750` 增加只读 O3 DDIC + DPU DSPP 寄存器快照诊断，对比「纯黑 vs 棕黄」实机 `diff`，并补测 ABL 物理 Windows（`D:`）同等低亮度对照。
+2. **可选优化**：按需把小米 15 全套 Windows 硬件驱动通过 `-Pauxos.windowsDrivers=...` 打入自编 APK，或将 `win11.vhdx` 转为动态 VHDX 以支持 `ReTrim` 空间回收。
