@@ -144,3 +144,11 @@ python3 tools/check_qcdxkm8750.py
 - **禁止提交私有/专有资产**：原厂固件、单机校准 JSON、设备 DTB、Windows ISO/WIM、测试签名私钥与构建产物（`artifacts/`、`environment/`）均留在本地。
 - **禁止破坏分区边界**：操作设备时严禁改动 Android `userdata`、保留分区及 GPT 边界；在 Windows 中可使用 `tools/windows11/hide-android-firmware-drive.ps1 -Apply` 隐藏并只读保护其余 UFS LUN。
 - **子模块提交顺序**：修改 `sources/woa-dada` 或 `sources/uefi-sm8750-woa` 时，须先提交并推送子仓，再更新主仓子模块指针。
+
+---
+
+## 开源协议与免责声明
+
+- **主仓库 (`xiaomi15-woa`) 与驱动子仓 (`sources/woa-dada`)**：采用 **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** 开源，详见 [LICENSE](LICENSE)。其中 `tools/qcdx_m3/vpl_headers/` 保留原 MIT 协议（见 `tools/qcdx_m3/vpl_headers/LICENSE`），部分第三方头文件保留原 BSD/MIT 声明。
+- **UEFI 子仓 (`sources/uefi-sm8750-woa`)**：沿用上游 EDK2 / Project Mu 的 **`BSD-2-Clause-Patent`** 协议，详见 `sources/uefi-sm8750-woa/LICENSE`。
+- **免责声明**：本仓库仅包含开源代码、工具与文档，不包含任何小米、高通或微软的专有固件、校准文件与操作系统镜像。刷机、分区及双系统启动存在数据丢失或硬件损坏风险，请务必提前完整备份并自行承担使用风险。
