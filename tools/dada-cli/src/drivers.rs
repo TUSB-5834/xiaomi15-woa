@@ -14,7 +14,7 @@ use crate::util::{
 pub const ALL_DRIVERS: &[&str] = &[
     "smmu", "touch", "wlan", "bluetooth", "battery", "power", "keys", "cpupwr",
     "sensors", "audio", "haptics", "nfc", "ir", "modem", "wwan", "fp", "isp",
-    "qcdxkm8750", "dada_cdsp", "dada_npu_mcdm", "dada-setup",
+    "qcdxkm8750", "dada_cdsp", "dada_npu_mcdm",
 ];
 
 pub const ALL_TESTS: &[&str] = &[
@@ -167,101 +167,6 @@ fn parse_stock_zap_to_header(zap_path: &Path, out_hdr: &Path) -> Result<(), Stri
     fs::write(out_hdr, content).map_err(|e| e.to_string())
 }
 
-// ---- Native ARM64 C Installer: tools/dada-setup/dada_setup.c -> dada-setup.exe ----
-pub fn build_dada_setup(
-    root: &Path,
-    out_dir: &Path,
-    kit_opt: Option<&Path>,
-    sdk_opt: Option<&Path>,
-    env_root: Option<&Path>,
-) -> Result<PathBuf, String> {
-    let (kit, sdk) = resolve_kit_and_sdk(root, kit_opt, sdk_opt, env_root)?;
-    let inc = kit.join("Include/10.0.26100.0");
-    let builtin = clang_builtin_inc()?;
-    fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
-    let vfs = out_dir.join("setup-vfs.json");
-    write_vfs_overlay(&[&sdk, &inc], &vfs)?;
-
-    let k32 = make_dll_import_lib(
-        "kernel32",
-        &[
-            "CloseHandle", "CompareStringOrdinal", "CopyFileW", "CreateDirectoryW",
-            "CreateFileW", "CreateProcessW", "ExitProcess", "FindClose", "FindFirstFileW",
-            "FindNextFileW", "GetCommandLineW", "GetConsoleMode", "GetExitCodeProcess",
-            "GetFileAttributesW", "GetFileSize", "GetLastError", "GetProcessHeap",
-            "GetStdHandle", "HeapAlloc", "HeapFree", "ReadFile", "WaitForSingleObject",
-            "WideCharToMultiByte", "WriteConsoleW", "WriteFile",
-        ],
-        out_dir,
-    )?;
-    let adv = make_dll_import_lib(
-        "advapi32",
-        &[
-            "ChangeServiceConfigW", "CloseServiceHandle", "ControlService", "CreateServiceW",
-            "DeleteService", "OpenSCManagerW", "OpenServiceW", "RegCloseKey", "RegCreateKeyExW",
-            "RegSetValueExW", "StartServiceW",
-        ],
-        out_dir,
-    )?;
-    let crypt = make_dll_import_lib(
-        "crypt32",
-        &["CertAddEncodedCertificateToStore", "CertCloseStore", "CertOpenStore"],
-        out_dir,
-    )?;
-    let setupapi = make_dll_import_lib(
-        "setupapi",
-        &[
-            "SetupDiCallClassInstaller", "SetupDiCreateDeviceInfoList", "SetupDiCreateDeviceInfoW",
-            "SetupDiDestroyDeviceInfoList", "SetupDiEnumDeviceInfo", "SetupDiGetClassDevsW",
-            "SetupDiGetDeviceRegistryPropertyW", "SetupDiSetDeviceRegistryPropertyW",
-        ],
-        out_dir,
-    )?;
-
-    let src = root.join("tools/dada-setup/dada_setup.c");
-    let obj = out_dir.join("dada_setup.obj");
-    run_capture(
-        "clang-18",
-        &[
-            "--target=aarch64-windows-msvc".into(), "-ivfsoverlay".into(), vfs.to_string_lossy().into(),
-            "-std=c17".into(), "-Os".into(), "-Wall".into(), "-Wextra".into(), "-Werror".into(),
-            "-ffreestanding".into(), "-fno-builtin".into(), "-nostdinc".into(),
-            "-fno-stack-protector".into(), "-mno-stack-arg-probe".into(),
-            "-D_ARM64_=1".into(), "-D_WIN64=1".into(), "-DUNICODE".into(), "-D_UNICODE".into(),
-            "-D_WIN32_WINNT=0x0a00".into(), "-DNTDDI_VERSION=0x0a000010".into(),
-            "-isystem".into(), builtin.to_string_lossy().into(),
-            "-isystem".into(), sdk.join("shared").to_string_lossy().into(),
-            "-isystem".into(), sdk.join("um").to_string_lossy().into(),
-            "-isystem".into(), inc.join("shared").to_string_lossy().into(),
-            "-isystem".into(), inc.join("um").to_string_lossy().into(),
-            "-isystem".into(), inc.join("km/crt").to_string_lossy().into(),
-            "-c".into(), src.to_string_lossy().into(),
-            "-o".into(), obj.to_string_lossy().into(),
-        ],
-        &[],
-    )?;
-
-    let exe = out_dir.join("dada-setup.exe");
-    run_capture(
-        "lld-link-18",
-        &[
-            obj.to_string_lossy().into(),
-            k32.to_string_lossy().into(),
-            adv.to_string_lossy().into(),
-            crypt.to_string_lossy().into(),
-            setupapi.to_string_lossy().into(),
-            "/machine:ARM64".into(), "/entry:mainCRTStartup".into(), "/subsystem:console".into(),
-            "/nodefaultlib".into(), "/dynamicbase".into(), "/nxcompat".into(),
-            "/opt:ref".into(), "/timestamp:0".into(),
-            format!("/out:{}", exe.display()),
-        ],
-        &[],
-    )?;
-    check_arm64_pe(&exe, 3, false)?;
-    println!("[OK] Built native ARM64 installer: {} (sha256={})", exe.display(), sha256_file(&exe)?);
-    Ok(exe)
-}
-
 // ---- Unified ARM64 driver builder ----
 pub struct BuildOpts<'a> {
     pub kit: Option<&'a Path>,
@@ -273,10 +178,6 @@ pub struct BuildOpts<'a> {
 }
 
 pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<'_>) -> Result<(), String> {
-    if driver == "dada-setup" {
-        build_dada_setup(root, out_dir, opts.kit, opts.sdk, opts.env_root)?;
-        return Ok(());
-    }
 
     let (kit, sdk) = resolve_kit_and_sdk(root, opts.kit, opts.sdk, opts.env_root)?;
     let kernel_exe = resolve_kernel(root, opts.kernel)?;

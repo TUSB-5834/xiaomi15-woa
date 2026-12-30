@@ -7,15 +7,14 @@ OUT ?= artifacts/build-$(DRIVER)
 SIGNED_OUT ?= artifacts/signed-$(DRIVER)
 LABEL ?= r72
 
-.PHONY: help cli list build build-all build-setup sign test check-gpu uefi clean
+.PHONY: help cli list build build-all sign test check-gpu uefi clean
 
 help:
 	@echo "Xiaomi 15 (dada) Windows on ARM — Makefile"
 	@echo "  make cli                                        Build zero-dependency Rust CLI (dada-cli)"
 	@echo "  make list                                       List all drivers, sign targets, and host tests"
 	@echo "  make build DRIVER=qcdxkm8750                    Cross-compile a single ARM64 driver"
-	@echo "  make build-all                                  Cross-compile all ARM64 drivers + dada-setup.exe"
-	@echo "  make build-setup                                Cross-compile native ARM64 dada-setup.exe"
+	@echo "  make build-all                                  Cross-compile all ARM64 drivers"
 	@echo "  make sign DRIVER=sensors BUILD=... OUT=...      Test-sign driver PE + generate/verify .cat"
 	@echo "  make test                                       Run all 14 host ASan/UBSan regression tests"
 	@echo "  make check-gpu                                  Run qcdxkm8750 ABI + WDK + invariant checks"
@@ -32,9 +31,6 @@ build: cli
 
 build-all: cli
 	$(CLI) build all --output artifacts/build-all
-
-build-setup: cli
-	$(CLI) build-setup --output artifacts/dada-setup
 
 sign: cli
 	$(CLI) sign $(DRIVER) --build $(if $(BUILD),$(BUILD),$(OUT)) --output $(SIGNED_OUT)

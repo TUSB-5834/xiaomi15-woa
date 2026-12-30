@@ -45,7 +45,6 @@ xiaomi15-woa/
 │   └── woa-dada/            # 全部小米 15 Windows 11 ARM64 内核/用户态驱动源码
 ├── tools/
 │   ├── dada-cli/            # 零外部依赖 Rust CLI：驱动交叉编译、纯 Rust ASN.1 签名、主机回归测试与校验
-│   ├── dada-setup/          # 原生 ARM64 Win32 C 安装器 (dada-setup.exe)：装驱动/回退/GPU开关/CPU调度/LUN保护
 │   ├── build-dada.sh        # UEFI 固件构建脚本
 │   ├── qcdx_m3/             # GPU 用户态代理、oneVPL 插件与遥测工具源码
 │   └── pe_io_probe/         # 加速器与烟雾测试探针源码
@@ -80,7 +79,7 @@ make list       # 查看全部支持的驱动、签名目标与主机测试
 
 ## 常用构建、测试与安装命令
 
-### 构建与签名驱动（全部模块 + GPU + NPU + 安装器）
+### 构建与签名驱动（全部模块 + GPU + NPU）
 
 ```bash
 # 编译单个驱动（如 sensors / qcdxkm8750 / dada_cdsp / dada_npu_mcdm）
@@ -91,10 +90,7 @@ make sign  DRIVER=sensors BUILD=artifacts/build-sensors OUT=artifacts/signed-sen
 make build DRIVER=qcdxkm8750
 make sign  DRIVER=qcdxkm8750 BUILD=artifacts/build-qcdxkm8750 OUT=artifacts/signed-qcdxkm8750
 
-# 编译原生 ARM64 Windows 安装器 dada-setup.exe
-make build-setup
-
-# 一键编译全部驱动 + 安装器
+# 一键编译全部驱动
 make build-all
 ```
 
@@ -113,17 +109,14 @@ make uefi LABEL=r72
 
 > 安全提醒：测试 UEFI 镜像请始终使用 `fastboot boot <boot.img>` 临时引导到内存，**切勿盲目 `fastboot flash`**。
 
-### Windows 11 端原生安装与管理（`dada-setup.exe`）
+### Windows 11 端安装驱动
 
-将编译生成的 `dada-setup.exe` 与签名后的驱动目录拷入手机后，在管理员终端直接运行（无需任何 `.ps1` 脚本）：
+将签名后的驱动包拷入手机，在管理员命令行中导入本地测试证书并使用系统内置 `pnputil` 安装：
 
 ```cmd
-dada-setup.exe install all C:\Dada\deploy
-dada-setup.exe install sensors C:\Dada\deploy\sensors
-dada-setup.exe gpu-param EnableDpuUbwc 1
-dada-setup.exe gpu-register-mft
-dada-setup.exe tune-cpu
-dada-setup.exe hide-luns
+certutil -addstore -f Root dada-test.cer
+certutil -addstore -f TrustedPublisher dada-test.cer
+pnputil /add-driver package\*.inf /install
 ```
 
 > **关于传感器与视频编解码原厂固件**：每台手机的 `adsp*`、`sensors-ro`（含单机屏下光感校准 `lightSensorCali.json`）、`vpu35_4v.mbn`、`gen80000_zap.mbn`、`modem*`、`CAMERA_ICP*` 等原厂专有固件需从本机 Android 分区提取（可使用 `dada-cli collect --output artifacts/device-firmware`），**严禁提交到 Git 仓库**。
@@ -133,7 +126,7 @@ dada-setup.exe hide-luns
 ## 安全与仓库规范
 
 - **禁止提交私有/专有资产**：原厂固件、单机校准 JSON、设备 DTB、Windows ISO/WIM、测试签名私钥与构建产物（`artifacts/`、`environment/`）均留在本地。
-- **禁止破坏分区边界**：操作设备时严禁改动 Android `userdata`、保留分区及 GPT 边界；在 Windows 中可使用 `dada-setup.exe hide-luns` 隐藏并只读保护其余 UFS LUN。
+- **禁止破坏分区边界**：操作设备时严禁改动 Android `userdata`、保留分区及 GPT 边界，避免在 Windows 下对包含 Android 分区的 UFS LUN 进行分区操作。
 - **子模块提交顺序**：修改 `sources/woa-dada` 或 `sources/uefi-sm8750-woa` 时，须先提交并推送子仓，再更新主仓子模块指针。
 
 ---

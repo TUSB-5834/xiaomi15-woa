@@ -11,7 +11,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::drivers::{build_dada_setup, build_driver, run_host_test, BuildOpts, ALL_DRIVERS, ALL_TESTS};
+use crate::drivers::{build_driver, run_host_test, BuildOpts, ALL_DRIVERS, ALL_TESTS};
 use crate::sign::{sign_driver, SIGN_SPECS};
 use crate::util::repo_root;
 
@@ -22,7 +22,6 @@ fn usage() {
          USAGE:\n\
            dada-cli list\n\
            dada-cli build <driver|all> [--output <dir>] [--kit <wdk>] [--sdk <sdk>] [--kernel <ntoskrnl.exe>] [--stock-zap <mbn>] [--env-root <env>]\n\
-           dada-cli build-setup [--output <dir>] [--kit <wdk>] [--sdk <sdk>] [--env-root <env>]\n\
            dada-cli sign <driver> --build <dir> --output <dir> [--env-root <env>]\n\
            dada-cli test <name|all>\n\
            dada-cli check-gpu [--skip-wdk] [--kit <wdk>] [--sdk <sdk>] [--env-root <env>]\n\
@@ -88,13 +87,6 @@ fn run() -> Result<(), String> {
                     .unwrap_or_else(|| root.join("artifacts").join(format!("build-{target}")));
                 build_driver(&root, target, &out, &opts)
             }
-        }
-        "build-setup" => {
-            let out = flag_val(&args, "--output")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| root.join("artifacts/dada-setup"));
-            build_dada_setup(&root, &out, kit.as_deref(), sdk.as_deref(), env_root.as_deref())?;
-            Ok(())
         }
         "sign" => {
             let target = args.get(1).ok_or("Missing driver name to sign")?;
