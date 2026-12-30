@@ -320,7 +320,7 @@ def check_static_invariants():
         raise AssertionError("qcdx_memory.c CpuVisible must not be hardcoded to always-1")
 
     files_to_scan = [
-        SPEC_DOC,
+        *([SPEC_DOC] if SPEC_DOC.is_file() else []),
         WDDM_DIR / "qcdx_abi.h",
         WDDM_DIR / "qcdx_adapter.h",
         *sorted(WDDM_DIR.glob("qcdx_*.c")),

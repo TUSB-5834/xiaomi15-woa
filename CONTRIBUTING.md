@@ -1,53 +1,25 @@
-# Dada Development Workflow
+# 贡献与开发流程
 
-## Working branch
+## 分支与子模块
 
-All subsequent fixes use `night/dada-fix` in this repository and both source
-submodules. The branch starts from each repository's `fix/dada-display` baseline.
-Keep earlier feature branches for history; continue new repairs on the unified
-branch. LTPO experiments remain on `fix/dada-ltpo`.
-
-The active local checkout is `/home/night/AI/Codex/WOA/xiaomi15-woa`.
-Run all development commands there. Use ordinary checkouts for the parent and
-source submodules; do not create separate worktrees for subsequent repairs.
-The former worktree and top-level migration backup directories have been
-removed. Historical local build receipts retain their originally recorded paths;
-use the primary checkout for all new builds and repairs.
-
-After checking for local changes, switch an existing checkout with:
+主仓库及两个子模块（`sources/woa-dada`、`sources/uefi-sm8750-woa`）统一在 **`main`** 分支集成维护。克隆或同步工作区：
 
 ```bash
-git switch night/dada-fix
+git switch main
 git submodule update --init --recursive
-git -C sources/woa-dada switch night/dada-fix
-git -C sources/uefi-sm8750-woa switch night/dada-fix
+git -C sources/woa-dada switch main
+git -C sources/uefi-sm8750-woa switch main
 ```
 
-The submodule commits recorded by the parent define reproducible inputs. Review
-pointer changes explicitly; do not replace them with an unreviewed remote tip.
+子模块指针决定了可复现的构建输入，更新指针前请先核对子仓提交记录与差异。
 
-## Validation and commits
+## 验证与提交规范
 
-Use the component's existing host tests and build verifier. Keep device logs,
-firmware files, Windows media, signed outputs and private keys in ignored local
-directories. Record tested source commits and payload hashes in validation JSON.
-Host checks and hardware acceptance are separate results.
+1. **构建与测试**：改动驱动后优先运行对应模块的 `tools/test-dada-*.py` 主机 ASan/UBSan 测试及 `tools/check_qcdxkm8750.py`（如涉及 GPU）。
+2. **严禁提交私有或专有文件**：原厂固件（`adsp*`、`modem*`、`CAMERA_ICP*`、`gen80000_zap.mbn`、`vpu35_4v.mbn` 等）、单机校准文件（`lightSensorCali.json`）、设备日志、Windows ISO/WIM、构建产物与签名私钥必须放在被 `.gitignore` 忽略的本地目录。
+3. **提交顺序**：涉及子模块改动时，先提交子模块，再在主仓库更新子模块指针及配套工具/验证记录。提交前检查 `git status` 与 `git diff --check`。
+4. **详细指南**：完整的工具链安装、跨设备分区布局适配、驱动传输与回滚流程请阅读 [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)。
 
-For submodule changes, commit the affected child first, then update its commit
-and branch in `sources.lock.json`. Commit the parent pointer together with its
-tools, validation records and documentation. Run `git diff --check` in each
-affected repository and inspect the staged files before committing.
+## 远程推送
 
-Current stable device inputs are R49 and display driver `26.11.24.20`. Driver
-updates normally install within Windows; system image preparation is a separate
-workflow documented in `tools/windows11/README.md`. For the complete team guide
-covering host environment setup, exact tool versions, UEFI/driver/OS build
-pipelines, non-`sda35`/`sda36` partition layout adaptation, driver deployment,
-testing and multi-stage rollback, see [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md).
-
-## Remote publication
-
-Every push requires the user's explicit consent, including pushes of source
-submodules. This branch is local until publication is authorized. Publish the
-child commits before the parent that references them. Keep commit messages
-focused and describe the resulting behavior and verification.
+推送前须先推送已变更的子模块（`sources/woa-dada` / `sources/uefi-sm8750-woa`），再推送主仓库，确保主仓库记录的子模块提交在远程可访问。
