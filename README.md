@@ -12,19 +12,19 @@
 
 | 模块 | 驱动 / 归属 | 当前状态与说明 |
 | --- | --- | --- |
-| UEFI 固件与双启动 | `sources/uefi-sm8750-woa` | R62 UEFI：`ACPI\DADG0830`（统一显示 + Adreno 830 GPU）、`ACPI\DADN8750`（Hexagon CDSP NPU）、自动签名匹配 AMU 内核兼容、ACPI PPTT 缓存拓扑、SMBIOS 8533 MT/s LPDDR5X、裸机 1200×2670 `DadaBootSelect` 选择器与 Magisk/KernelSU/SukiSU WebUI 模块 |
-| GPU / 显示 / 视频编解码 | `qcdxkm8750`（默认）<br>`dada_adreno` / `dada_display`（备用） | 开源 WDDM 3.2/2.9 内核驱动 + 原装高通 Adreno UMD + 开源 `libgsluser` / oneVPL 插件；默认开启 **全局 UBWC 5.0、DRR/LTPO（120↔60↔10 Hz）、MPO 直通翻转、Iris VPU35 H.264/HEVC 硬件编解码、HDR10 + FP16 scRGB 直扫、硬件光标**；已修复冷启动 DIRQL VSync 黑屏与线性双管线偏移 |
+| UEFI 固件与双启动 | `sources/uefi-sm8750-woa` | R71 UEFI：`ACPI\QCOM0F36`（`_CID DADG0830` 统一显示 + Adreno 830 GPU）、`ACPI\DADN8750`（Hexagon CDSP NPU）、`ACPI\DADK0001`（SPMI0 GSIV 778 硬件唤醒按键）、USB0 `_PS3/_PS0` 电源管理、PCIe0 CESTA、自动签名匹配 AMU 内核兼容、ACPI PPTT / SMBIOS 8533 MT/s LPDDR5X、裸机 `DadaBootSelect` 选择器与 Magisk/KernelSU/SukiSU WebUI 模块 |
+| GPU / 显示 / 视频编解码 | `qcdxkm8750` (`32.0.8750.286`)<br>`dada_adreno` / `dada_display`（备用） | 开源 WDDM 3.2 内核驱动 + 原装高通 Adreno UMD + 开源 `libgsluser` / oneVPL 插件；支持 **DirectX 12 Ultimate (FL 12_2 + DXR 1.1)、48-bit SMMUv2、47-bit GPU SVM、Gen8 L1 硬件抢占、Smart DVFS、GMU IFPC、息屏 MDSS/DSI0_PLL 门控**，并默认开启 **全局 UBWC 5.0、DRR/LTPO（120↔60↔10 Hz）、MPO 直通翻转、Iris VPU35 H.264/HEVC 硬件编解码、HDR10 + FP16 scRGB 直扫、硬件光标** |
 | 触摸屏 | `dada_touch` | Synaptics S3910 TouchComm HID 多点触控（已与 SMMU 解耦为纯触摸驱动） |
 | Apps SMMU 路由 | `dada_smmu` | 独立基础服务（`ROOT\DADASMMU`），统一托管 WLAN、Sensors、Audio、IR 等 DMA 外设流表映射 |
-| Wi-Fi 与移动热点 | `dada_wlan` | Qualcomm WCN7861 WiFiCx 驱动：支持 WPA2-PSK TKIP/CCMP 混合加密、DWC MSI 优化、2.4/5 GHz 原生移动热点与 ICS |
+| Wi-Fi 与移动热点 | `dada_wlan` | Qualcomm WCN7861 WiFiCx 驱动：支持 WPA2-PSK TKIP/CCMP 混合加密、DWC MSI 优化、802.11 STA PS、MHI M0/M1/M2/M3 与 PCIe L1SS 深度低功耗、2.4/5 GHz 原生移动热点与 ICS |
 | 蓝牙 | `dada_bluetooth` | WCN7861 UART 传输、原机固件加载、H4 SCO 与原生 Windows 11 HFP 全双工通话 |
 | 5G 蜂窝 / VoNR / 短信 | `dada_modem` + `dada_wwan` | Snapdragon X80 MPSS PAS 启动、MBBCx 1.0 / MBIMEx 2.0 5G WWAN、IMS VoNR/VoLTE 通话与双向 UDH 短信 |
 | 充电、电源与 USB-C DP | `dada_power` + `dada_battery` | Type-C 角色、有线 Buck、SC8585 PPS 快充、NU1652 无线充、SM8750 3nm USB-C DisplayPort 外接显示、BQ27Z561 有符号 mW/mWh 电量遥测 |
 | 传感器（旋转 / 自动亮度） | `dada_sensors` | Windows `PASSIVE_LEVEL` ADSP PAS 启动 + 逆向 FastRPC VFS；支持 TCS3720 屏下光感（含单机 `lightSensorCali.json` 自发光补偿）、加速度/陀螺仪/磁力计/方向/距离与自动旋转 |
 | 双扬声器与麦克风 | `dada_audio` | AudioReach PortCls WaveRT：双路 CS35L42 立体声扬声器 + WCD9395 主麦录音、VoNR/HFP 语音图 |
 | 线性马达震动 | `dada_haptics` | PMIH0108 HAP530 SPMI 驱动，通过 `mshidkmdf` 暴露 Windows 11 标准 HID `SimpleHapticsController` |
-| 物理按键 | `dada_keys` | 音量键、电源键熄屏/亮屏及熄屏 30 ms SPMI 低功耗轮询退避 |
-| CPU 与内存调频 | `dada_cpupwr` | SCMI 4.0（最高 4.32 GHz / 3.53 GHz）、PSCI C4、温控阶梯与 LPDDR5X (`MC0`) / LLCC (`SH0`) 动态调频 |
+| 物理按键 | `dada_keys` | SPMI0 GSIV 778 硬件唤醒中断与 0 Hz 空闲模式，支持音量键、电源键及 S0ix/DRIPS 深度待机一键唤醒 |
+| CPU、内存调频与深度待机 | `dada_cpupwr` | SCMI 4.0（最高 4.32 GHz / 3.53 GHz）、PSCI C4 / CL5 簇休眠、Windows S0ix DRIPS 平台空闲与 RPMh Sleep/Wake TCS、8 档平滑温控与 LPDDR5X (`MC0`) / LLCC (`SH0`) 动态调频 |
 | NFC | `dada_nfc` + `dada_nfc_hw` | ST54L 双层 KMDF/UMDF `NfcCx0102`：实体卡读写、MIFARE Classic、Type-4A HCE 卡模拟与 P2P |
 | 红外遥控 | `dada_ir` | QUPv3_2 SE7 GPI-DMA 红外发射（20–60 kHz 载波、空调长帧支持、空闲低电平保护） |
 | 屏下指纹 | `dada_fp` | Qualcomm QFS4008 超声波指纹 KMDF 驱动、WinBio 适配器与亮斑服务 |
