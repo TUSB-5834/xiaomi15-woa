@@ -3,6 +3,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -13,7 +14,14 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 ROOT = Path(__file__).resolve().parent.parent
-wheel = ROOT / 'environment/diag-packaging/asn1crypto-1.5.1-py2.py3-none-any.whl'
+_wheel_rel = 'diag-packaging/asn1crypto-1.5.1-py2.py3-none-any.whl'
+_wheel_cands = [
+    *( [Path(os.environ['DADA_ENV_ROOT']) / _wheel_rel] if os.environ.get('DADA_ENV_ROOT') else [] ),
+    ROOT / 'environment' / _wheel_rel,
+    ROOT.parent / 'xiaomi15-woa/environment' / _wheel_rel,
+    ROOT.parent.parent / 'xiaomi15-woa/environment' / _wheel_rel,
+]
+wheel = next((p for p in _wheel_cands if p.is_file()), _wheel_cands[0])
 if hashlib.sha256(wheel.read_bytes()).hexdigest() != 'db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67':
     raise RuntimeError('Authenticode parser differs from the pinned PyPI digest')
 sys.path.insert(0, str(wheel))

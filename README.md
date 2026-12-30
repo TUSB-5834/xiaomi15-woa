@@ -45,11 +45,11 @@ xiaomi15-woa/
 ├── tools/
 │   ├── build-dada.sh        # UEFI 固件构建脚本
 │   ├── build-dada-*.py      # 各驱动交叉编译脚本 (Linux LLVM + WDK ARM64)
-│   ├── sign-dada-*.py       # 驱动测试签名与目录校验脚本
+│   ├── sign-driver.py       # 统一驱动测试签名与目录校验脚本（覆盖全部驱动）
 │   ├── test-dada-*.py       # 主机端 Clang ASan/UBSan 回归测试
 │   ├── package-qcdxkm8750-m3.py # Adreno 830 GPU (qcdxkm8750 + 官方 UMD + Iris VPU35) 打包脚本
 │   ├── qcdx_m3/             # GPU 用户态代理、oneVPL 插件与遥测工具源码
-│   └── windows11/           # Windows 端驱动安装、读取诊断与回退 PowerShell 脚本
+│   └── windows11/           # Windows 端驱动安装与回退 PowerShell 脚本
 ├── docs/
 │   └── DEVELOPER_GUIDE.md   # 完整开发环境、构建与分区部署指南
 ├── validations/             # 各硬件模块实机验证 JSON 记录
@@ -92,11 +92,11 @@ python3 tools/fetch-diag-packaging-deps.py
 
 ### 构建与签名单个驱动
 
-每个驱动模块均提供对应的 `build-dada-<模块>.py` 与 `sign-dada-<模块>.py`（模块包括 `smmu`、`touch`、`wlan`、`bluetooth`、`modem`、`wwan`、`power`、`battery`、`keys`、`cpupwr`、`sensors`、`audio`、`haptics`、`nfc`、`ir`、`fp`、`isp`）：
+每个驱动模块提供对应的 `build-dada-<模块>.py`，签名统一使用 [`tools/sign-driver.py`](tools/sign-driver.py)（运行 `--list` 查看全部支持模块）：
 
 ```bash
 python3 tools/build-dada-sensors.py --kit environment/windows-driver-kit --output artifacts/sensors-build
-python3 tools/sign-dada-sensors.py --build artifacts/sensors-build --output artifacts/sensors-signed
+python3 tools/sign-driver.py sensors --build artifacts/sensors-build --output artifacts/sensors-signed
 ```
 
 ### 打包 Adreno 830 GPU（`qcdxkm8750` + 官方 UMD + Iris VPU35）
@@ -113,7 +113,8 @@ python3 tools/package-qcdxkm8750-m3.py \
 ```bash
 python3 tools/build-dada-accelerators.py fastrpc --output artifacts/npu-fastrpc
 python3 tools/build-dada-accelerators.py mcdm --output artifacts/npu-mcdm
-python3 tools/sign-dada-npu.py --fastrpc artifacts/npu-fastrpc --mcdm artifacts/npu-mcdm --output artifacts/npu-signed
+python3 tools/sign-driver.py dada_cdsp --package-dir artifacts/npu-fastrpc --output artifacts/npu-fastrpc-signed
+python3 tools/sign-driver.py dada_npu_mcdm --package-dir artifacts/npu-mcdm --output artifacts/npu-mcdm-signed
 ```
 
 ### 运行主机端回归测试（无需连接手机）
