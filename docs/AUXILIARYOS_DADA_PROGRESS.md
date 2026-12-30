@@ -187,7 +187,7 @@ setprop sys.powerctl reboot,kexec-into-auxos
   - `user/vhdmap/main.c`：`scan_volume()` 优先扫描 `auxos/disks`，叶层/普通文件按 `.vhdx` 预过滤跳过 1,200+ 无效 `lstat()`，`FIEMAP_BATCH` 升至 `1024`，`map_block_cb()` 改为二分查找。
 - **Windows（`WIN11VHDX`）驱动仓库清理、NFC 补装与全套驱动回归**：
   - 安全清理 118 个重复/旧版 OEM 驱动包（含 58 个旧 `dada_cpupwr`、45 个旧 `qcdxkm8750`、旧 `dada_winufs` 等）与 7 个已停用调试服务，第三方驱动包精简为 27 个唯一最新版，设备管理器 `ErrorPnP = 0`；
-  - 补装缺失的上层 UMDF2 NFC 驱动 `dada_nfc 26.12.02.4`（`ROOT\DEVGEN\DADANFC` `Proximity` 正常，`SCardSvr` 运行）；
+  - 补装并修复上层 UMDF2 NFC 驱动 `dada_nfc 26.12.30.1`（`ROOT\DEVGEN\DADANFC` `Proximity` 正常，`SCardSvr` 运行）：通过 `WudfHost_ext__4644.mdmp` 与 `NfcCx.dll` 反汇编定位 `NfcCxDeviceDeinitialize()` 在 `EvtCleanupCallback` 调用 `WdfIoQueueStopAndPurgeSynchronously` 引发 `WUDFVerifierFailure` (`FxIoQueue::FatalError` `0x50100040000000a`)，移至 `EvtDeviceReleaseHardware` 并在 `HostActionStart` 重试前补 `HostActionStop`，实机连续 3 次禁用/启用循环 0 崩溃；
   - 修复 `AuxiliaryOS + winvdisks` 下屏下指纹（QFS4008 + Windows Hello）全链路：
     1. 升级 `dada_modem` 至 `26.12.30.2`（`qtee_svc.c` 增加 `ACPI#CLFN0011#0`、`ACPI#VEN_CLFN&DEV_0011#0` 与 `\\.\Scsi0:`..`Scsi7:` 的 StorPort RPMB 探测，并携带 `DADA_MODEM_QTEE_DISPATCH_CBO_IOCTL` `0x80022060` 支持）；
     2. 反汇编 Windows 11 Build 26300 `storport.sys` 确认 `RaidAdapterSendRpmbRequest` 在 `ConfigInfo->SrbType == SRB_TYPE_STORAGE_REQUEST_BLOCK (1)` 时跳过 SRB 分配直接返回 `STATUS_NO_MEMORY (err=8)`；在 `winvdisks` `wvdufs 1.0.21.1`（`uke_ufs_storport.c`）对齐 `storufs.sys` 改用 `SRB_TYPE_SCSI_REQUEST_BLOCK`，配合 `wvdufs\Parameters\Device\Rpmb = 2` 实机验证 Gatekeeper RPMB 读写（`QTEE_RPMB_WR ok=1 res=0x0`）、屏下指纹叠加图标、Windows Hello 录入与锁屏指纹解锁全部通过；
@@ -199,6 +199,9 @@ setprop sys.powerctl reboot,kexec-into-auxos
   - `service.c`：检测到 Android 已加载 IPA uC（`ucVer != 0 || ucResp != 0`）时，向 MPSS `QMI_IPA_INIT_MODEM_DRIVER_REQ` 传入 `skip_uc_load = 1`（`is_ssr_bootup`）并置 `UcReady = 1`，根治 `ipa_hwp_init.c:459` 断言崩溃；
   - **实机 5G 测速与稳定性验证（中国电信 5G，室内 `-91 dBm`）**：开机一次成功（`IPA_START step=100 gsi=1 ucVer=1 skipUc=1` → `dataEnabled=1`），20 包 ping `223.5.5.5` 0% 丢包（均值 `46ms`），4 并发下行 `98.9 Mbps`（`11.79 MB/s`），4 并发上行海外节点 `22.8 Mbps`（`2.71 MB/s`），累计收发 `187.9 MB / 36.2 MB`，TCP 重传率 `0.01%`，网卡与 IPA 硬件 `rxDropped = 0`、`gsiErrorLog = 0x0`。
   - **中文运营商名称与 Home Provider 修复（`dada_modem 26.12.30.7`）**：`mbim.c` 升级 `mbim_append_utf16_max()` 支持 UTF-8→UTF-16LE 编码并将国内运营商映射为中文（`中国电信`/`中国移动`/`中国联通`/`中国广电`）；`mbim_bridge.c` 在 `EF_IMSI` 就绪后立即预填 `ProviderId`/`ProviderName`，修复 Windows `MBIM_CID_HOME_PROVIDER` 首次查询报 `NOT_INIT`（`0xffffffff`），控制中心快捷开关与 `netsh mbn` 均正确显示 **`中国电信(5G)`** 并已正式安装至 `DriverStore`（`oem7.inf`）。
+- **LPDDR5X & UFS 4.0 性能基准验证（`WIN11VHDX` 原生 ARM64 Direct I/O 实测）**：
+  - **LPDDR5X-9600**：8 核读 `63.95 GB/s`（理论峰值 `76.8 GB/s` 的 83.3%），单核超大核读 `46.82 GB/s`，延迟 `4 MiB (L2) = 11.3 ns` / `128 MiB (DRAM) = 106.9 ns`，满血达标；
+  - **UFS 4.0 (`MICRON MT512GAYAX4U40` + `wvdufs`)**：`C:` VHDX 顺序 1M QD8 读 `4,162 MB/s` / 写 `3,934 MB/s`（满血 HS-Gear5 双通道），QD1 4K 延迟 `86–97 µs`；高队列 QD16 随机 4K 读 `63.2 MiB/s`（`16.2k IOPS`，裸盘 `102.3 MiB/s` / `26.2k IOPS`）。
 
 ---
 
@@ -206,8 +209,8 @@ setprop sys.powerctl reboot,kexec-into-auxos
 
 - **`AuxiliaryOS`（分支 `dada/20261229`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）**：已完成小米 15 `20261229` 移植、`winvdisks` `CLFN0011`、自动 `dada` 检测、偏色修复与 VHDX 启动项 2 秒加载优化本地提交。
 - **`winvdisks`（`main` @ `55c18ae`）**：已提交 `wvdufs` `PNPBus`/`Internal` 回退、`PnpInterface` INF 修复，以及 `wvdufs 1.0.21.1` `SRB_TYPE_SCSI_REQUEST_BLOCK` 修复 Win11 26300 `storport` RPMB。
-- **`sources/woa-dada`（`night/dada-fix` @ `ddc12c7`）**：已提交 `qcdxkm8750 32.0.8750.293`、`dada_fp 26.12.30.2`（路径规范化 + `DriverStore` 内置 Overlay + 待机暂停防误唤醒与防抖）、`dada_modem 26.12.30.7`（`wvdufs` RPMB 探测 + 热跳转 MPSS/IPA v5.5 5G 完整修复 + 中文运营商名称与早初始化 Home Provider）。
-- **`xiaomi15-woa`（`night/dada-fix`）**：已同步 `sources/woa-dada` (`ddc12c7`)、`artifacts/winvdisks-signed/`（含 `wvdufs 1.0.21.1`）、`tools/build-winvdisks.py` 与本进度文档。
+- **`sources/woa-dada`（`night/dada-fix` @ `36e3e5f`）**：已提交 `qcdxkm8750 32.0.8750.293`、`dada_fp 26.12.30.2`、`dada_modem 26.12.30.7`、`dada_nfc 26.12.30.1`（修复 `NfcCxDeviceDeinitialize` `WUDFVerifierFailure`）。
+- **`xiaomi15-woa`（`night/dada-fix`）**：已同步 `sources/woa-dada` (`36e3e5f`)、`tools/sign-dada-nfc.py`、`artifacts/winvdisks-signed/`（含 `wvdufs 1.0.21.1`）、`tools/build-winvdisks.py` 与本进度文档。
 
 ---
 
