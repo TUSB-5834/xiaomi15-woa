@@ -197,6 +197,7 @@ setprop sys.powerctl reboot,kexec-into-auxos
   - `ipa.c` & `mpss_pas.c`：对齐原厂 `ipam.ko`，检测到 `GSI_STATUS.ENABLED == 1` 时跳过 `PAS 0x0F`（严禁调用 `PAS_SHUTDOWN(0x0F)`），并等待 `GlinkVersionReady` 而非旧 SMP2P 位；
   - `service.c`：检测到 Android 已加载 IPA uC（`ucVer != 0 || ucResp != 0`）时，向 MPSS `QMI_IPA_INIT_MODEM_DRIVER_REQ` 传入 `skip_uc_load = 1`（`is_ssr_bootup`）并置 `UcReady = 1`，根治 `ipa_hwp_init.c:459` 断言崩溃；
   - **实机 5G 测速与稳定性验证（中国电信 5G，室内 `-91 dBm`）**：开机一次成功（`IPA_START step=100 gsi=1 ucVer=1 skipUc=1` → `dataEnabled=1`），20 包 ping `223.5.5.5` 0% 丢包（均值 `46ms`），4 并发下行 `98.9 Mbps`（`11.79 MB/s`），4 并发上行海外节点 `22.8 Mbps`（`2.71 MB/s`），累计收发 `187.9 MB / 36.2 MB`，TCP 重传率 `0.01%`，网卡与 IPA 硬件 `rxDropped = 0`、`gsiErrorLog = 0x0`。
+  - **中文运营商名称与 Home Provider 修复（`dada_modem 26.12.30.7`）**：`mbim.c` 升级 `mbim_append_utf16_max()` 支持 UTF-8→UTF-16LE 编码并将国内运营商映射为中文（`中国电信`/`中国移动`/`中国联通`/`中国广电`）；`mbim_bridge.c` 在 `EF_IMSI` 就绪后立即预填 `ProviderId`/`ProviderName`，修复 Windows `MBIM_CID_HOME_PROVIDER` 首次查询报 `NOT_INIT`（`0xffffffff`），控制中心快捷开关与 `netsh mbn` 均正确显示 **`中国电信(5G)`** 并已正式安装至 `DriverStore`（`oem7.inf`）。
 
 ---
 
@@ -204,8 +205,8 @@ setprop sys.powerctl reboot,kexec-into-auxos
 
 - **`AuxiliaryOS`（分支 `dada/20261229`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）**：已完成小米 15 `20261229` 移植、`winvdisks` `CLFN0011`、自动 `dada` 检测、偏色修复与 VHDX 启动项 2 秒加载优化本地提交。
 - **`winvdisks`（`main` @ `55c18ae`）**：已提交 `wvdufs` `PNPBus`/`Internal` 回退、`PnpInterface` INF 修复，以及 `wvdufs 1.0.21.1` `SRB_TYPE_SCSI_REQUEST_BLOCK` 修复 Win11 26300 `storport` RPMB。
-- **`sources/woa-dada`（`night/dada-fix` @ `6b612fb`）**：已提交 `qcdxkm8750 32.0.8750.293`、`dada_fp 26.12.30.1` 路径规范化与 `DriverStore` 内置 Overlay、`dada_modem 26.12.30.6`（`wvdufs` RPMB 探测 + 热跳转 MPSS/IPA v5.5 5G 完整修复）。
-- **`xiaomi15-woa`（`night/dada-fix`）**：已同步 `sources/woa-dada` (`6b612fb`)、`artifacts/winvdisks-signed/`（含 `wvdufs 1.0.21.1`）、`tools/build-winvdisks.py` 与本进度文档。
+- **`sources/woa-dada`（`night/dada-fix` @ `22e8a7e`）**：已提交 `qcdxkm8750 32.0.8750.293`、`dada_fp 26.12.30.1` 路径规范化与 `DriverStore` 内置 Overlay、`dada_modem 26.12.30.7`（`wvdufs` RPMB 探测 + 热跳转 MPSS/IPA v5.5 5G 完整修复 + 中文运营商名称与早初始化 Home Provider）。
+- **`xiaomi15-woa`（`night/dada-fix`）**：已同步 `sources/woa-dada` (`22e8a7e`)、`artifacts/winvdisks-signed/`（含 `wvdufs 1.0.21.1`）、`tools/build-winvdisks.py` 与本进度文档。
 
 ---
 
