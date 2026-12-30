@@ -185,17 +185,21 @@ setprop sys.powerctl reboot,kexec-into-auxos
   - `kernel/drivers/storage/dm/control.c`：`DM_TABLE_LOAD` 在 extent pin 后对同一文件仅做一次 FIEMAP 缓存，后续数千 target 改为内存二分查找；
   - `kernel/fs/f2fs/node.c` + `f2fs.h`：F2FS FIEMAP 按最多 32 个连续 direct node（128 KiB）合并单次 `optical_read()`、段内连续数据块合并发射，`F2FS_TABLE_BLOCKS` 从 `16` 增至 `128`；
   - `user/vhdmap/main.c`：`scan_volume()` 优先扫描 `auxos/disks`，叶层/普通文件按 `.vhdx` 预过滤跳过 1,200+ 无效 `lstat()`，`FIEMAP_BATCH` 升至 `1024`，`map_block_cb()` 改为二分查找。
-- **Windows（`WIN11VHDX`）驱动仓库清理**：
-  - 安全清理 118 个重复/旧版 OEM 驱动包（含 58 个旧 `dada_cpupwr`、45 个旧 `qcdxkm8750`、旧 `dada_winufs` 等）与 7 个已停用调试服务，第三方驱动包精简为 27 个唯一最新版，设备管理器 `ErrorPnP = 0`。
+- **Windows（`WIN11VHDX`）驱动仓库清理、NFC 补装与全套驱动回归**：
+  - 安全清理 118 个重复/旧版 OEM 驱动包（含 58 个旧 `dada_cpupwr`、45 个旧 `qcdxkm8750`、旧 `dada_winufs` 等）与 7 个已停用调试服务，第三方驱动包精简为 27 个唯一最新版，设备管理器 `ErrorPnP = 0`；
+  - 补装缺失的上层 UMDF2 NFC 驱动 `dada_nfc 26.12.02.4`（`ROOT\DEVGEN\DADANFC` `Proximity` 正常，`SCardSvr` 运行）；
+  - 修复 `AuxiliaryOS + winvdisks` 下屏下指纹（QFS4008 + Windows Hello）全链路：
+    1. 升级 `dada_modem` 至 `26.12.30.2`（`qtee_svc.c` 增加 `ACPI#CLFN0011#0`、`ACPI#VEN_CLFN&DEV_0011#0` 与 `\\.\Scsi0:`..`Scsi7:` 的 StorPort RPMB 探测，并携带 `DADA_MODEM_QTEE_DISPATCH_CBO_IOCTL` `0x80022060` 支持）；
+    2. 反汇编 Windows 11 Build 26300 `storport.sys` 确认 `RaidAdapterSendRpmbRequest` 在 `ConfigInfo->SrbType == SRB_TYPE_STORAGE_REQUEST_BLOCK (1)` 时跳过 SRB 分配直接返回 `STATUS_NO_MEMORY (err=8)`；在 `winvdisks` `wvdufs 1.0.21.1`（`uke_ufs_storport.c`）对齐 `storufs.sys` 改用 `SRB_TYPE_SCSI_REQUEST_BLOCK`，配合 `wvdufs\Parameters\Device\Rpmb = 2` 实机验证 Gatekeeper RPMB 读写（`QTEE_RPMB_WR ok=1 res=0x0`）、屏下指纹叠加图标、Windows Hello 录入与锁屏指纹解锁全部通过。
 
 ---
 
 ## 7. 当前各仓库本地提交状态
 
 - **`AuxiliaryOS`（分支 `dada/20261229`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）**：已完成小米 15 `20261229` 移植、`winvdisks` `CLFN0011`、自动 `dada` 检测、偏色修复与 VHDX 启动项 2 秒加载优化本地提交。
-- **`winvdisks`（`main` @ `d04afa9`）**：已提交 `wvdufs` `PNPBus`/`Internal` 回退与 `PnpInterface` INF 修复。
-- **`sources/woa-dada`（`night/dada-fix` @ `e488f28`）**：已提交 `qcdxkm8750 32.0.8750.293`（GPU TDR + UBWC 小方块 + O3 Normal 同步）。
-- **`xiaomi15-woa`（`night/dada-fix`）**：已提交 `tools/build-winvdisks.py` 与本进度文档。
+- **`winvdisks`（`main` @ `55c18ae`）**：已提交 `wvdufs` `PNPBus`/`Internal` 回退、`PnpInterface` INF 修复，以及 `wvdufs 1.0.21.1` `SRB_TYPE_SCSI_REQUEST_BLOCK` 修复 Win11 26300 `storport` RPMB。
+- **`sources/woa-dada`（`night/dada-fix` @ `5732f01`）**：已提交 `qcdxkm8750 32.0.8750.293` 与 `dada_modem 26.12.30.2`（`ACPI#CLFN0011#0` / `Scsi0..7` RPMB 探测）。
+- **`xiaomi15-woa`（`night/dada-fix`）**：已同步 `artifacts/winvdisks-signed/`（含 `wvdufs 1.0.21.1`）、`tools/build-winvdisks.py` 与本进度文档。
 
 ---
 
