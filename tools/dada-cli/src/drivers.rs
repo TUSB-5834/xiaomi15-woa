@@ -249,6 +249,20 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
             (sys_name, inf_src, entry, hwid) = ("dada_touch", s.join("dada_touch.inf"), "DadaImageEntry", "ACPI\\DAD3910");
         }
         "wlan" => {
+            // Patch a local copy of wdfrequest.h in out_dir for Clang C++ fixed-underlying enum compatibility
+            let req_orig = kmdf_inc.join("wdfrequest.h");
+            let req_patched = out_dir.join("wdfrequest-clang.h");
+            let req_txt = fs::read_to_string(&req_orig).map_err(|e| e.to_string())?.replace(
+                "typedef enum _WDF_REQUEST_TYPE {",
+                "typedef enum _WDF_REQUEST_TYPE\n#ifdef __cplusplus\n: int\n#endif\n{",
+            );
+            fs::write(&req_patched, req_txt).map_err(|e| e.to_string())?;
+            let vfs_txt = fs::read_to_string(&vfs).map_err(|e| e.to_string())?;
+            let orig_abs = fs::canonicalize(&req_orig).unwrap_or(req_orig);
+            let patch_abs = fs::canonicalize(&req_patched).unwrap_or(req_patched);
+            let patched_vfs = vfs_txt.replace(&orig_abs.to_string_lossy().to_string(), &patch_abs.to_string_lossy().to_string());
+            fs::write(&vfs, patched_vfs).map_err(|e| e.to_string())?;
+
             let s = drv_root.join("qcom-wlan");
             km_flags.extend([
                 "-DDADA_WLAN=1".into(), "-DNET_VERSION_MAJOR=2".into(), "-DNET_VERSION_MINOR=5".into(),
@@ -257,6 +271,7 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
                 "-isystem".into(), sdk.join("shared/netcx/shared/1.0").to_string_lossy().into(),
                 "-isystem".into(), inc.join("km/netcx/kmdf/adapter/2.5").to_string_lossy().into(),
                 "-isystem".into(), inc.join("km/wificx/1.2").to_string_lossy().into(),
+                "-isystem".into(), inc.join("km/wlan/2.0").to_string_lossy().into(),
             ]);
             let mut entries: Vec<PathBuf> = fs::read_dir(&s).map_err(|e| e.to_string())?.filter_map(|e| e.ok().map(|x| x.path())).collect();
             entries.sort();
@@ -269,8 +284,14 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
                 drv_root.join("dada-wlan/wmi_ready.c"), drv_root.join("dada-touch/drv/entry_trace.c"),
                 drv_root.join("dada-touch/drv/smmu_snapshot.c"),
             ]);
+            for (arc, sym) in [
+                (km_lib.join("ntoskrnl.lib"), "__GSHandlerCheck"),
+                (km_lib.join("libcntpr.lib"), "__security_push_cookie"),
+            ] {
+                extra_objs.push(extract_archive_symbol_obj(&arc, sym, out_dir)?);
+            }
             libs.extend([
-                wdf_entry.clone(), wdf_ldr.clone(), km_lib.join("libcntpr.lib"), km_lib.join("Cng.lib"),
+                wdf_entry.clone(), wdf_ldr.clone(), km_lib.join("libcntpr.lib"), km_lib.join("cng.lib"),
                 strip_impcall(&km_lib.join("netcx/kmdf/adapter/2.5/netadaptercxstub.lib"), out_dir)?,
                 strip_impcall(&km_lib.join("wificx/1.2/wificxstub.lib"), out_dir)?,
                 strip_impcall(&km_lib.join("wlan/2.0/WificxTLVGenParse.lib"), out_dir)?,
@@ -301,12 +322,27 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
         "keys" => {
             let s = drv_root.join("dada-keys");
             for u in ["driver", "hardware", "core", "feedback", "compat"] { c_units.push(s.join(format!("{u}.c"))); }
-            libs.extend([wdf_entry.clone(), wdf_ldr.clone()]);
+            for (arc, sym) in [
+                (km_lib.join("ntoskrnl.lib"), "__GSHandlerCheck"),
+                (km_lib.join("libcntpr.lib"), "__security_push_cookie"),
+            ] {
+                extra_objs.push(extract_archive_symbol_obj(&arc, sym, out_dir)?);
+            }
+            libs.extend([
+                strip_impcall(&km_lib.join("vhfkm.lib"), out_dir)?,
+                wdf_entry.clone(), wdf_ldr.clone(),
+            ]);
+            extra_link_flags.extend([
+                "/alternatename:_InterlockedCompareExchange=DadaInterlockedCompareExchange".into(),
+                "/alternatename:_InterlockedExchange=DadaInterlockedExchange".into(),
+                "/alternatename:_InterlockedDecrement=DadaInterlockedDecrement".into(),
+            ]);
             (sys_name, inf_src, entry, hwid) = ("dada_keys", s.join("dada_keys.inf"), "DadaKeysEntry", "ROOT\\DADAKEYS");
         }
         "cpupwr" => {
             let s = drv_root.join("dada-cpupwr");
             for u in ["power", "pep", "scmi", "thermal", "diagnostic", "ddr"] { c_units.push(s.join(format!("{u}.c"))); }
+            extra_link_flags.push("/alternatename:WdmlibIoCreateDeviceSecure=IoCreateDeviceSecure".into());
             (sys_name, inf_src, entry, hwid) = ("dada_cpupwr", s.join("dada_cpupwr.inf"), "DadaCpuPowerEntry", "ACPI\\ACPI0007");
         }
         "sensors" => {
@@ -466,8 +502,12 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
         let stem = format!("cpp_{}", src.file_stem().unwrap().to_string_lossy());
         let obj = out_dir.join(format!("{stem}.obj"));
         let mut args: Vec<String> = km_flags.iter().filter(|f| *f != "-std=c17").cloned().collect();
-        args.extend(["-std=c++17".into(), "-fno-exceptions".into(), "-fno-rtti".into(), "-c".into(), src.to_string_lossy().into(), "-o".into(), obj.to_string_lossy().into()]);
-        run_capture("clang++-18", &args, &[])?;
+        args.extend([
+            "-std=c++17".into(), "-fno-exceptions".into(), "-fno-rtti".into(),
+            "-Wno-elaborated-enum-base".into(),
+            "-c".into(), src.to_string_lossy().into(), "-o".into(), obj.to_string_lossy().into(),
+        ]);
+        run_capture("clang-18", &args, &[])?;
         objs.push(obj);
     }
 
@@ -488,8 +528,71 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
     let inf_out = out_dir.join(&inf_name);
     fs::copy(&inf_src, &inf_out).map_err(|e| format!("copy {}: {e}", inf_src.display()))?;
 
-    // Optional user-mode companion binaries for sensors / power / isp
-    if driver == "sensors" {
+    // Optional user-mode companion binaries for sensors / power / modem
+    if driver == "power" {
+        let s = drv_root.join("dada-power");
+        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","GetCommandLineW","Sleep"], out_dir)?;
+        let ucrt = make_dll_import_lib("ucrtbase", &["memcpy","memset","memcmp","strlen"], out_dir)?;
+        let um_flags: Vec<String> = vec![
+            "--target=aarch64-windows-msvc".into(), "-ivfsoverlay".into(), vfs.to_string_lossy().into(),
+            "-std=c17".into(), "-Os".into(), "-ffreestanding".into(), "-fno-builtin".into(),
+            "-nostdinc".into(), "-fno-stack-protector".into(), "-mno-stack-arg-probe".into(),
+            "-D_ARM64_=1".into(), "-D_WIN64=1".into(), "-DUNICODE".into(), "-D_UNICODE".into(),
+            "-D_WIN32_WINNT=0x0a00".into(), "-isystem".into(), builtin.to_string_lossy().into(),
+            "-isystem".into(), sdk.join("shared").to_string_lossy().into(),
+            "-isystem".into(), sdk.join("um").to_string_lossy().into(),
+            "-isystem".into(), inc.join("km/crt").to_string_lossy().into(),
+        ];
+        let mut a = um_flags;
+        a.extend(["-c".into(), s.join("dada_power_cli.c").to_string_lossy().into(), "-o".into(), out_dir.join("um_cli.obj").to_string_lossy().into()]);
+        run_capture("clang-18", &a, &[])?;
+        run_capture("lld-link-18", &[
+            out_dir.join("um_cli.obj").to_string_lossy().into(),
+            k32.to_string_lossy().into(), ucrt.to_string_lossy().into(),
+            "/machine:ARM64".into(), "/entry:mainCRTStartup".into(), "/subsystem:console".into(),
+            "/nodefaultlib".into(), "/dynamicbase".into(), "/nxcompat".into(), "/opt:ref".into(), "/timestamp:0".into(),
+            format!("/out:{}", out_dir.join("dada_power_cli.exe").display()),
+        ], &[])?;
+        check_arm64_pe(&out_dir.join("dada_power_cli.exe"), 3, false)?;
+    } else if driver == "modem" {
+        let s = drv_root.join("dada-modem");
+        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","CreateDirectoryW","RemoveDirectoryW","CopyFileW","DeleteFileW","MoveFileExW","SetFilePointer","GetFileSizeEx","GetSystemTimeAsFileTime","GetSystemTime","FindFirstFileW","FindNextFileW","FindClose","CreateEventW","SetEvent","ResetEvent","WaitForSingleObject","WaitForMultipleObjects","GetCommandLineW","Sleep","CreateThread","VirtualAlloc","VirtualFree","LocalFree","CreateNamedPipeW","ConnectNamedPipe","DisconnectNamedPipe","GetOverlappedResult","CancelIoEx","InitializeCriticalSection","DeleteCriticalSection","EnterCriticalSection","LeaveCriticalSection","GetTickCount","GetCurrentProcess"], out_dir)?;
+        let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW","OpenSCManagerW","OpenServiceW","ControlService","StartServiceW","QueryServiceStatus","CloseServiceHandle","ConvertStringSecurityDescriptorToSecurityDescriptorW","OpenProcessToken","AdjustTokenPrivileges"], out_dir)?;
+        let ucrt = make_dll_import_lib("ucrtbase", &["memcpy","memset","memmove","memcmp","memchr","strlen","strcmp","strncmp"], out_dir)?;
+        let winmm = make_dll_import_lib("winmm", &["waveOutGetNumDevs","waveOutGetDevCapsW","waveOutMessage","waveOutOpen","waveOutPrepareHeader","waveOutWrite","waveOutUnprepareHeader","waveOutReset","waveOutClose","waveInGetNumDevs","waveInGetDevCapsW","waveInMessage","waveInOpen","waveInPrepareHeader","waveInAddBuffer","waveInStart","waveInStop","waveInReset","waveInUnprepareHeader","waveInClose"], out_dir)?;
+        let um_flags: Vec<String> = vec![
+            "--target=aarch64-windows-msvc".into(), "-ivfsoverlay".into(), vfs.to_string_lossy().into(),
+            "-std=c17".into(), "-Os".into(), "-ffreestanding".into(), "-fno-builtin".into(),
+            "-nostdinc".into(), "-fno-stack-protector".into(), "-mno-stack-arg-probe".into(),
+            "-D_ARM64_=1".into(), "-D_WIN64=1".into(), "-DUNICODE".into(), "-D_UNICODE".into(),
+            "-D_WIN32_WINNT=0x0a00".into(), "-isystem".into(), builtin.to_string_lossy().into(),
+            "-isystem".into(), sdk.join("shared").to_string_lossy().into(),
+            "-isystem".into(), sdk.join("um").to_string_lossy().into(),
+            "-isystem".into(), inc.join("km/crt").to_string_lossy().into(),
+        ];
+        let svc_units = ["proto","qtee_proto","qtee_svc","ims_dcm","ims_dcm_svc","wms","voice","phone_ipc_proto","phone_ipc","voice_audio_proto","voice_audio","mbim","mbim_bridge","service"];
+        for u in svc_units.iter().chain(["collector"].iter()) {
+            let mut a = um_flags.clone();
+            a.extend(["-c".into(), s.join(format!("{u}.c")).to_string_lossy().into(), "-o".into(), out_dir.join(format!("um_{u}.obj")).to_string_lossy().into()]);
+            run_capture("clang-18", &a, &[])?;
+        }
+        let mut la: Vec<String> = svc_units.iter().map(|u| out_dir.join(format!("um_{u}.obj")).to_string_lossy().into()).collect();
+        la.extend([k32.to_string_lossy().into(), adv.to_string_lossy().into(), ucrt.to_string_lossy().into(), winmm.to_string_lossy().into()]);
+        la.extend(["/machine:ARM64".into(), "/entry:mainCRTStartup".into(), "/subsystem:console".into(), "/nodefaultlib".into(), "/dynamicbase".into(), "/nxcompat".into(), "/opt:ref".into(), "/timestamp:0".into(), format!("/out:{}", out_dir.join("dada_modem_service.exe").display())]);
+        run_capture("lld-link-18", &la, &[])?;
+        check_arm64_pe(&out_dir.join("dada_modem_service.exe"), 3, false)?;
+        run_capture("lld-link-18", &[
+            out_dir.join("um_collector.obj").to_string_lossy().into(),
+            out_dir.join("um_proto.obj").to_string_lossy().into(),
+            out_dir.join("um_qtee_proto.obj").to_string_lossy().into(),
+            out_dir.join("um_qtee_svc.obj").to_string_lossy().into(),
+            k32.to_string_lossy().into(), ucrt.to_string_lossy().into(),
+            "/machine:ARM64".into(), "/entry:mainCRTStartup".into(), "/subsystem:console".into(),
+            "/nodefaultlib".into(), "/dynamicbase".into(), "/nxcompat".into(), "/opt:ref".into(), "/timestamp:0".into(),
+            format!("/out:{}", out_dir.join("dada_modem_collector.exe").display()),
+        ], &[])?;
+        check_arm64_pe(&out_dir.join("dada_modem_collector.exe"), 3, false)?;
+    } else if driver == "sensors" {
         let s = drv_root.join("dada-sensors");
         let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","GetFileSizeEx","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","CreateDirectoryW","RemoveDirectoryW","DeleteFileW","MoveFileExW","CopyFileW","FindFirstFileW","FindNextFileW","FindClose","GetEnvironmentVariableW","CreateEventW","SetEvent","WaitForSingleObject","WaitForMultipleObjects","GetOverlappedResult","CancelIoEx","CreateThread","GetCurrentProcessId","GetCommandLineW","Sleep"], out_dir)?;
         let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW"], out_dir)?;
