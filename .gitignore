@@ -1,4 +1,5 @@
 /artifacts/
+/tools/dada-cli/target/
 /logs/
 /media/
 /backups/

@@ -39,17 +39,16 @@
 
 ```text
 xiaomi15-woa/
+├── Makefile                 # 统一构建 / 签名 / 测试入口
 ├── sources/
 │   ├── uefi-sm8750-woa/     # UEFI 固件、ACPI/SMBIOS 与独立双启动 (BootSelect / DualBoot)
 │   └── woa-dada/            # 全部小米 15 Windows 11 ARM64 内核/用户态驱动源码
 ├── tools/
+│   ├── dada-cli/            # 零外部依赖 Rust CLI：驱动交叉编译、纯 Rust ASN.1 签名、主机回归测试与校验
+│   ├── dada-setup/          # 原生 ARM64 Win32 C 安装器 (dada-setup.exe)：装驱动/回退/GPU开关/CPU调度/LUN保护
 │   ├── build-dada.sh        # UEFI 固件构建脚本
-│   ├── build-dada-*.py      # 各驱动交叉编译脚本 (Linux LLVM + WDK ARM64)
-│   ├── sign-driver.py       # 统一驱动测试签名与目录校验脚本（覆盖全部驱动）
-│   ├── test-dada-*.py       # 主机端 Clang ASan/UBSan 回归测试
-│   ├── package-qcdxkm8750-m3.py # Adreno 830 GPU (qcdxkm8750 + 官方 UMD + Iris VPU35) 打包脚本
 │   ├── qcdx_m3/             # GPU 用户态代理、oneVPL 插件与遥测工具源码
-│   └── windows11/           # Windows 端驱动安装与回退 PowerShell 脚本
+│   └── pe_io_probe/         # 加速器与烟雾测试探针源码
 ├── docs/
 │   └── DEVELOPER_GUIDE.md   # 完整开发环境、构建与分区部署指南
 ├── validations/             # 各硬件模块实机验证 JSON 记录
@@ -68,82 +67,73 @@ git clone --recurse-submodules https://github.com/TUSB-5834/xiaomi15-woa.git
 cd xiaomi15-woa
 ```
 
-### 2. 准备本地构建工具链
+### 2. 编译构建工具（零 Python / 零 PowerShell）
 
-依赖统一放在被 `.gitignore` 忽略的 `environment/`，构建产物放在 `artifacts/`：
+依赖工具链（WDK/SDK 与 `osslsigncode`）统一放在被 `.gitignore` 忽略的 `environment/`，构建产物放在 `artifacts/`。主机只需安装 `cargo`、`clang-18`、`lld-link-18`、`openssl` 与 `make`：
 
 ```bash
-python3 tools/fetch-windows-driver-kit.py sdk wdk sdk-arm64 vs-linker sdk-tools wdk-tools
-python3 tools/fetch-zig.py
-python3 tools/fetch-diag-packaging-deps.py
+make cli        # 编译零外部依赖 Rust CLI (tools/dada-cli/target/release/dada-cli)
+make list       # 查看全部支持的驱动、签名目标与主机测试
 ```
 
 ---
 
 ## 常用构建、测试与安装命令
 
+### 构建与签名驱动（全部模块 + GPU + NPU + 安装器）
+
+```bash
+# 编译单个驱动（如 sensors / qcdxkm8750 / dada_cdsp / dada_npu_mcdm）
+make build DRIVER=sensors
+make sign  DRIVER=sensors BUILD=artifacts/build-sensors OUT=artifacts/signed-sensors
+
+# 编译 Adreno 830 GPU (qcdxkm8750 32.0.8750.286) 并测试签名
+make build DRIVER=qcdxkm8750
+make sign  DRIVER=qcdxkm8750 BUILD=artifacts/build-qcdxkm8750 OUT=artifacts/signed-qcdxkm8750
+
+# 编译原生 ARM64 Windows 安装器 dada-setup.exe
+make build-setup
+
+# 一键编译全部驱动 + 安装器
+make build-all
+```
+
+### 运行主机端回归测试与 GPU ABI 校验（无需连接手机）
+
+```bash
+make test       # 运行全部 14 套主机 Clang ASan/UBSan 单元测试
+make check-gpu  # 运行 qcdxkm8750 C17 + ARM64 WDK 头文件与静态不变量校验
+```
+
 ### 构建 UEFI 固件
 
 ```bash
-./tools/build-dada.sh <本机提取的 live.dtb> artifacts/uefi-build
+make uefi LABEL=r72
 ```
 
 > 安全提醒：测试 UEFI 镜像请始终使用 `fastboot boot <boot.img>` 临时引导到内存，**切勿盲目 `fastboot flash`**。
 
-### 构建与签名单个驱动
+### Windows 11 端原生安装与管理（`dada-setup.exe`）
 
-每个驱动模块提供对应的 `build-dada-<模块>.py`，签名统一使用 [`tools/sign-driver.py`](tools/sign-driver.py)（运行 `--list` 查看全部支持模块）：
+将编译生成的 `dada-setup.exe` 与签名后的驱动目录拷入手机后，在管理员终端直接运行（无需任何 `.ps1` 脚本）：
 
-```bash
-python3 tools/build-dada-sensors.py --kit environment/windows-driver-kit --output artifacts/sensors-build
-python3 tools/sign-driver.py sensors --build artifacts/sensors-build --output artifacts/sensors-signed
+```cmd
+dada-setup.exe install all C:\Dada\deploy
+dada-setup.exe install sensors C:\Dada\deploy\sensors
+dada-setup.exe gpu-param EnableDpuUbwc 1
+dada-setup.exe gpu-register-mft
+dada-setup.exe tune-cpu
+dada-setup.exe hide-luns
 ```
 
-### 打包 Adreno 830 GPU（`qcdxkm8750` + 官方 UMD + Iris VPU35）
-
-```bash
-python3 tools/package-qcdxkm8750-m3.py \
-  --stock-zap <本机 gen80000_zap.mbn> \
-  --official-driver <高通官方 Adreno 32.0.181.0+ 驱动包> \
-  --output artifacts/qcdxkm8750-m3
-```
-
-### 构建 Hexagon CDSP NPU
-
-```bash
-python3 tools/build-dada-accelerators.py fastrpc --output artifacts/npu-fastrpc
-python3 tools/build-dada-accelerators.py mcdm --output artifacts/npu-mcdm
-python3 tools/sign-driver.py dada_cdsp --package-dir artifacts/npu-fastrpc --output artifacts/npu-fastrpc-signed
-python3 tools/sign-driver.py dada_npu_mcdm --package-dir artifacts/npu-mcdm --output artifacts/npu-mcdm-signed
-```
-
-### 运行主机端回归测试（无需连接手机）
-
-```bash
-python3 tools/test-dada-touch.py --output artifacts/test-touch
-python3 tools/test-dada-sensors.py --output artifacts/test-sensors
-python3 tools/test-dada-audio.py --output artifacts/test-audio
-python3 tools/check_qcdxkm8750.py
-```
-
-### Windows 11 端安装与回退
-
-将签名后的驱动目录拷入手机后，在管理员 PowerShell 中运行 `tools/windows11/` 内对应模块的 `install-*.ps1`（需要回退时运行对应的 `rollback-*.ps1`）：
-
-```powershell
-# 示例：安装传感器 / 音频 / GPU 驱动
-.\tools\windows11\install-sensors.ps1 -Incoming C:\Dada\incoming\sensors
-.\tools\windows11\install-audio.ps1   -Incoming C:\Dada\incoming\audio
-```
-
-> **关于传感器与视频编解码原厂固件**：每台手机的 `adsp*`、`sensors-ro`（含单机屏下光感校准 `lightSensorCali.json`）、`vpu35_4v.mbn`、`gen80000_zap.mbn`、`modem*`、`CAMERA_ICP*` 等原厂专有固件需从本机 Android 分区提取并放至本地或手机对应目录，**严禁提交到 Git 仓库**。
+> **关于传感器与视频编解码原厂固件**：每台手机的 `adsp*`、`sensors-ro`（含单机屏下光感校准 `lightSensorCali.json`）、`vpu35_4v.mbn`、`gen80000_zap.mbn`、`modem*`、`CAMERA_ICP*` 等原厂专有固件需从本机 Android 分区提取（可使用 `dada-cli collect --output artifacts/device-firmware`），**严禁提交到 Git 仓库**。
 
 ---
 
 ## 安全与仓库规范
 
 - **禁止提交私有/专有资产**：原厂固件、单机校准 JSON、设备 DTB、Windows ISO/WIM、测试签名私钥与构建产物（`artifacts/`、`environment/`）均留在本地。
-- **禁止破坏分区边界**：操作设备时严禁改动 Android `userdata`、保留分区及 GPT 边界；在 Windows 中可使用 `tools/windows11/hide-android-firmware-drive.ps1 -Apply` 隐藏并只读保护其余 UFS LUN。
+- **禁止破坏分区边界**：操作设备时严禁改动 Android `userdata`、保留分区及 GPT 边界；在 Windows 中可使用 `dada-setup.exe hide-luns` 隐藏并只读保护其余 UFS LUN。
 - **子模块提交顺序**：修改 `sources/woa-dada` 或 `sources/uefi-sm8750-woa` 时，须先提交并推送子仓，再更新主仓子模块指针。
 
 ---

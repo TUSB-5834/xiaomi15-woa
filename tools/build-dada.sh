@@ -39,12 +39,16 @@ export PATH="$(dirname "$python_bin"):$project_dir/environment/tools/usr/bin:$PA
 export CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu-
 export PYTHON_COMMAND="$python_bin"
 export PYTHONUNBUFFERED=1
+dada_cli="$project_dir/tools/dada-cli/target/release/dada-cli"
+if [[ ! -x "$dada_cli" ]]; then
+  cargo build --release --manifest-path "$project_dir/tools/dada-cli/Cargo.toml"
+fi
 mkdir -p "$log_dir" "$artifact_dir"
 cd "$repo_dir"
-"$python_bin" "$project_dir/tools/check_dada_memory.py" "$dtb_path" \
+"$dada_cli" check-memory "$dtb_path" \
   "$source_dir/Platforms/Xiaomi/dadaPkg/Library/MemoryMapLib/MemoryMapLib.c" \
   | tee "$log_dir/memory-check.txt"
-"$python_bin" "$project_dir/tools/prepare_build_templates.py" "$repo_dir"
+"$dada_cli" prepare-templates "$repo_dir"
 # Local, ignored hardware input; the original backup remains untouched.
 cp "$dtb_path" Resources/DTBs/dada.dtb
 # An explicitly supplied prior fixed checkout can provide matching tool caches.

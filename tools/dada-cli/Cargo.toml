@@ -1,0 +1,10 @@
+[package]
+name = "dada-cli"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Zero-dependency Rust build, test, signing, and packaging CLI for Xiaomi 15 (dada) Windows on ARM"
+
+[[bin]]
+name = "dada-cli"
+path = "src/main.rs"
