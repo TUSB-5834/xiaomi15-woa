@@ -356,6 +356,11 @@ def main():
                     raise ValueError('Missing runtime GPU firmware: ' + fw_name)
                 shutil.copyfile(src_fw, out / fw_name)
                 receipt['runtimeFirmware'][fw_name] = sha(out / fw_name)
+            if args.component == 'qcdxkm8750':
+                vpu_fw = stock / 'vpu35_4v.mbn'
+                if vpu_fw.is_file() and vpu_fw.stat().st_size > 0:
+                    shutil.copyfile(vpu_fw, out / 'vpu35_4v.mbn')
+                    receipt['runtimeFirmware']['vpu35_4v.mbn'] = sha(out / 'vpu35_4v.mbn')
         else:
             manifest_file = stock.parent/'stock-firmware.json'
             if sha(manifest_file) != 'c99f944f84517f483a3bbf582ed4bdf0e42f8f8a8b7fd0a5c4117fc437b61019':
