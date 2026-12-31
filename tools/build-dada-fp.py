@@ -241,7 +241,7 @@ def main():
             'FlushFileBuffers', 'FormatMessageW', 'FreeLibrary',
             'GetCommandLineW', 'GetCurrentProcess', 'GetCurrentProcessId',
             'GetCurrentThreadId', 'GetEnvironmentVariableW', 'GetFileAttributesExW',
-            'GetFileAttributesW', 'GetFileSizeEx', 'GetLastError', 'GetModuleFileNameW', 'GetModuleHandleW',
+            'GetFileAttributesW', 'GetFileSizeEx', 'GetLastError', 'GetModuleFileNameW', 'GetModuleHandleW', 'GetModuleHandleExW',
             'GetOverlappedResult', 'GetProcAddress', 'GetProcessHeap', 'GetStdHandle',
             'GetSystemTimeAsFileTime', 'GetTickCount', 'GetTickCount64',
             'HeapAlloc', 'HeapFree', 'InitializeCriticalSection',

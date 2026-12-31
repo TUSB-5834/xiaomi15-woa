@@ -165,7 +165,7 @@ def main():
             'CreateFileW', 'CloseHandle', 'GetLastError', 'DeviceIoControl', 'GetFileSizeEx',
             'SetFilePointerEx', 'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW',
             'RemoveDirectoryW', 'DeleteFileW', 'MoveFileExW', 'CopyFileW',
-            'FindFirstFileW', 'FindNextFileW', 'FindClose', 'GetEnvironmentVariableW',
+            'FindFirstFileW', 'FindNextFileW', 'FindClose', 'GetEnvironmentVariableW', 'GetModuleFileNameW',
             'CreateEventW', 'SetEvent', 'WaitForSingleObject', 'WaitForMultipleObjects',
             'GetOverlappedResult', 'CancelIoEx', 'CreateThread', 'GetCurrentProcessId',
             'GetCommandLineW', 'Sleep',

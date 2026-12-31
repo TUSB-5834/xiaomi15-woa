@@ -161,7 +161,7 @@ def main():
         'kernel32': [
             'ExitProcess', 'GetStdHandle', 'WriteFile', 'ReadFile', 'FlushFileBuffers',
             'CreateFileW', 'CloseHandle', 'GetLastError', 'DeviceIoControl', 'SetFilePointerEx',
-            'GetFileAttributesW', 'GetFileAttributesExW', 'CreateDirectoryW', 'RemoveDirectoryW',
+            'GetFileAttributesW', 'GetFileAttributesExW', 'GetModuleFileNameW', 'CreateDirectoryW', 'RemoveDirectoryW',
             'CopyFileW', 'DeleteFileW', 'MoveFileExW', 'SetFilePointer', 'GetFileSizeEx',
             'GetSystemTimeAsFileTime', 'GetSystemTime',
             'FindFirstFileW', 'FindNextFileW', 'FindClose',
@@ -178,6 +178,7 @@ def main():
             'QueryServiceStatus', 'CloseServiceHandle',
             'ConvertStringSecurityDescriptorToSecurityDescriptorW',
             'OpenProcessToken', 'AdjustTokenPrivileges',
+            'RegOpenKeyExW', 'RegQueryValueExW', 'RegCloseKey',
         ],
         'ucrtbase': [
             'memcpy', 'memset', 'memmove', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp',
@@ -247,7 +248,7 @@ def main():
     ])
     run([
         linker, col_obj, proto_obj, qproto_obj, qsvc_obj,
-        output / 'kernel32.lib', output / 'ucrtbase.lib',
+        output / 'kernel32.lib', output / 'advapi32.lib', output / 'ucrtbase.lib',
         '/machine:ARM64', '/entry:mainCRTStartup', '/subsystem:console', '/nodefaultlib',
         '/dynamicbase', '/nxcompat', '/timestamp:0', '/out:' + str(collector_bin),
     ])
