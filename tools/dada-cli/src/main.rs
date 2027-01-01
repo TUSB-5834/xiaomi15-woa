@@ -4,8 +4,6 @@
 
 mod checks;
 mod drivers;
-mod fp;
-mod winvdisks;
 mod sign;
 mod util;
 
@@ -24,7 +22,6 @@ fn usage() {
          USAGE:\n\
            dada-cli list\n\
            dada-cli build <driver|all> [--output <dir>] [--kit <wdk>] [--sdk <sdk>] [--kernel <ntoskrnl.exe>] [--stock-zap <mbn>] [--env-root <env>]\n\
-           dada-cli build winvdisks --src <checkout> [--writers <ARM64-objects>] [--output <dir>] [--skip-ctl]\n\
            dada-cli sign <driver> --build <dir> --output <dir> [--env-root <env>]\n\
            dada-cli test <name|all>\n\
            dada-cli check-gpu [--skip-wdk] [--kit <wdk>] [--sdk <sdk>] [--env-root <env>]\n\
@@ -76,14 +73,6 @@ fn run() -> Result<(), String> {
                 stock_zap: stock_zap.as_deref(),
                 fastrpc_import: fastrpc_import.as_deref(),
             };
-            if target == "winvdisks" {
-                let src = flag_val(&args, "--src").map(PathBuf::from)
-                    .ok_or("winvdisks requires --src <AuxiliaryOS/winvdisks checkout>")?;
-                let out = flag_val(&args, "--output").map(PathBuf::from)
-                    .unwrap_or_else(|| root.join("artifacts/build-winvdisks"));
-                let writers = flag_val(&args, "--writers").map(PathBuf::from);
-                return winvdisks::build(&root, &src, &out, writers.as_deref(), has_flag(&args, "--skip-ctl"), &opts);
-            }
             if target == "all" {
                 let base = flag_val(&args, "--output")
                     .map(PathBuf::from)

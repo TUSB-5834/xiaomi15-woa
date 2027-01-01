@@ -14,7 +14,7 @@ use crate::util::{
 pub const ALL_DRIVERS: &[&str] = &[
     "smmu", "touch", "wlan", "bluetooth", "battery", "power", "keys", "cpupwr",
     "sensors", "audio", "haptics", "nfc", "ir", "modem", "wwan", "fp", "isp",
-    "qcdxkm8750", "dada_cdsp", "dada_npu_mcdm", "winufs",
+    "qcdxkm8750", "dada_cdsp", "dada_npu_mcdm",
 ];
 
 pub const ALL_TESTS: &[&str] = &[
@@ -414,14 +414,6 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
             libs.extend([wdf_entry.clone(), wdf_ldr.clone(), km_lib.join("libcntpr.lib")]);
             (sys_name, inf_src, entry, hwid) = ("dada_isp", s.join("dada_isp.inf"), "DadaIspEntry", "ROOT\\DADAISP");
         }
-        "winufs" => {
-            let s = drv_root.join("dada-winufs");
-            for unit in ["qcom_scm_ice", "fscrypt_lite", "f2fs_vhdx_ro", "vdisk_scsi", "ufs_hw", "driver"] {
-                c_units.push(s.join(format!("{unit}.c")));
-            }
-            libs.push(km_lib.join("storport.lib"));
-            (sys_name, inf_src, entry, hwid) = ("dada_winufs", s.join("dada_winufs.inf"), "GsDriverEntry", "ACPI\\CLFN8750");
-        }
         "qcdxkm8750" => {
             let board = drv_root.join("dada-accelerators");
             let gpu = drv_root.join("qcom-gpu");
@@ -454,6 +446,13 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
             extra_objs.push(compile_version_rc(&board, &sdk, "qcdxkm8750", &ver, "Qualcomm Adreno 830", out_dir)?);
             libs.push(strip_impcall(&km_lib.join("displib.lib"), out_dir)?);
             extra_link_flags.push("/alternatename:WdmlibIoCreateDeviceSecure=IoCreateDeviceSecure".into());
+            // Copy companion runtime firmware if alongside stock_zap
+            if let Some(fw_dir) = zap.parent() {
+                for fw in ["gen80000_gmu.bin", "gen80000_sqe.fw", "gen80000_aqe.fw"] {
+                    let s = fw_dir.join(fw);
+                    if s.is_file() { let _ = fs::copy(s, out_dir.join(fw)); }
+                }
+            }
             (sys_name, inf_src, entry, hwid) = ("qcdxkm8750", board.join("qcdxkm8750.inf"), "DadaAcceleratorEntry", "ACPI\\QCOM0F36");
         }
         "dada_cdsp" => {
@@ -530,10 +529,7 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
     fs::copy(&inf_src, &inf_out).map_err(|e| format!("copy {}: {e}", inf_src.display()))?;
 
     // Optional user-mode companion binaries for sensors / power / modem
-    if driver == "fp" {
-        let gs = extract_archive_symbol_obj(&km_lib.join("ntoskrnl.lib"), "__GSHandlerCheck", out_dir)?;
-        crate::fp::build(&drv_root.join("dada-fp"), &sdk, &inc, &builtin, &vfs, out_dir, &gs)?;
-    } else if driver == "power" {
+    if driver == "power" {
         let s = drv_root.join("dada-power");
         let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","GetCommandLineW","Sleep"], out_dir)?;
         let ucrt = make_dll_import_lib("ucrtbase", &["memcpy","memset","memcmp","strlen"], out_dir)?;
@@ -560,8 +556,8 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
         check_arm64_pe(&out_dir.join("dada_power_cli.exe"), 3, false)?;
     } else if driver == "modem" {
         let s = drv_root.join("dada-modem");
-        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","GetModuleFileNameW","CreateDirectoryW","RemoveDirectoryW","CopyFileW","DeleteFileW","MoveFileExW","SetFilePointer","GetFileSizeEx","GetSystemTimeAsFileTime","GetSystemTime","FindFirstFileW","FindNextFileW","FindClose","CreateEventW","SetEvent","ResetEvent","WaitForSingleObject","WaitForMultipleObjects","GetCommandLineW","Sleep","CreateThread","VirtualAlloc","VirtualFree","LocalFree","CreateNamedPipeW","ConnectNamedPipe","DisconnectNamedPipe","GetOverlappedResult","CancelIoEx","InitializeCriticalSection","DeleteCriticalSection","EnterCriticalSection","LeaveCriticalSection","GetTickCount","GetCurrentProcess"], out_dir)?;
-        let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW","OpenSCManagerW","OpenServiceW","ControlService","StartServiceW","QueryServiceStatus","CloseServiceHandle","ConvertStringSecurityDescriptorToSecurityDescriptorW","OpenProcessToken","AdjustTokenPrivileges","RegOpenKeyExW","RegQueryValueExW","RegCloseKey"], out_dir)?;
+        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","CreateDirectoryW","RemoveDirectoryW","CopyFileW","DeleteFileW","MoveFileExW","SetFilePointer","GetFileSizeEx","GetSystemTimeAsFileTime","GetSystemTime","FindFirstFileW","FindNextFileW","FindClose","CreateEventW","SetEvent","ResetEvent","WaitForSingleObject","WaitForMultipleObjects","GetCommandLineW","Sleep","CreateThread","VirtualAlloc","VirtualFree","LocalFree","CreateNamedPipeW","ConnectNamedPipe","DisconnectNamedPipe","GetOverlappedResult","CancelIoEx","InitializeCriticalSection","DeleteCriticalSection","EnterCriticalSection","LeaveCriticalSection","GetTickCount","GetCurrentProcess"], out_dir)?;
+        let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW","OpenSCManagerW","OpenServiceW","ControlService","StartServiceW","QueryServiceStatus","CloseServiceHandle","ConvertStringSecurityDescriptorToSecurityDescriptorW","OpenProcessToken","AdjustTokenPrivileges"], out_dir)?;
         let ucrt = make_dll_import_lib("ucrtbase", &["memcpy","memset","memmove","memcmp","memchr","strlen","strcmp","strncmp"], out_dir)?;
         let winmm = make_dll_import_lib("winmm", &["waveOutGetNumDevs","waveOutGetDevCapsW","waveOutMessage","waveOutOpen","waveOutPrepareHeader","waveOutWrite","waveOutUnprepareHeader","waveOutReset","waveOutClose","waveInGetNumDevs","waveInGetDevCapsW","waveInMessage","waveInOpen","waveInPrepareHeader","waveInAddBuffer","waveInStart","waveInStop","waveInReset","waveInUnprepareHeader","waveInClose"], out_dir)?;
         let um_flags: Vec<String> = vec![
@@ -590,7 +586,7 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
             out_dir.join("um_proto.obj").to_string_lossy().into(),
             out_dir.join("um_qtee_proto.obj").to_string_lossy().into(),
             out_dir.join("um_qtee_svc.obj").to_string_lossy().into(),
-            k32.to_string_lossy().into(), adv.to_string_lossy().into(), ucrt.to_string_lossy().into(),
+            k32.to_string_lossy().into(), ucrt.to_string_lossy().into(),
             "/machine:ARM64".into(), "/entry:mainCRTStartup".into(), "/subsystem:console".into(),
             "/nodefaultlib".into(), "/dynamicbase".into(), "/nxcompat".into(), "/opt:ref".into(), "/timestamp:0".into(),
             format!("/out:{}", out_dir.join("dada_modem_collector.exe").display()),
@@ -598,8 +594,8 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
         check_arm64_pe(&out_dir.join("dada_modem_collector.exe"), 3, false)?;
     } else if driver == "sensors" {
         let s = drv_root.join("dada-sensors");
-        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","GetFileSizeEx","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","GetModuleFileNameW","CreateDirectoryW","RemoveDirectoryW","DeleteFileW","MoveFileExW","CopyFileW","FindFirstFileW","FindNextFileW","FindClose","GetEnvironmentVariableW","CreateEventW","SetEvent","WaitForSingleObject","WaitForMultipleObjects","GetOverlappedResult","CancelIoEx","CreateThread","GetCurrentProcessId","GetCommandLineW","Sleep"], out_dir)?;
-        let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW","RegOpenKeyExW","RegQueryValueExW","RegCloseKey"], out_dir)?;
+        let k32 = make_dll_import_lib("kernel32", &["ExitProcess","GetStdHandle","WriteFile","ReadFile","FlushFileBuffers","CreateFileW","CloseHandle","GetLastError","DeviceIoControl","GetFileSizeEx","SetFilePointerEx","GetFileAttributesW","GetFileAttributesExW","CreateDirectoryW","RemoveDirectoryW","DeleteFileW","MoveFileExW","CopyFileW","FindFirstFileW","FindNextFileW","FindClose","GetEnvironmentVariableW","CreateEventW","SetEvent","WaitForSingleObject","WaitForMultipleObjects","GetOverlappedResult","CancelIoEx","CreateThread","GetCurrentProcessId","GetCommandLineW","Sleep"], out_dir)?;
+        let adv = make_dll_import_lib("advapi32", &["RegisterServiceCtrlHandlerW","SetServiceStatus","StartServiceCtrlDispatcherW"], out_dir)?;
         let ucrt = make_dll_import_lib("ucrtbase", &["memcpy","memset","memcmp","memchr","strlen","strcmp","strncmp","strstr"], out_dir)?;
         let um_flags: Vec<String> = vec![
             "--target=aarch64-windows-msvc".into(), "-ivfsoverlay".into(), vfs.to_string_lossy().into(),
@@ -618,7 +614,7 @@ pub fn build_driver(root: &Path, driver: &str, out_dir: &Path, opts: &BuildOpts<
         }
         for (exe, objs_u, extra_lib) in [
             ("dada_sensors_service.exe", vec!["um_vfs_core.obj", "um_als_cal.obj", "um_service.obj"], Some(&adv)),
-            ("dada_sensors_collector.exe", vec!["um_collector.obj"], Some(&adv)),
+            ("dada_sensors_collector.exe", vec!["um_collector.obj"], None),
         ] {
             let mut la: Vec<String> = objs_u.iter().map(|o| out_dir.join(o).to_string_lossy().into()).collect();
             la.push(k32.to_string_lossy().into());
