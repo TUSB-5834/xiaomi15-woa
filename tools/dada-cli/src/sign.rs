@@ -29,6 +29,12 @@ pub struct SignSpec {
 }
 
 pub const SIGN_SPECS: &[SignSpec] = &[
+    SignSpec { name: "winufs", subpackages: &[SubPackageSpec { subdir: "package", inf: "dada_winufs.inf", cat: "dada_winufs.cat", pes: &["dada_winufs.sys"], extra_dir: None }], top_pes: &[], copy_to_top: &[] },
+    SignSpec { name: "winvdisks", subpackages: &[
+        SubPackageSpec { subdir: "wvdufs", inf: "wvdufs.inf", cat: "wvdufs.cat", pes: &["wvdufs.sys"], extra_dir: None },
+        SubPackageSpec { subdir: "wvdhide", inf: "wvdhide.inf", cat: "wvdhide.cat", pes: &["wvdhide.sys"], extra_dir: None },
+        SubPackageSpec { subdir: "winvdisks", inf: "winvdisks.inf", cat: "winvdisks.cat", pes: &["winvdisks.sys"], extra_dir: None },
+    ], top_pes: &[], copy_to_top: &[] },
     SignSpec { name: "audio", subpackages: &[SubPackageSpec { subdir: "package", inf: "dada_audio.inf", cat: "dada_audio.cat", pes: &["dada_audio.sys"], extra_dir: None }], top_pes: &[], copy_to_top: &[] },
     SignSpec { name: "battery", subpackages: &[SubPackageSpec { subdir: "package", inf: "dada_battery.inf", cat: "dada_battery.cat", pes: &["dada_battery.sys"], extra_dir: None }], top_pes: &[], copy_to_top: &[] },
     SignSpec { name: "bluetooth", subpackages: &[SubPackageSpec { subdir: "package", inf: "dada_bluetooth.inf", cat: "dada_bluetooth.cat", pes: &["dada_bluetooth.sys"], extra_dir: None }], top_pes: &[], copy_to_top: &[] },
@@ -445,15 +451,16 @@ pub fn sign_driver(
     for sp in spec.subpackages {
         let pkg_dir = output_dir.join(sp.subdir);
         fs::create_dir_all(&pkg_dir).map_err(|e| e.to_string())?;
+        let source_dir = if driver_name == "winvdisks" { build_dir.join(sp.subdir) } else { build_dir.to_path_buf() };
         let inf_out = pkg_dir.join(sp.inf);
-        fs::copy(build_dir.join(sp.inf), &inf_out)
+        fs::copy(source_dir.join(sp.inf), &inf_out)
             .map_err(|e| format!("copy {}: {e}", sp.inf))?;
         packaged.push(inf_out.clone());
 
         let mut signed_pes = Vec::new();
         for pe_name in sp.pes {
             let pe_out = pkg_dir.join(pe_name);
-            sign_pe(&build_dir.join(pe_name), &pe_out, &mut pe_digests)?;
+            sign_pe(&source_dir.join(pe_name), &pe_out, &mut pe_digests)?;
             signed_pes.push(pe_out.clone());
             packaged.push(pe_out);
         }
@@ -499,6 +506,24 @@ pub fn sign_driver(
         let dst = output_dir.join(top);
         sign_pe(&build_dir.join(top), &dst, &mut pe_digests)?;
         packaged.push(dst);
+    }
+
+    if driver_name == "winvdisks" {
+        if build_dir.join("wvdctl.exe").is_file() {
+            let dst = output_dir.join("wvdctl.exe");
+            sign_pe(&build_dir.join("wvdctl.exe"), &dst, &mut pe_digests)?;
+            packaged.push(dst);
+        }
+        let cert_dir = output_dir.join("certificates");
+        fs::create_dir_all(&cert_dir).map_err(|e| e.to_string())?;
+        let dst = cert_dir.join("dada-test.cer");
+        fs::copy(&cer, &dst).map_err(|e| e.to_string())?;
+        packaged.push(dst);
+        let mut sums = String::new();
+        for p in &packaged {
+            sums.push_str(&format!("{}  {}\n", sha256_file(p)?, p.strip_prefix(output_dir).unwrap().to_string_lossy()));
+        }
+        fs::write(output_dir.join("SHA256SUMS"), sums).map_err(|e| e.to_string())?;
     }
 
     for cp in spec.copy_to_top {

@@ -13,7 +13,7 @@
 | 模块 | 驱动 / 归属 | 当前状态与说明 |
 | --- | --- | --- |
 | UEFI 固件与双启动 | `sources/uefi-sm8750-woa` | R71 UEFI：`ACPI\QCOM0F36`（`_CID DADG0830` 统一显示 + Adreno 830 GPU）、`ACPI\DADN8750`（Hexagon CDSP NPU）、`ACPI\DADK0001`（SPMI0 GSIV 778 硬件唤醒按键）、USB0 `_PS3/_PS0` 电源管理、PCIe0 CESTA、自动签名匹配 AMU 内核兼容、ACPI PPTT / SMBIOS 8533 MT/s LPDDR5X、裸机 `DadaBootSelect` 选择器与 Magisk/KernelSU/SukiSU WebUI 模块 |
-| GPU / 显示 / 视频编解码 | `qcdxkm8750` (`32.0.8750.286`)<br>`dada_adreno` / `dada_display`（备用） | 开源 WDDM 3.2 内核驱动 + 原装高通 Adreno UMD + 开源 `libgsluser` / oneVPL 插件；支持 **DirectX 12 Ultimate (FL 12_2 + DXR 1.1)、48-bit SMMUv2、47-bit GPU SVM、Gen8 L1 硬件抢占、Smart DVFS、GMU IFPC、息屏 MDSS/DSI0_PLL 门控**，并默认开启 **全局 UBWC 5.0、DRR/LTPO（120↔60↔10 Hz）、MPO 直通翻转、Iris VPU35 H.264/HEVC 硬件编解码、HDR10 + FP16 scRGB 直扫、硬件光标** |
+| GPU / 显示 / 视频编解码 | `qcdxkm8750` (`32.0.181.302`)<br>`dada_adreno` / `dada_display`（备用） | 开源 WDDM 3.2 内核驱动 + 原装高通 Adreno UMD + 开源 `libgsluser` / oneVPL 插件；支持 **DirectX 12 Ultimate (FL 12_2 + DXR 1.1)、48-bit SMMUv2、47-bit GPU SVM、Gen8 L1 硬件抢占、Smart DVFS、GMU IFPC、息屏 MDSS/DSI0_PLL 门控**，并默认开启 **全局 UBWC 5.0、DRR/LTPO（120↔60↔10 Hz）、MPO 直通翻转、Iris VPU35 H.264/HEVC 硬件编解码、HDR10 + FP16 scRGB 直扫、硬件光标** |
 | 触摸屏 | `dada_touch` | Synaptics S3910 TouchComm HID 多点触控（已与 SMMU 解耦为纯触摸驱动） |
 | Apps SMMU 路由 | `dada_smmu` | 独立基础服务（`ROOT\DADASMMU`），统一托管 WLAN、Sensors、Audio、IR 等 DMA 外设流表映射 |
 | Wi-Fi 与移动热点 | `dada_wlan` | Qualcomm WCN7861 WiFiCx 驱动：支持 WPA2-PSK TKIP/CCMP 混合加密、DWC MSI 优化、802.11 STA PS、MHI M0/M1/M2/M3 与 PCIe L1SS 深度低功耗、2.4/5 GHz 原生移动热点与 ICS |
@@ -45,6 +45,7 @@ xiaomi15-woa/
 │   └── woa-dada/            # 全部小米 15 Windows 11 ARM64 内核/用户态驱动源码
 ├── tools/
 │   ├── dada-cli/            # 零外部依赖 Rust CLI：驱动交叉编译、纯 Rust ASN.1 签名、主机回归测试与校验
+│   ├── dada-fw-kit/         # Android 固件/本机校准提取与独立 Extension INF/CAT 打包
 │   ├── build-dada.sh        # UEFI 固件构建脚本
 │   ├── qcdx_m3/             # GPU 用户态代理、oneVPL 插件与遥测工具源码
 │   └── pe_io_probe/         # 加速器与烟雾测试探针源码
@@ -86,13 +87,34 @@ make list       # 查看全部支持的驱动、签名目标与主机测试
 make build DRIVER=sensors
 make sign  DRIVER=sensors BUILD=artifacts/build-sensors OUT=artifacts/signed-sensors
 
-# 编译 Adreno 830 GPU (qcdxkm8750 32.0.8750.286) 并测试签名
+# 编译 Adreno 830 GPU (qcdxkm8750 32.0.181.302) 并测试签名
 make build DRIVER=qcdxkm8750
 make sign  DRIVER=qcdxkm8750 BUILD=artifacts/build-qcdxkm8750 OUT=artifacts/signed-qcdxkm8750
 
 # 一键编译全部驱动
 make build-all
 ```
+
+### UFS / AuxiliaryOS winvdisks（Rust 构建与签名）
+
+```bash
+make build DRIVER=winufs
+make sign DRIVER=winufs BUILD=artifacts/build-winufs OUT=artifacts/signed-winufs
+
+# 外部源码使用 AuxiliaryOS/winvdisks，先准备其 ARM64 文件系统 writer 对象。
+bash /path/to/winvdisks/fs/mkkm.sh /path/to/winvdisks/fs/arm64
+tools/dada-cli/target/release/dada-cli build winvdisks \
+  --src /path/to/winvdisks --output artifacts/build-winvdisks --skip-ctl
+make sign DRIVER=winvdisks BUILD=artifacts/build-winvdisks OUT=artifacts/signed-winvdisks
+```
+
+`winvdisks` 输出 `wvdufs`、`wvdhide`、`winvdisks` 三个 ARM64 驱动包；签名后附带 `certificates/dada-test.cer` 与 `SHA256SUMS`，兼容 AuxiliaryOS 的驱动目录格式。`--writers <dir>` 可指定 writer 对象目录，构建前会使用上游 `mkkm.sh -c` 校验输入清单。
+
+如需同时生成 `wvdctl.exe`，省略 `--skip-ctl`，并在 `--env-root` 对应环境下准备 `msvc-arm64/Contents/VC/Tools/MSVC/14.44.35207/{include,lib/arm64}` 和 `sdk-arm64/libs`；缺少这些依赖会明确报错。所有构建与签名入口均无需 Python / PowerShell。
+
+### 独立固件与本机校准打包
+
+保留完整的 [`tools/dada-fw-kit/`](tools/dada-fw-kit/README.md)：Android root 下提取通用固件与本机校准，生成独立 `dada_firmware.inf/.cat`，GPU/VPU 固件由 `qcadreno181_umd.inf` 扩展包管理。源码驱动包保持独立；本机固件与私钥仅存放在忽略目录中。
 
 ### 运行主机端回归测试与 GPU ABI 校验（无需连接手机）
 
