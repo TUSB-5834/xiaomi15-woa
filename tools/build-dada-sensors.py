@@ -172,6 +172,7 @@ def main():
         ],
         'advapi32': [
             'RegisterServiceCtrlHandlerW', 'SetServiceStatus', 'StartServiceCtrlDispatcherW',
+            'RegOpenKeyExW', 'RegQueryValueExW', 'RegCloseKey',
         ],
         'ucrtbase': [
             'memcpy', 'memset', 'memcmp', 'memchr', 'strlen', 'strcmp', 'strncmp', 'strstr',
