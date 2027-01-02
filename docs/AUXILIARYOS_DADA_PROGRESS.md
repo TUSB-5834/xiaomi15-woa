@@ -205,6 +205,21 @@ setprop sys.powerctl reboot,kexec-into-auxos
 
 ---
 
+### 6.5 2027-01-02 已知上游问题记录（⏳ 待上游跟进）：从安卓热启动 AuxiliaryOS 偶发黑屏 1~3 秒直接重启回安卓
+- **现象**：安卓运行一段时间后，通过官方 AuxOS App 触发热启动（`reboot,kexec-into-auxos`），偶发黑屏 1~3 秒内即出现小米 Logo 重启回安卓，重启后 `ro.boot.bootreason = reboot,kexec-into-auxos`。
+- **根因（已在小米 15 真机 `late_survey` 实测坐实）**：
+  - 失败发生在安卓侧内核模块 `kexec-into-auxos.ko` 的 `late_place()` 阶段（**尚未拷贝也尚未进入 `.kern`**），与 `.kern` 代码本身无关。
+  - 当前 `auxos-dada-20261231-acpi.kern` 的 `image_size = 0x01f06000`（`31.02 MiB`）、`initramfs = 20.63 MiB`、`dtb = 1.47 MiB`。
+  - 上游 `tools/kexec-into-auxos/kexec-into-auxos-late.c` 的 `late_page_fit()` 过严，拒绝了全部 `zram0`（`zsmalloc`）、`vmalloc`、`shmem` 以及安卓自身内核镜像与 `vmemmap`（`PageReserved`）。真机运行久后 `/dev/block/zram0` 占用约 `1.17 GB`（28.5 万零散 4 KiB `zsmalloc` 页），原版模块实测 `late_survey`：`no window of 0x1f06000 bytes after 0; longest run 7 MiB at 0x8a607000; 2 MB blocks 7749, clean 74`，直接返回 `-ENOSPC` 调 `emergency_restart()` 重启回安卓。
+  - 次要竞态：`kexec-into-auxos-tramp.S` 将关闭 Gunyah 看门狗的 SMC（`0x86000005, arg 2`）放在 55 MiB 无缓存拷贝之后。
+- **已验证的修复思路（本地已实测，暂不改动官方 App）**：
+  - 将 `full_mem_vm_mark()` / `full_mem_own_mark()` 提前到 `late_place()` 之前，`late_page_fit()` 对齐 `full_mem_classify()` 放行安卓自身镜像 + `vmemmap`（`full_mem_reserved_ours_at()`）、纯 CPU `vmalloc` 与安静 `shmem`，`late_find()` 补齐 `lpi_tables` / `shared_region` 冲突检查，并将 `tramp.S` 关闭 Gunyah 看门狗的 SMC 挪到拷贝之前。
+  - 同态真机复测 `late_survey`：`fits: 3, last 0x200000 bytes at 0x8a000000; longest run 208 MiB at 0xbf0c00000; clean 230/7749`，`vm_selftest` 与宿主机全部测试（`no-log-window.py`、`host-test.sh` 158/158、`remotes-test.sh` 56/56、`shared-test.sh` 31/31）通过。
+  - 本地验证补丁与产物位置：`AuxiliaryOS/tools/kexec-into-auxos/`（未提交）、`AuxiliaryOS/out-dada-kexec/kexec-fix/kexec-into-auxos.ko`。
+- **当前处理策略**：保持官方 AuxOS App 不改动，等待上游 `BigfootACA/AuxiliaryOS` 后续更新检查是否已修复 `kexec-into-auxos-late.c` 与 `tramp.S`。期间如遇连续热启动失败，先重启一次安卓清掉 zram 碎片后再进即可恢复；后续也可按需将 `initramfs` 改为 zstd 压缩（`20.6 MiB → 6.96 MiB`）缓解窗口压力。
+
+---
+
 ## 7. 当前各仓库本地提交状态
 
 - **`AuxiliaryOS`（分支 `dada/20261229`，备份分支 `backup/dada-pre-20261229` @ `610b10334`）**：已完成小米 15 `20261229` 移植、`winvdisks` `CLFN0011`、自动 `dada` 检测、偏色修复与 VHDX 启动项 2 秒加载优化本地提交。
